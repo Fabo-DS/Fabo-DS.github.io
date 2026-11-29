@@ -13,10 +13,13 @@ function sharedAuthConfig() {
   return {
     name: "absolute-shared-auth-config",
     configureServer(server) {
-      server.middlewares.use("/config/auth.js", (_req, res) => {
+      // En dev Vite reescribe el src con la base (/plataforma/config/auth.js).
+      const serve = (_req, res) => {
         res.setHeader("Content-Type", "text/javascript; charset=utf-8");
         res.end(readFileSync(sharedConfig, "utf8"));
-      });
+      };
+      server.middlewares.use("/config/auth.js", serve);
+      server.middlewares.use(`${BASE}config/auth.js`, serve);
     },
   };
 }
