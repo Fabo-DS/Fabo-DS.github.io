@@ -60,7 +60,8 @@ export class GraphStore {
   }
 
   async connect() {
-    this.site = await this._fetch(`/sites/${CONFIG.siteHostname}:${CONFIG.sitePath}?$select=id,displayName,webUrl`);
+    const sitePath = CONFIG.sitePath ? `${CONFIG.siteHostname}:${CONFIG.sitePath}:` : CONFIG.siteHostname; // "" = sitio raíz
+    this.site = await this._fetch(`/sites/${sitePath}?$select=id,displayName,webUrl`);
     const lists = await this._all(`/sites/${this.site.id}/lists?$select=id,displayName,list`);
     const byName = (n) => lists.find((l) => l.displayName.toLowerCase() === n.toLowerCase());
     this.list = byName(CONFIG.libraryName);

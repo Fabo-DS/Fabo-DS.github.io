@@ -20,7 +20,7 @@ Usa Microsoft Graph con el token del usuario (sin servidor propio), igual que `/
 
 ## Configuración en SharePoint (`config.js`)
 
-Biblioteca **Documentos controlados** con estas columnas (nombre interno entre paréntesis):
+Tenant `abscontrolcl.sharepoint.com` (confirmado). Biblioteca **Documentos** del sitio raíz (supuesto, igual que el explorador) con estas columnas (nombre interno entre paréntesis):
 
 | Columna | Tipo |
 |---|---|
@@ -29,7 +29,7 @@ Biblioteca **Documentos controlados** con estas columnas (nombre interno entre p
 | Revisión (`Revision`) | Texto |
 | Estado (`Estado`) | Elección: Borrador, En revisión, Aprobado, Obsoleto |
 | Proyecto (`Proyecto`), Disciplina (`Disciplina`), Tipo de documento (`TipoDocumento`) | Elección con los códigos de `coding` |
-| Revisores (`Revisores`), Aprobador (`Aprobador`) | **Texto** con correos separados por `;` |
+| Revisor (`Revisor`), Aprobador (`Aprobador`) | **Texto** con correos separados por `;` |
 | Fecha de aprobación (`FechaAprobacion`) | Fecha |
 | Motivo de la revisión (`MotivoRevision`) | Texto multilínea |
 
@@ -43,4 +43,4 @@ Lista **HistorialDocumental** (opcional; sin ella sólo se ve el historial de ve
 - **Revisores y Aprobador como texto con correos**, no como columna Persona: escribir una columna Persona desde una página estática exige resolver ids del sitio. Los correos son además lo que recibe la acción de aprobación de Power Automate.
 - **Aprobación desde la app (`approvalMode: "app"`)**: en esta v1 los botones de la página cambian el Estado directamente. El diseño final delega las aprobaciones a Power Automate; con `approvalMode: "powerAutomate"` la página sólo envía a revisión y muestra el avance. Graph tampoco publica la versión principal con "aprobación de contenido": eso lo hará el flujo.
 - Los botones que ve cada persona son una ayuda; quien de verdad puede editar o aprobar lo deciden los permisos de SharePoint.
-- Sitio `absolute.sharepoint.com/sites/Documentacion` (igual que el explorador y el visor).
+- Sitio raíz y biblioteca "Documentos" (`sitePath` y `libraryName` en `config.js`). El diseño propone una biblioteca dedicada "Documentos controlados".

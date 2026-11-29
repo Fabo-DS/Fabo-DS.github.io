@@ -7,9 +7,9 @@ export const CONFIG = {
   tenantId: "organizations", // [SUPUESTO] o el GUID del tenant
 
   // Sitio y biblioteca de SharePoint (diseño: biblioteca "Documentos controlados").
-  siteHostname: "absolute.sharepoint.com", // [SUPUESTO]
-  sitePath: "/sites/Documentacion",        // [SUPUESTO]
-  libraryName: "Documentos controlados",   // [SUPUESTO] nombre visible de la biblioteca
+  siteHostname: "abscontrolcl.sharepoint.com", // confirmado por Fabian (2026-11-29)
+  sitePath: "",                            // [SUPUESTO] "" = sitio raíz; p. ej. "/sites/Documentacion"
+  libraryName: "Documentos",               // [SUPUESTO] igual que el explorador; el diseño propone "Documentos controlados"
   historyListName: "HistorialDocumental",  // [SUPUESTO] lista para el historial de acciones
 
   scopes: ["Files.ReadWrite.All", "Sites.ReadWrite.All"],
@@ -27,7 +27,7 @@ export const CONFIG = {
     // Es lo que espera la acción "Iniciar y esperar una aprobación" de Power Automate y
     // evita resolver ids de persona desde una página estática. Si prefieres columnas de
     // tipo Persona, la app las seguirá leyendo pero no podrá escribirlas.
-    reviewers: "Revisores",
+    reviewers: "Revisor",     // mismo nombre interno que usa el explorador
     approver: "Aprobador",
     approvedOn: "FechaAprobacion", // fecha
     reason: "MotivoRevision",      // texto multilínea
