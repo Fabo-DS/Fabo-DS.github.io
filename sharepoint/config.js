@@ -7,8 +7,8 @@ export const CONFIG = {
   tenantId: "organizations",                        // [SUPUESTO] o el GUID del tenant
 
   // Sitio y biblioteca de SharePoint.
-  siteHostname: "absolute.sharepoint.com",          // [SUPUESTO]
-  sitePath: "/sites/Documentacion",                 // [SUPUESTO]
+  siteHostname: "abscontrolcl.sharepoint.com",      // confirmado por el usuario
+  sitePath: "",                                     // [SUPUESTO] "" = sitio raíz; p. ej. "/sites/Documentacion"
   libraryName: "Documentos",                        // [SUPUESTO] nombre visible de la biblioteca
 
   // Permisos delegados de Microsoft Graph.

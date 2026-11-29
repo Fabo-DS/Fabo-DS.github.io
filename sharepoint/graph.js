@@ -37,7 +37,9 @@ export class GraphLibrary {
 
   // Resuelve sitio -> biblioteca (drive) -> lista asociada.
   async connect() {
-    this.site = await this._fetch(`/sites/${CONFIG.siteHostname}:${CONFIG.sitePath}?$select=id,displayName,webUrl`);
+    const sitePath = (CONFIG.sitePath || "").replace(/\/+$/, "");
+    const siteRef = sitePath ? `${CONFIG.siteHostname}:${sitePath}` : CONFIG.siteHostname;
+    this.site = await this._fetch(`/sites/${siteRef}?$select=id,displayName,webUrl`);
     const drives = await this._fetch(`/sites/${this.site.id}/drives?$select=id,name,webUrl,driveType`);
     this.drive = drives.value.find((d) => d.name.toLowerCase() === CONFIG.libraryName.toLowerCase());
     if (!this.drive) {
