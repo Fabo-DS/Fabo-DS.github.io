@@ -224,3 +224,48 @@ details summary { cursor: pointer; padding: 10px 0; }
 @media (max-width: 1600px) { .project-pick .lbl { display: none; } }
 .projects.dup { max-width: 520px; }
 .projects.dup .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- Árbol de carpetas (panel izquierdo) ---------- */
+main { max-width: 1680px; }
+.layout { --tree-w: 300px; display: grid; grid-template-columns: var(--tree-w) 6px minmax(0, 1fr); gap: 0 10px; align-items: start; }
+.layout.tree-hidden { grid-template-columns: minmax(0, 1fr); }
+.layout.tree-hidden .tree, .layout.tree-hidden .tree-resizer { display: none; }
+.layout.resizing { user-select: none; cursor: col-resize; }
+.content { min-width: 0; }
+.crumb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.crumb-row .breadcrumb { margin-bottom: 0; flex: 1; min-width: 0; }
+.tree-toggle[aria-expanded="true"] { background: var(--accent-soft); }
+.tree { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 0; font-size: 14px; }
+.tree ul { list-style: none; margin: 0; padding: 0; }
+.tree-row { display: flex; align-items: center; gap: 2px; padding: 0 6px 0 calc(6px + var(--lvl) * 16px); min-height: 30px; }
+.tree-row:hover { background: var(--accent-soft); }
+.tree-row.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.tree-row.sel .tn { font-weight: 600; }
+.tree .tw { flex: none; width: 22px; height: 22px; display: inline-grid; place-items: center; border: 0; background: none;
+  color: var(--muted); cursor: pointer; border-radius: 4px; font-size: 13px; padding: 0; }
+.tree button.tw:hover { background: rgba(127,127,127,.18); color: inherit; }
+.tree .tw.spin { animation: tree-spin 1s linear infinite; cursor: default; }
+@keyframes tree-spin { to { transform: rotate(360deg); } }
+.tree .tl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit;
+  font: inherit; text-align: left; padding: 4px 2px; cursor: pointer; border-radius: 4px; }
+.tree .tl:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tree .tn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree .root .tn { font-weight: 600; }
+.tree-err { color: #b42318; font-size: 12px; padding: 2px 6px 4px calc(28px + var(--lvl) * 16px); }
+.tree-resizer { align-self: stretch; cursor: col-resize; border-radius: 3px; position: sticky; top: 12px; height: calc(100vh - 24px); }
+.tree-resizer::after { content: ""; display: block; width: 2px; height: 100%; margin: 0 auto; background: var(--line); border-radius: 2px; }
+.tree-resizer:hover::after, .tree-resizer:focus-visible::after, .layout.resizing .tree-resizer::after { background: var(--accent); width: 3px; }
+.tree-resizer:focus-visible { outline: none; }
+.tree-backdrop { display: none; }
+
+/* Celular: el árbol se oculta y se abre como panel lateral con el botón Carpetas. */
+@media (max-width: 760px) {
+  .layout, .layout.tree-hidden { grid-template-columns: minmax(0, 1fr); }
+  .tree-resizer { display: none !important; }
+  .tree { display: none; }
+  .layout.tree-show .tree { display: block !important; position: fixed; z-index: 30; left: 0; top: 0; bottom: 0; width: min(86vw, 340px);
+    max-height: none; border-radius: 0 10px 10px 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding-top: 10px; }
+  .layout.tree-show .tree-backdrop { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(0,0,0,.35); }
+  .tree-row { min-height: 40px; }
+}
