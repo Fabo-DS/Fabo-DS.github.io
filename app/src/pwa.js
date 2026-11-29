@@ -7,6 +7,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 const CACHE_DOCUMENTOS = "absolute-documentos";
 const CACHE_GRAPH = "absolute-graph";
+const CACHE_VISOR = "visor-pdf-docs-v1"; // copia propia del visor PDF
 const VISOR_URL = "/visor-pdf/";
 
 // ---------- Registro y actualizaciones ----------
@@ -178,7 +179,7 @@ export async function quitarDocumento(clave) {
 /** Borra documentos y respuestas de Graph guardadas (al cerrar sesión). */
 export async function borrarDatosSinConexion() {
   if (!("caches" in window)) return;
-  await Promise.all([caches.delete(CACHE_DOCUMENTOS), caches.delete(CACHE_GRAPH)]);
+  await Promise.all([CACHE_DOCUMENTOS, CACHE_GRAPH, CACHE_VISOR].map((c) => caches.delete(c)));
 }
 
 export async function espacioUsado() {

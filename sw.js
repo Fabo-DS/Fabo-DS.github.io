@@ -29,6 +29,8 @@ const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
 const CACHE_DOCUMENTOS = "absolute-documentos";
+// Copia propia del visor PDF (visor-pdf/app.js); se borra junto con las nuestras al cerrar sesión.
+const CACHE_VISOR = "visor-pdf-docs-v1";
 const CACHES_PROPIOS = [CACHE_SHELL, CACHE_ESTATICOS, CACHE_GRAPH, CACHE_DOCUMENTOS];
 
 const MAX_DOCUMENTOS = 30; // documentos recientes guardados
@@ -58,9 +60,14 @@ const OPCIONALES = [
   "/sharepoint/graph.js",
   "/sharepoint/styles.css",
   "/visor-pdf/",
+  "/visor-pdf/index.html",
   "/visor-pdf/app.js",
   "/visor-pdf/config.js",
   "/visor-pdf/styles.css",
+  // Librerías que el visor carga de jsDelivr (versiones fijas, ver visor-pdf/index.html)
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs",
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs",
+  "https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.29.1/lib/msal-browser.min.js",
 ];
 
 self.addEventListener("install", (event) => {
@@ -107,7 +114,7 @@ self.addEventListener("message", (event) => {
     self.skipWaiting();
   } else if (tipo === "borrar-documentos") {
     event.waitUntil(
-      Promise.all([caches.delete(CACHE_DOCUMENTOS), caches.delete(CACHE_GRAPH)]).then(() =>
+      Promise.all([CACHE_DOCUMENTOS, CACHE_GRAPH, CACHE_VISOR].map((c) => caches.delete(c))).then(() =>
         event.source && event.source.postMessage({ tipo: "documentos-borrados" })
       )
     );
