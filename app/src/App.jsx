@@ -29,12 +29,6 @@ const MODULOS = [
     estado: "Disponible",
   },
   {
-    titulo: "Visor PDF con comentarios",
-    texto: "Abre planos y documentos PDF y deja comentarios sobre ellos.",
-    href: "/visor-pdf/",
-    estado: "Disponible",
-  },
-  {
     titulo: "Control documental",
     texto: "Revisiones, estados de aprobación y transmittals.",
     href: "/control-documental/",
@@ -45,12 +39,6 @@ const MODULOS = [
     texto: "Visita, Ingeniero, Jefe de proyecto y Administrador: quién ve, sube y aprueba borrados en cada proyecto.",
     href: "/sharepoint/explorador.html?usuarios=1",
     estado: "Administración",
-  },
-  {
-    titulo: "App móvil",
-    texto: "Instala la plataforma en el celular y consulta los documentos recientes sin conexión, también en obra.",
-    href: "?vista=cuenta",
-    estado: "Disponible",
   },
 ];
 
@@ -352,6 +340,7 @@ function Encabezado() {
         </span>
       </div>
       <div className="sesion">
+        <BotonTema />
         {autenticado ? (
           <>
             <span className="usuario" title={account?.username}>
@@ -370,6 +359,21 @@ function Encabezado() {
         )}
       </div>
     </header>
+  );
+}
+
+// Alterna tema claro/oscuro con /config/tema.js (compartido con los demás módulos).
+function BotonTema() {
+  const tema = typeof window !== "undefined" ? window.AbsoluteTema : null;
+  const [actual, setActual] = useState(() => tema?.actual() || "light");
+  useEffect(() => (tema ? tema.alCambiar(setActual) : undefined), [tema]);
+  if (!tema) return null;
+  const oscuro = actual === "dark";
+  const etiqueta = oscuro ? "Cambiar a tema claro" : "Cambiar a tema oscuro";
+  return (
+    <button type="button" className="boton-tema" title={etiqueta} aria-label={etiqueta} onClick={tema.alternar}>
+      {oscuro ? "☀" : "☾"}
+    </button>
   );
 }
 

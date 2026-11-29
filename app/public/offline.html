@@ -7,7 +7,8 @@
   <title>Sin conexión · Absolute</title>
   <style>
     :root { --azul:#0f4c81; --texto:#1d2733; --gris:#5f6b7a; --fondo:#f4f6f9; --tarjeta:#fff; --borde:#d8dee6; }
-    @media (prefers-color-scheme: dark) { :root { --azul:#5aa2e6; --texto:#e6ebf1; --gris:#9aa7b6; --fondo:#111820; --tarjeta:#18212b; --borde:#2d3a48; } }
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --azul:#5aa2e6; --texto:#e6ebf1; --gris:#9aa7b6; --fondo:#111820; --tarjeta:#18212b; --borde:#2d3a48; } }
+    :root[data-theme="dark"] { --azul:#5aa2e6; --texto:#e6ebf1; --gris:#9aa7b6; --fondo:#111820; --tarjeta:#18212b; --borde:#2d3a48; }
     body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; box-sizing:border-box;
       font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif; background:var(--fondo); color:var(--texto); }
     main { max-width:420px; text-align:center; background:var(--tarjeta); border:1px solid var(--borde); border-radius:12px; padding:28px 22px; }
@@ -17,7 +18,8 @@
       border:1px solid var(--azul); background:var(--azul); color:#fff; text-decoration:none; cursor:pointer; }
     a.sec { background:transparent; color:var(--azul); }
   </style>
-</head>
+  <script>try{var t=localStorage.getItem("absolute-tema");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+  </head>
 <body>
   <main>
     <img src="/plataforma/icons/icon-192.png" alt="" />
