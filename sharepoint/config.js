@@ -22,6 +22,25 @@ export const CONFIG = {
     reviewer: "Revisor",         // [SUPUESTO] columna de persona
   },
 
+  // Propiedades del panel, según el diseño de control documental.
+  // key = nombre INTERNO de la columna [SUPUESTO: sin tildes ni espacios].
+  // editable = la llena el autor desde la app; el resto lo pone el flujo de Power Automate.
+  properties: [
+    { key: "Codigo", label: "Código", editable: true },
+    { key: "Title", label: "Título", editable: true },
+    { key: "Revision", label: "Revisión", editable: false },
+    { key: "Proyecto", label: "Proyecto", editable: true },
+    { key: "Disciplina", label: "Disciplina", editable: true },
+    { key: "TipoDocumento", label: "Tipo de documento", editable: true },
+    { key: "MotivoRevision", label: "Motivo de la revisión", editable: true, multiline: true },
+    { key: "Aprobador", label: "Aprobador", editable: false, person: true },
+    { key: "FechaAprobacion", label: "Fecha de aprobación", editable: false, date: true },
+  ],
+  codeColumn: "Codigo", // se muestra junto al nombre del archivo
+
+  // Flujo: la web sólo pasa de Borrador a En revisión; Power Automate hace el resto.
+  workflow: { draft: "Borrador", review: "En revisión" },
+
   // Archivos por encima de este tamaño se suben en fragmentos (upload session).
   simpleUploadMaxBytes: 4 * 1024 * 1024,
 

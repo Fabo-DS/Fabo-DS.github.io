@@ -77,6 +77,7 @@
       </div>
       <div class="preview-actions">
         <a id="previewViewer" class="btn ghost" href="#" hidden>✎ Comentar</a>
+        <button id="previewPropsBtn" class="btn ghost" aria-expanded="false">ⓘ<span class="lbl"> Propiedades</span></button>
         <button id="previewVersionsBtn" class="btn ghost" aria-expanded="false">🕘<span class="lbl"> Versiones</span></button>
         <button id="previewDl" class="btn ghost">⤓<span class="lbl"> Descargar</span></button>
         <button id="previewClose" class="btn" aria-label="Cerrar">✕</button>
@@ -87,6 +88,15 @@
         <div id="previewMsg" class="empty"></div>
         <iframe id="previewFrame" title="Vista previa" hidden></iframe>
       </div>
+      <aside id="propsPanel" class="versions props" hidden>
+        <div class="versions-head">Propiedades</div>
+        <div id="propsStatus" class="props-status"></div>
+        <form id="propsForm" class="props-form"></form>
+        <div class="props-foot">
+          <button id="propsRename" class="btn ghost" type="button">✎ Renombrar</button>
+          <button id="propsDelete" class="btn ghost danger" type="button">🗑 Eliminar</button>
+        </div>
+      </aside>
       <aside id="versionsPanel" class="versions" hidden>
         <div class="versions-head">Historial de versiones</div>
         <ol id="versionsList"></ol>

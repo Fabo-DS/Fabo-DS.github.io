@@ -80,7 +80,53 @@ export class GraphLibrary {
       version: f[c.version] ?? "",
       status: f[c.status] ?? "",
       reviewer: await this._person(f, c.reviewer),
+      code: f[CONFIG.codeColumn] ?? "",
+      listItemId: item.listItem?.id ?? null,
+      fields: f,
     };
+  }
+
+  // Nombre visible de una columna de persona (para el panel de propiedades).
+  personName(fields, col) { return this._person(fields, col); }
+
+  // Definición de columnas de la biblioteca: name -> { choices, readOnly }.
+  async columnDefs() {
+    if (!this._cols) {
+      this._cols = (async () => {
+        const map = new Map();
+        if (!this.list) return map;
+        const r = await this._fetch(`/sites/${this.site.id}/lists/${this.list.id}/columns?$select=name,displayName,choice,readOnly`);
+        for (const c of r.value || []) map.set(c.name, { choices: c.choice?.choices || null, readOnly: !!c.readOnly });
+        return map;
+      })().catch(() => new Map());
+    }
+    return this._cols;
+  }
+
+  // Actualiza columnas del elemento de lista asociado al archivo.
+  async updateFields(item, patch) {
+    if (!this.list || !item.listItemId) throw new Error("el archivo no tiene elemento de lista asociado");
+    return this._fetch(`/sites/${this.site.id}/lists/${this.list.id}/items/${item.listItemId}/fields`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    });
+  }
+
+  // "Enviar a revisión": Borrador -> En revisión. El flujo de Power Automate
+  // se dispara con ese cambio. [SUPUESTO: el archivo no está desprotegido (check-out)]
+  submitForReview(item) {
+    return this.updateFields(item, { [CONFIG.columns.status]: CONFIG.workflow.review });
+  }
+
+  async rename(itemId, name) {
+    return this._fetch(`/drives/${this.drive.id}/items/${itemId}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, "@microsoft.graph.conflictBehavior": "fail" }),
+    });
+  }
+
+  // En SharePoint va a la papelera de reciclaje del sitio (recuperable).
+  async remove(itemId) {
+    return this._fetch(`/drives/${this.drive.id}/items/${itemId}`, { method: "DELETE" });
   }
 
   // Las columnas de persona pueden llegar como objeto/arreglo con LookupValue
@@ -276,8 +322,7 @@ export class MockLibrary {
   _count(id) { return this.items.filter((i) => i.parent === id).length; }
   async listChildren(folderId) {
     await new Promise((r) => setTimeout(r, 150));
-    return this.items.filter((i) => i.parent === (folderId || null))
-      .map((i) => ({ ...i, childCount: i.isFolder ? this._count(i.id) : null }));
+    return this.items.filter((i) => i.parent === (folderId || null)).map((i) => this._pub(i));
   }
   async createFolder(parentId, name) {
     const it = { id: this._n(), parent: parentId || null, name, isFolder: true, size: 0, mimeType: "",
@@ -302,7 +347,7 @@ export class MockLibrary {
     await new Promise((r) => setTimeout(r, 150));
     const q = text.toLowerCase();
     return this.items.filter((i) => [i.name, i.status, i.reviewer].some((v) => String(v).toLowerCase().includes(q)))
-      .map((i) => ({ ...i, parentPath: this._pathOf(i), childCount: i.isFolder ? this._count(i.id) : null }));
+      .map((i) => ({ ...this._pub(i), parentPath: this._pathOf(i) }));
   }
   async commentCounts(ids) {
     const preset = { m5: 4, m7: 2, m9: 7, m11: 1 };
@@ -315,6 +360,52 @@ export class MockLibrary {
       <h2>${it?.name}</h2><p>Vista previa simulada (modo demo).</p>
       <p>Versión ${it?.version} · ${it?.status || "Sin estado"} · Revisor: ${it?.reviewer || "—"}</p></body>`;
     return URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  }
+  _fields(it) {
+    if (!it.fields) {
+      const tipos = { pdf: "Plano", docx: "Procedimiento", xlsx: "Informe" };
+      const ext = it.name.split(".").pop().toLowerCase();
+      const n = Number(it.id.slice(1));
+      it.fields = it.isFolder ? {} : {
+        Codigo: `ABS-PRY01-${["MEC", "ELE", "CIV"][n % 3]}-${ext === "pdf" ? "PL" : "DOC"}-${String(n).padStart(4, "0")}`,
+        Title: it.name.replace(/\.[^.]+$/, ""), Revision: it.status === "Aprobado" ? String(Math.max(0, Math.floor(Number(it.version)) - 1)) : "A",
+        Proyecto: "PRY01", Disciplina: ["Mecánica", "Eléctrica", "Civil"][n % 3], TipoDocumento: tipos[ext] || "Informe",
+        MotivoRevision: "", Aprobador: it.status === "Aprobado" ? { LookupValue: "Jorge Díaz" } : null,
+        FechaAprobacion: it.status === "Aprobado" ? it.modified : null,
+      };
+    }
+    return it.fields;
+  }
+  _pub(i) {
+    const f = this._fields(i);
+    return { ...i, fields: f, code: f.Codigo || "", listItemId: i.isFolder ? null : i.id,
+      childCount: i.isFolder ? this._count(i.id) : null };
+  }
+  async personName(fields, col) { const v = fields[col]; return v?.LookupValue || ""; }
+  async columnDefs() {
+    return new Map([
+      ["Proyecto", { choices: ["PRY01", "PRY02", "PRY03"] }],
+      ["Disciplina", { choices: ["Mecánica", "Eléctrica", "Civil"] }],
+      ["TipoDocumento", { choices: ["Plano", "Procedimiento", "Informe"] }],
+    ]);
+  }
+  async updateFields(item, patch) {
+    await new Promise((r) => setTimeout(r, 150));
+    const it = this.items.find((i) => i.id === item.id);
+    Object.assign(this._fields(it), patch);
+    if ("Estado" in patch) it.status = patch.Estado;
+    it.modified = new Date().toISOString(); it.modifiedBy = "Usuario Demo";
+  }
+  submitForReview(item) { return this.updateFields(item, { Estado: CONFIG.workflow.review }); }
+  async rename(itemId, name) {
+    const it = this.items.find((i) => i.id === itemId);
+    if (this.items.some((i) => i !== it && i.parent === it.parent && i.name.toLowerCase() === name.toLowerCase()))
+      throw new Error("ya existe un elemento con ese nombre");
+    it.name = name;
+  }
+  async remove(itemId) {
+    const kill = (id) => { this.items.filter((i) => i.parent === id).forEach((c) => kill(c.id)); this.items = this.items.filter((i) => i.id !== id); };
+    kill(itemId);
   }
   async versions(itemId) {
     const it = this.items.find((i) => i.id === itemId);

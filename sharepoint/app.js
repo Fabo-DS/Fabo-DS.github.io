@@ -98,6 +98,7 @@ function renderRows() {
     const cmt = isPdf && n ? (vurl
       ? `<a class="cmt" href="${esc(vurl)}" title="${n} comentario(s) en el visor">💬 ${n}</a>`
       : `<span class="cmt" title="${n} comentario(s) en el visor">💬 ${n}</span>`) : "";
+    const code = it.code ? `<span class="code">${esc(it.code)}</span>` : "";
     const path = state.query ? `<div class="path muted">${esc(it.parentPath ? "/" + it.parentPath : "/")}</div>` : "";
     const viewer = isPdf && vurl
       ? `<a class="icon-btn" title="Abrir en visor con comentarios" href="${esc(vurl)}">✎ Comentar</a>` : "";
@@ -107,7 +108,7 @@ function renderRows() {
         <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓<span class="lbl"> Descargar</span></button>
         ${it.webUrl && it.webUrl !== "#" ? `<a class="icon-btn" href="${esc(it.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}`;
     return `<tr>
-      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${path}</div></div></td>
+      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${path}</div></div></td>
       <td class="c-meta c-version">${esc(it.version) || (it.isFolder ? "" : "—")}</td>
       <td class="c-meta">${it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : ""}</td>
       <td class="c-meta">${esc(it.reviewer)}</td>
@@ -210,7 +211,7 @@ async function preview(id) {
     .filter(Boolean).join(" · ");
   $("previewDl").onclick = () => download(id);
   state.previewId = id;
-  $("versionsPanel").hidden = true; $("previewVersionsBtn").setAttribute("aria-expanded", "false");
+  setPanel(null);
   $("versionsList").innerHTML = "";
   const vurl = viewerUrl(it);
   $("previewViewer").hidden = !vurl;
@@ -227,11 +228,121 @@ async function preview(id) {
   }
 }
 
+// ---------- propiedades y flujo ----------
+function setPanel(which) {
+  for (const [p, b] of [["propsPanel", "previewPropsBtn"], ["versionsPanel", "previewVersionsBtn"]]) {
+    const on = p === which;
+    $(p).hidden = !on; $(b).setAttribute("aria-expanded", String(on));
+  }
+}
+
+async function toggleProps() {
+  if (!$("propsPanel").hidden) return setPanel(null);
+  setPanel("propsPanel");
+  await renderProps();
+}
+
+async function renderProps() {
+  const it = state.items.find((i) => i.id === state.previewId);
+  if (!it) return;
+  const form = $("propsForm"), f = it.fields || {};
+  const canSubmit = it.status === CONFIG.workflow.draft || !it.status;
+  $("propsStatus").innerHTML =
+    (it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : '<span class="muted">Sin estado</span>') +
+    (it.reviewer ? `<span class="muted">Revisor: ${esc(it.reviewer)}</span>` : "") +
+    (canSubmit ? '<button id="propsSubmit" class="btn primary" type="button">Enviar a revisión</button>' : "") +
+    (canSubmit
+      ? `<div class="note">Al enviar, Power Automate pide la aprobación a los revisores.${it.reviewer ? "" : " Falta asignar Revisor en SharePoint."}</div>`
+      : '<div class="note">El estado lo actualiza el flujo de aprobación.</div>');
+  form.innerHTML = '<div class="muted">Cargando…</div>';
+  const defs = await state.lib.columnDefs();
+  const rows = await Promise.all(CONFIG.properties.map(async (p) => {
+    let v = f[p.key];
+    if (p.person) v = await state.lib.personName(f, p.key);
+    if (p.date) v = v ? fmtDate(v) : "";
+    const def = defs.get(p.key);
+    const ro = !p.editable || def?.readOnly || p.person || p.date;
+    const dis = ro ? " disabled" : "";
+    let input;
+    if (def?.choices && !ro) {
+      const opts = [...new Set(["", ...def.choices, ...(v ? [v] : [])])];
+      input = `<select name="${esc(p.key)}"${dis}>${opts.map((o) => `<option${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    } else if (p.multiline) {
+      input = `<textarea name="${esc(p.key)}" rows="3"${dis}>${esc(v ?? "")}</textarea>`;
+    } else {
+      input = `<input name="${esc(p.key)}" value="${esc(v ?? "")}"${dis}>`;
+    }
+    return `<label>${esc(p.label)}${ro ? " · automático" : ""}${input}</label>`;
+  }));
+  form.innerHTML = rows.join("") +
+    '<div class="row-actions"><button class="btn primary" type="submit">Guardar</button><span id="propsMsg" class="muted"></span></div>';
+}
+
+async function saveProps(e) {
+  e.preventDefault();
+  const it = state.items.find((i) => i.id === state.previewId);
+  const patch = {};
+  for (const el of $("propsForm").querySelectorAll("[name]:not([disabled])")) {
+    const old = it.fields?.[el.name] ?? "";
+    if (el.value !== String(old)) patch[el.name] = el.value === "" ? null : el.value;
+  }
+  const msg = $("propsMsg");
+  if (!Object.keys(patch).length) { msg.textContent = "Sin cambios."; return; }
+  msg.textContent = "Guardando…";
+  try {
+    await state.lib.updateFields(it, patch);
+    await refreshAfterChange();
+    $("propsMsg").textContent = "✓ Guardado";
+  } catch (err) { msg.textContent = "✗ " + err.message; }
+}
+
+async function submitForReview() {
+  const it = state.items.find((i) => i.id === state.previewId);
+  if (!confirm(`¿Enviar "${it.name}" a revisión?`)) return;
+  try {
+    await state.lib.submitForReview(it);
+    await refreshAfterChange();
+  } catch (err) {
+    $("propsStatus").insertAdjacentHTML("beforeend", `<div class="note" style="color:var(--danger)">✗ ${esc(err.message)}</div>`);
+  }
+}
+
+async function renameItem() {
+  const it = state.items.find((i) => i.id === state.previewId);
+  const name = prompt("Nuevo nombre:", it.name)?.trim();
+  if (!name || name === it.name) return;
+  try {
+    await state.lib.rename(it.id, name);
+    $("previewTitle").textContent = name;
+    await refreshAfterChange();
+  } catch (err) { alert("No se pudo renombrar: " + err.message); }
+}
+
+async function deleteItem() {
+  const it = state.items.find((i) => i.id === state.previewId);
+  if (!confirm(`¿Eliminar "${it.name}"?\nIrá a la papelera de reciclaje del sitio de SharePoint, desde donde se puede restaurar.`)) return;
+  try {
+    await state.lib.remove(it.id);
+    $("preview").close();
+    load();
+  } catch (err) { alert("No se pudo eliminar: " + err.message); }
+}
+
+// Recarga la carpeta (o búsqueda) y el panel abierto sin cerrar la vista previa.
+async function refreshAfterChange() {
+  const id = state.previewId;
+  state.items = state.query ? await state.lib.search(state.query) : await state.lib.listChildren(currentFolderId());
+  renderStatusOptions(); renderRows(); loadComments();
+  const it = state.items.find((i) => i.id === id);
+  if (!it) return;
+  $("previewMeta").textContent = [it.version && `v${it.version}`, it.status, it.reviewer && `Revisor: ${it.reviewer}`]
+    .filter(Boolean).join(" · ");
+  if (!$("propsPanel").hidden) await renderProps();
+}
+
 async function toggleVersions() {
-  const panel = $("versionsPanel"), btn = $("previewVersionsBtn");
-  const show = panel.hidden;
-  panel.hidden = !show; btn.setAttribute("aria-expanded", String(show));
-  if (!show) return;
+  if (!$("versionsPanel").hidden) return setPanel(null);
+  setPanel("versionsPanel");
   const id = state.previewId, list = $("versionsList");
   list.innerHTML = '<li class="empty">Cargando…</li>';
   try {
@@ -336,6 +447,11 @@ function wire() {
   $("btnSearch").addEventListener("click", startSearch);
   $("previewClose").addEventListener("click", () => $("preview").close());
   $("previewVersionsBtn").addEventListener("click", toggleVersions);
+  $("previewPropsBtn").addEventListener("click", toggleProps);
+  $("propsForm").addEventListener("submit", saveProps);
+  $("propsStatus").addEventListener("click", (e) => { if (e.target.id === "propsSubmit") submitForReview(); });
+  $("propsRename").addEventListener("click", renameItem);
+  $("propsDelete").addEventListener("click", deleteItem);
   $("versionsList").addEventListener("click", (e) => {
     const b = e.target.closest("[data-vid]");
     if (b) downloadVersion(b.dataset.vid, !!b.dataset.current);

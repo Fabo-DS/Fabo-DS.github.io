@@ -124,7 +124,20 @@ table.files { width: 100%; border-collapse: collapse; }
 .versions .cur { font-size: 11px; color: var(--ok); background: var(--ok-bg); padding: 1px 6px; border-radius: 999px; margin-left: 4px; }
 .versions li .muted { font-size: 12px; }
 .versions .empty { padding: 20px 14px; }
-#previewVersionsBtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.props-status { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.props-status .note { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+.props-form { padding: 6px 14px 12px; display: grid; gap: 10px; }
+.props-form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+.props-form input, .props-form select, .props-form textarea { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); color: var(--text); width: 100%; }
+.props-form [disabled] { background: transparent; border-style: dashed; color: var(--muted); }
+.props-form .row-actions { display: flex; gap: 8px; align-items: center; }
+.props-foot { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.btn.danger { color: var(--danger); }
+.btn.danger:hover { border-color: var(--danger); }
+.btn:disabled { opacity: .55; cursor: default; }
+.code { font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
+#previewPropsBtn[aria-expanded="true"], #previewVersionsBtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 
 /* Móvil: la tabla se vuelve tarjetas */
 @media (max-width: 720px) {

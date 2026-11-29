@@ -1,8 +1,8 @@
-# Explorador de biblioteca SharePoint (v3)
+# Explorador de biblioteca SharePoint (v4)
 
 Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de documentos de SharePoint con Microsoft Graph.
 
-**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint, **búsqueda en toda la biblioteca** (Enter en el buscador; Esc vuelve), **vista previa rápida** (clic en el nombre; Office, PDF e imágenes vía `driveItem: preview`), **historial de versiones** (botón 🕘 en la vista previa; descarga de versiones anteriores), **contador de comentarios 💬** por PDF y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
+**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint, **búsqueda en toda la biblioteca** (Enter en el buscador; Esc vuelve), **vista previa rápida** (clic en el nombre; Office, PDF e imágenes vía `driveItem: preview`), **panel de propiedades** (Código, Título, Proyecto, Disciplina, Tipo, Motivo editables; Revisión, Aprobador y Fecha de aprobación de solo lectura), botón **Enviar a revisión** (Borrador → En revisión, que dispara Power Automate), **renombrar** y **eliminar** (a la papelera del sitio), **historial de versiones** (botón 🕘 en la vista previa; descarga de versiones anteriores), **contador de comentarios 💬** por PDF y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
 
 **Demo sin tenant:** `explorador.html?demo=1` usa datos simulados en memoria.
 
@@ -18,6 +18,9 @@ Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de d
 Si la página tiene `window.AbsoluteAuth` (`getAccount`, `login`, `logout`, `getToken(scopes)`) lo usa. Si no, carga `@azure/msal-browser@5.29.0` desde CDN con caché en `localStorage`, para compartir la sesión iniciada en `/plataforma/` (mismo origen y clientId). Usa redirección, no popups.
 
 ## Supuestos a validar con el tenant real
+
+- Nombres internos de las columnas del diseño de control documental (`config.properties`): `Codigo`, `Title`, `Revision`, `Proyecto`, `Disciplina`, `TipoDocumento`, `MotivoRevision`, `Aprobador`, `FechaAprobacion`. Las opciones de las columnas de elección se leen de SharePoint.
+- "Enviar a revisión" sólo cambia `Estado`; si la biblioteca exige desproteger (check-out), falta hacer el check-in antes.
 
 - `children?$expand=listItem($expand=fields)` devuelve las columnas personalizadas en una sola llamada.
 - La versión sale de `_UIVersionString`.
@@ -36,6 +39,9 @@ Si la página tiene `window.AbsoluteAuth` (`getAccount`, `login`, `logout`, `get
 Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), contando elementos con `DocumentoId = "sp:<driveId>:<itemId>"`, en lotes `$batch` de 20 PDF. Si la lista no existe, no se muestra nada. Conviene **indexar la columna DocumentoId** en SharePoint; mientras no lo esté se envía `Prefer: HonorNonIndexedQueriesWarningMayFailRandomly`, que falla con listas de más de 5.000 elementos.
 
 ## Limitaciones conocidas
+
+- Revisor y Aprobador (columnas de persona) se muestran pero no se editan desde la web todavía.
+- Renombrar y eliminar sólo para archivos, no para carpetas.
 
 - Al abrir una carpeta desde resultados de búsqueda, la ruta muestra `…/Carpeta` (Graph no da los ids de las carpetas padre sin llamadas extra).
 - La búsqueda devuelve como máximo 50 resultados.
