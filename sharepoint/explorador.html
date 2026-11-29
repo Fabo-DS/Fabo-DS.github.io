@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Biblioteca de documentos · Absolute</title>
+  <link rel="stylesheet" href="styles.css">
+  <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
+  <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa sharepoint/config.js')"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▣</span>
+      <div>
+        <div class="title">Biblioteca de documentos</div>
+        <div class="subtitle" id="siteName">Conectando…</div>
+      </div>
+    </div>
+    <div class="user">
+      <span id="userName"></span>
+      <button id="btnLogin" class="btn" hidden>Iniciar sesión</button>
+      <button id="btnLogout" class="btn ghost" hidden>Salir</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+
+    <nav class="breadcrumb" id="breadcrumb" aria-label="Ruta"></nav>
+
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Filtrar por nombre o revisor…" aria-label="Filtrar">
+      <select id="statusFilter" aria-label="Filtrar por estado">
+        <option value="">Todos los estados</option>
+      </select>
+      <span class="spacer"></span>
+      <button id="btnNewFolder" class="btn ghost">＋ Carpeta</button>
+      <label class="btn primary" for="fileInput">⇪ Subir</label>
+      <input id="fileInput" type="file" multiple hidden>
+    </div>
+
+    <section id="dropZone" class="table-wrap" aria-live="polite">
+      <table class="files">
+        <thead>
+          <tr>
+            <th data-sort="name">Nombre</th>
+            <th data-sort="version">Versión</th>
+            <th data-sort="status">Estado</th>
+            <th data-sort="reviewer">Revisor</th>
+            <th data-sort="modified">Modificado</th>
+            <th data-sort="size" class="num">Tamaño</th>
+            <th class="actions-col"><span class="sr">Acciones</span></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" class="empty" hidden>Esta carpeta está vacía. Arrastra archivos aquí para subirlos.</div>
+      <div id="loading" class="empty" hidden>Cargando…</div>
+      <div class="drop-hint">Suelta los archivos para subirlos a esta carpeta</div>
+    </section>
+
+    <aside id="uploads" class="uploads" hidden>
+      <div class="uploads-head">Subidas <button id="btnCloseUploads" class="link">Cerrar</button></div>
+      <ul id="uploadList"></ul>
+    </aside>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+// Configuración del explorador de biblioteca SharePoint.
+// Todos los valores marcados [SUPUESTO] son conjeturas: ajústalos a tu tenant.
+export const CONFIG = {
+  // Respaldo: normalmente clientId/tenantId vienen de /config/auth.js
+  // (window.ABSOLUTE_AUTH_CONFIG), compartido con la base de login /plataforma/.
+  clientId: "00000000-0000-0000-0000-000000000000", // [SUPUESTO] reemplazar
+  tenantId: "organizations",                        // [SUPUESTO] o el GUID del tenant
+
+  // Sitio y biblioteca de SharePoint.
+  siteHostname: "absolute.sharepoint.com",          // [SUPUESTO]
+  sitePath: "/sites/Documentacion",                 // [SUPUESTO]
+  libraryName: "Documentos",                        // [SUPUESTO] nombre visible de la biblioteca
+
+  // Permisos delegados de Microsoft Graph.
+  scopes: ["Files.ReadWrite.All", "Sites.ReadWrite.All"],
+
+  // Nombres INTERNOS de las columnas de metadatos en la biblioteca.
+  // Mira el nombre interno en Configuración de biblioteca > columna > URL (Field=...).
+  columns: {
+    version: "_UIVersionString", // columna estándar de SharePoint
+    status: "Estado",            // [SUPUESTO] columna de opción
+    reviewer: "Revisor",         // [SUPUESTO] columna de persona
+  },
+
+  // Archivos por encima de este tamaño se suben en fragmentos (upload session).
+  simpleUploadMaxBytes: 4 * 1024 * 1024,
+
+  // Opcional: visor PDF con comentarios del proyecto. Si se define, los PDF
+  // muestran "Abrir en visor". Se añaden ?driveId=...&itemId=...
+  pdfViewerUrl: "", // p. ej. "../visor/index.html"
+};
