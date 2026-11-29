@@ -8,8 +8,8 @@ export const CONFIG = {
 
   // Sitio y biblioteca de SharePoint.
   siteHostname: "abscontrolcl.sharepoint.com",      // confirmado por el usuario
-  sitePath: "",                                     // [SUPUESTO] "" = sitio raíz; p. ej. "/sites/Documentacion"
-  libraryName: "Documentos",                        // [SUPUESTO] nombre visible de la biblioteca
+  sitePath: "/sites/Tovaku",                        // confirmado por el usuario
+  libraryName: "Documentos compartidos",            // confirmado; acepta el nombre visible o el de la URL
 
   // Proyectos: normalmente vienen de /config/proyectos.js (window.ABSOLUTE_PROYECTOS),
   // compartido con el control documental. Esta lista es sólo respaldo.

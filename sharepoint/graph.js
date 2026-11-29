@@ -43,7 +43,12 @@ export class GraphLibrary {
     const siteRef = sitePath ? `${CONFIG.siteHostname}:${sitePath}` : CONFIG.siteHostname;
     this.site = await this._fetch(`/sites/${siteRef}?$select=id,displayName,webUrl`);
     const drives = await this._fetch(`/sites/${this.site.id}/drives?$select=id,name,webUrl,driveType`);
-    this.drive = drives.value.find((d) => d.name.toLowerCase() === libraryName.toLowerCase());
+    // La biblioteca se reconoce por su nombre visible o por el último tramo de su URL
+    // ("Documentos compartidos" en la URL puede llamarse "Documentos" en Graph).
+    const want = libraryName.toLowerCase();
+    const urlName = (d) => { try { return decodeURIComponent(new URL(d.webUrl).pathname.split("/").filter(Boolean).pop() || ""); } catch { return ""; } };
+    this.drive = drives.value.find((d) => d.name.toLowerCase() === want) ||
+      drives.value.find((d) => urlName(d).toLowerCase() === want);
     if (!this.drive) {
       const names = drives.value.map((d) => d.name).join(", ");
       throw new Error(`No se encontró la biblioteca "${libraryName}". Disponibles: ${names}`);

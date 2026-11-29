@@ -11,10 +11,14 @@
  *   sitio      (opcional) Ruta del sitio, p. ej. "/sites/Proyectos". Vacío = el de la configuración general.
  *   biblioteca (opcional) Nombre de la biblioteca. Vacío = la de la configuración general.
  *
- * [SUPUESTO] Códigos y nombres tomados del control documental; las carpetas son una propuesta.
+ * Carpeta real indicada por Fabian (2026-11-29). [SUPUESTO] el código "PROYECTO" y si hay más proyectos.
  */
 window.ABSOLUTE_PROYECTOS = [
-  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01" },
-  { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02" },
-  { codigo: "GEN",   nombre: "General / corporativo",  carpeta: "General" },
+  {
+    codigo: "PROYECTO",
+    nombre: "1.- PROYECTO",
+    sitio: "/sites/Tovaku",
+    biblioteca: "Documentos compartidos",
+    carpeta: "1.- PROYECTO",
+  },
 ];

@@ -51,11 +51,18 @@ function banner(msg, isError = false) {
   b.hidden = !msg; b.textContent = msg || ""; b.classList.toggle("error", isError);
 }
 const currentFolderId = () => state.path.at(-1)?.id || null;
-const rootLabel = () => state.project ? `${state.project.codigo} · ${state.project.nombre}` : (state.libName || "Documentos");
+const projLabel = (p) => (p.nombre || "").includes(p.codigo) ? p.nombre : `${p.codigo} · ${p.nombre}`;
+const rootLabel = () => state.project ? projLabel(state.project) : (state.libName || "Documentos");
 
 // ---------- proyectos ----------
+// En modo demo se usan proyectos de ejemplo que existen en la biblioteca simulada.
+const DEMO_PROJECTS = [
+  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01" },
+  { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02" },
+  { codigo: "GEN", nombre: "General / corporativo", carpeta: "General" },
+];
 function readProjects() {
-  const list = Array.isArray(window.ABSOLUTE_PROYECTOS) ? window.ABSOLUTE_PROYECTOS : CONFIG.projects;
+  const list = DEMO ? DEMO_PROJECTS : Array.isArray(window.ABSOLUTE_PROYECTOS) ? window.ABSOLUTE_PROYECTOS : CONFIG.projects;
   return (list || []).filter((p) => p && p.codigo && p.carpeta);
 }
 function savedProjectCode() {
@@ -65,7 +72,7 @@ function savedProjectCode() {
 }
 function renderProjectSelect() {
   const sel = $("projectSelect");
-  const opts = state.projects.map((p) => `<option value="${esc(p.codigo)}">${esc(p.codigo)} · ${esc(p.nombre)}</option>`);
+  const opts = state.projects.map((p) => `<option value="${esc(p.codigo)}">${esc(projLabel(p))}</option>`);
   if (CONFIG.allowWholeLibrary || !state.projects.length) opts.push(`<option value="${ALL}">Toda la biblioteca</option>`);
   sel.innerHTML = opts.join("");
   sel.value = state.project?.codigo || ALL;
