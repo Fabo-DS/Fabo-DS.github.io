@@ -1,5 +1,6 @@
 import { InteractionRequiredAuthError } from "@azure/msal-browser";
 import { loginRequest } from "./config.js";
+import { borrarDatosSinConexion } from "../pwa.js";
 
 /**
  * API pública de autenticación compartida con otros módulos del sitio.
@@ -15,7 +16,11 @@ export function createAbsoluteAuth(msal) {
   return {
     getAccount,
     login: () => msal.loginRedirect(loginRequest),
-    logout: () => msal.logoutRedirect({ account: getAccount() }),
+    // Al cerrar sesión se borran también los documentos guardados sin conexión.
+    logout: async () => {
+      await borrarDatosSinConexion().catch(() => {});
+      return msal.logoutRedirect({ account: getAccount() });
+    },
     async getToken(scopes = loginRequest.scopes) {
       const account = getAccount();
       if (!account) {
