@@ -2,6 +2,7 @@ import { CONFIG } from "./config.js";
 import { getAuth, demoAuth } from "./auth.js";
 import { GraphLibrary, MockLibrary } from "./graph.js";
 import { ProjectRegistry, MockProjectRegistry } from "./proyectos.js";
+import { FolderTree } from "./tree.js";
 import {
   ROLES, ROLE_LIST, ROLE_INFO, REQUEST, RoleRegistry, MockRoleRegistry, DEMO_USERS,
   permissions, visibleProjects, canResolveRequest, sameCode,
@@ -97,6 +98,7 @@ async function connectProject() {
   $("siteName").textContent = "Conectando…";
   const { site, drive, folder } = await state.lib.connect(state.project);
   state.libName = drive.name;
+  state.tree?.reset(rootLabel());
   $("siteName").textContent = `${site.displayName} · ${drive.name}${folder ? " / " + folder : ""}`;
 }
 async function switchProject(code) {
@@ -335,6 +337,12 @@ async function load() {
       ? await state.lib.search(state.query)
       : await state.lib.listChildren(currentFolderId());
     banner(DEMO ? "Modo demostración: datos simulados, nada se guarda en SharePoint." : "");
+    if (state.query) state.tree.clearSelection();
+    else {
+      // Primero los antecesores (pueden necesitar cargarse), después los hijos que ya trajo la lista.
+      const items = state.items, folder = currentFolderId();
+      state.tree.setPath(state.path).then(() => state.tree.setChildren(folder, items));
+    }
   } catch (e) {
     state.items = [];
     banner("No se pudo leer la carpeta: " + e.message, true);
@@ -576,6 +584,7 @@ function applyPermissions() {
 }
 
 function noProjects() {
+  state.tree.reset("Sin proyectos");
   state.items = []; renderBreadcrumb(); renderRows();
   $("siteName").textContent = "Sin proyectos asignados";
   $("empty").hidden = true;
@@ -947,7 +956,63 @@ async function newFolder() {
 }
 
 // ---------- eventos ----------
+// ---------- árbol de carpetas (panel izquierdo) ----------
+const MOBILE = () => matchMedia("(max-width: 760px)").matches;
+function setTreeOpen(open) {
+  const layout = $("layout");
+  layout.classList.toggle(MOBILE() ? "tree-show" : "tree-hidden", MOBILE() ? open : !open);
+  $("btnTree").setAttribute("aria-expanded", String(isTreeOpen()));
+  if (!MOBILE()) try { localStorage.setItem("explorador.arbol", open ? "1" : "0"); } catch { /* sin almacenamiento */ }
+}
+const isTreeOpen = () => MOBILE() ? $("layout").classList.contains("tree-show") : !$("layout").classList.contains("tree-hidden");
+
+function wireTree() {
+  state.tree = new FolderTree($("tree"), {
+    listFolders: async (id) => (await state.lib.listChildren(id)).filter((i) => i.isFolder),
+    onSelect: (path) => {
+      state.query = ""; $("search").value = ""; $("statusFilter").value = "";
+      state.path = path;
+      if (MOBILE()) setTreeOpen(false);
+      load();
+    },
+  });
+  const layout = $("layout");
+  try {
+    if (localStorage.getItem("explorador.arbol") === "0") layout.classList.add("tree-hidden");
+    const w = Number(localStorage.getItem("explorador.arbolAncho"));
+    if (w) layout.style.setProperty("--tree-w", `${w}px`);
+  } catch { /* sin almacenamiento */ }
+  $("btnTree").setAttribute("aria-expanded", String(isTreeOpen()));
+  $("btnTree").addEventListener("click", () => setTreeOpen(!isTreeOpen()));
+  $("treeBackdrop").addEventListener("click", () => setTreeOpen(false));
+  // Ancho ajustable arrastrando el separador (o con ← → cuando tiene el foco).
+  const handle = $("treeResizer");
+  const clamp = (w) => Math.max(180, Math.min(w, Math.round(innerWidth * 0.6)));
+  const setW = (w) => {
+    w = clamp(w); layout.style.setProperty("--tree-w", `${w}px`);
+    handle.setAttribute("aria-valuenow", String(w));
+    try { localStorage.setItem("explorador.arbolAncho", String(w)); } catch { /* sin almacenamiento */ }
+  };
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const left = $("tree").getBoundingClientRect().left;
+    const move = (ev) => setW(ev.clientX - left);
+    const up = () => { handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); layout.classList.remove("resizing"); };
+    layout.classList.add("resizing");
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+  });
+  handle.addEventListener("keydown", (e) => {
+    const cur = $("tree").getBoundingClientRect().width;
+    if (e.key === "ArrowLeft") setW(cur - 20); else if (e.key === "ArrowRight") setW(cur + 20); else return;
+    e.preventDefault();
+  });
+  handle.addEventListener("dblclick", () => { layout.style.removeProperty("--tree-w"); try { localStorage.removeItem("explorador.arbolAncho"); } catch { /* */ } });
+}
+
 function wire() {
+  wireTree();
   $("breadcrumb").addEventListener("click", (e) => {
     const d = e.target.closest("button")?.dataset.depth;
     if (e.target.closest("[data-clear]")) return clearSearch();
