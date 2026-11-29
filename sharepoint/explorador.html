@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -125,6 +125,20 @@
     </div>
   </dialog>
 
+  <dialog id="dupDlg" class="projects dup" aria-labelledby="dupTitle">
+    <div class="preview-head"><div class="preview-title" id="dupTitle">Archivo con el mismo nombre</div></div>
+    <div class="proj-body">
+      <p id="dupText"></p>
+      <p id="dupNote" class="banner" hidden></p>
+      <p class="muted">Como <b>versión nueva</b> reemplaza el contenido, conserva el nombre y las propiedades, y la versión actual queda en el historial. Como <b>copia</b> se crea otro archivo con un número al final.</p>
+      <div class="row-actions">
+        <button id="dupVersion" class="btn primary" type="button">⇪ Nueva versión</button>
+        <button id="dupCopy" class="btn ghost" type="button">Subir como copia</button>
+        <button id="dupSkip" class="btn ghost" type="button">No subir</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="projectsDlg" class="projects" aria-labelledby="projTitle">
     <div class="preview-head">
       <div class="preview-title" id="projTitle">Proyectos</div>
@@ -194,6 +208,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=10"></script>
+  <script type="module" src="app.js?v=11"></script>
 </body>
 </html>
