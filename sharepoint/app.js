@@ -292,7 +292,9 @@ function renderStatusOptions() {
 
 function viewerUrl(it) {
   if (DEMO || !CONFIG.pdfViewerUrl || !/\.pdf$/i.test(it.name)) return "";
-  return `${CONFIG.pdfViewerUrl}?drive=${encodeURIComponent(state.lib.drive?.id || "")}&item=${encodeURIComponent(it.id)}`;
+  // volver = esta vista del explorador (proyecto y carpeta), para el botón "Volver a la carpeta" del visor.
+  const back = location.pathname + location.search + location.hash;
+  return `${CONFIG.pdfViewerUrl}?drive=${encodeURIComponent(state.lib.drive?.id || "")}&item=${encodeURIComponent(it.id)}&volver=${encodeURIComponent(back)}`;
 }
 
 // Carga los contadores de comentarios de los PDF visibles sin bloquear la lista.

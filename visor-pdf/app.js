@@ -739,6 +739,8 @@ async function openSharePointItem(driveId, itemId, versionId) {
     await openPdf(data, doc);
     const q = new URLSearchParams({ drive: driveId, item: itemId });
     if (versionId && versionId !== latest) q.set("version", versionId);
+    const volver = new URLSearchParams(location.search).get("volver");
+    if (volver) q.set("volver", volver);
     history.replaceState(null, "", "?" + q);
   } catch (e) {
     const c = await offline.get("doc", cacheId);
@@ -799,6 +801,29 @@ async function browse(driveId, itemId, trail) {
   } catch (e) { ul.innerHTML = ""; ul.insertAdjacentHTML("beforeend", `<li class="muted">Error: ${esc(e.message)}</li>`); }
 }
 
+// ---------- Volver a la carpeta ----------
+// El visor no cierra sesión: vuelve a la carpeta del explorador de donde vino el documento.
+// Orden: ?volver= (lo pone el explorador), la página anterior si es del explorador, la última
+// carpeta recordada en esta pestaña, o el explorador sin carpeta.
+function sameOriginPath(u) {
+  if (!u) return null;
+  try {
+    const url = new URL(u, location.href);
+    return url.origin === location.origin ? url.pathname + url.search + url.hash : null;
+  } catch { return null; }
+}
+function setupBackButton() {
+  const q = new URLSearchParams(location.search);
+  let back = q.get("volver") ? sameOriginPath(q.get("volver")) : null;
+  if (!back && document.referrer) {
+    const ref = sameOriginPath(document.referrer);
+    if (ref && /\/sharepoint\//.test(new URL(ref, location.href).pathname)) back = ref;
+  }
+  if (back) safe(() => sessionStorage.setItem("visor.volver", back));
+  else back = safe(() => sessionStorage.getItem("visor.volver"));
+  $("backBtn").href = back || "../sharepoint/explorador.html";
+}
+
 // ---------- Arranque ----------
 async function main() {
   state.cfg = await loadSharedAuthConfig();
@@ -810,7 +835,7 @@ async function main() {
   $("modeBadge").classList.toggle("sp", !!useSp);
   $("spBrowseBtn").hidden = !useSp;
   $("loginBtn").hidden = !auth.enabled || !!auth.account;
-  $("logoutBtn").hidden = !auth.account;
+  setupBackButton();
   $("userName").textContent = auth.account?.name || auth.account?.username || "";
   if (!auth.enabled) setStatus("Modo local: los comentarios se guardan solo en este navegador. Configura config.js para usar SharePoint.");
   else if (!auth.account) setStatus("Inicia sesión con tu cuenta de Microsoft 365 para guardar comentarios en SharePoint.");
@@ -830,7 +855,7 @@ async function main() {
 
 $("fileInput").onchange = (e) => e.target.files[0] && openLocalFile(e.target.files[0]);
 $("loginBtn").onclick = () => auth.login();
-$("logoutBtn").onclick = () => auth.logout();
+
 $("spBrowseBtn").onclick = async () => {
   $("spDialog").showModal();
   try {
