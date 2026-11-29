@@ -13,6 +13,10 @@ const SCOPES = ["Sites.ReadWrite.All"];          // leer/escribir ítems y archi
 const SCOPES_MANAGE = ["Sites.Manage.All"];      // solo para crear la lista o sus columnas
 const TOKEN_TIMEOUT_MS = 8000;
 
+// embed=1: el visor va dentro de la vista previa del explorador ("Ver"). Muestra el
+// documento con sus comentarios, sin cabecera de navegación ni redirecciones de login.
+const EMBED = new URLSearchParams(location.search).has("embed");
+if (EMBED) document.documentElement.classList.add("embed");
 const newId = () => crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
 
@@ -68,7 +72,7 @@ const auth = {
     return this.msal.logoutRedirect({ account: this.account });
   },
   // interactive=false nunca redirige: sirve para intentar y, si falla, usar la caché.
-  async token(scopes = SCOPES, { interactive = true } = {}) {
+  async token(scopes = SCOPES, { interactive = !EMBED } = {}) {
     if (!navigator.onLine) { const e = new Error("Sin conexión"); e.offline = true; throw e; }
     if (window.AbsoluteAuth) {
       return withTimeout(window.AbsoluteAuth.getToken(scopes), TOKEN_TIMEOUT_MS, "No se pudo obtener el token");
@@ -313,7 +317,7 @@ const state = {
   // doc = { id, name, meta, version, latest, versions, drive, item, cached }
   doc: null,
   scale: 1.2, comments: [], selected: null, adding: false, pending: null,
-  filter: "all", allVersions: false, readOnly: false, replyTo: null, tool: "pin",
+  filter: "all", allVersions: true, readOnly: false, replyTo: null, tool: "pin",
 };
 
 function setStatus(msg, kind = "info", action) {
@@ -430,7 +434,7 @@ function renderVersionPicker() {
     o.selected = v.id === d.version;
     sel.appendChild(o);
   }
-  $("allVersions").checked = state.allVersions;
+  $("onlyThisVersion").checked = !state.allVersions;
 }
 
 // ---------- Comentarios ----------
@@ -511,7 +515,8 @@ const SHAPES = {
   pin: "marcador", rect: "rectángulo", ellipse: "círculo", line: "línea", arrow: "flecha", pen: "trazo libre",
 };
 const shapeOf = (c) => c.shape || (c.w > 0 && c.h > 0 ? "rect" : "pin");
-const AUTHOR_COLORS = ["#e8590c", "#1c7ed6", "#2f9e44", "#ae3ec9", "#c2255c", "#0c8599", "#f08c00", "#5f3dc4"];
+// Sin verdes: el verde indica "resuelto".
+const AUTHOR_COLORS = ["#e8590c", "#1c7ed6", "#364fc7", "#ae3ec9", "#c2255c", "#0c8599", "#f08c00", "#5f3dc4"];
 function authorColor(name) {
   let h = 0; for (const ch of name || "?") h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return AUTHOR_COLORS[h % AUTHOR_COLORS.length];
@@ -599,11 +604,13 @@ function drawMarks() {
 const fmtDate = (d) => d ? new Date(d).toLocaleString("es", { dateStyle: "short", timeStyle: "short" }) : "";
 
 function renderList() {
+  const n = state.doc ? visible().length : 0;
+  $("sideCount").hidden = !n; $("sideCount").textContent = n;
   const ol = $("commentList");
   ol.innerHTML = "";
   const list = visible();
   if (!state.doc) { ol.innerHTML = `<li class="empty-list">Abre un documento para ver sus comentarios.</li>`; return; }
-  if (!list.length) { ol.innerHTML = `<li class="empty-list">Sin comentarios. Pulsa “+ Comentario” o elige una forma y dibuja sobre la página.</li>`; return; }
+  if (!list.length) { ol.innerHTML = `<li class="empty-list">Sin comentarios. Elige una herramienta de comentario arriba y dibuja sobre la página.</li>`; return; }
   const ro = state.readOnly;
   for (const c of list) {
     const li = document.createElement("li");
@@ -817,9 +824,7 @@ function setAdding(on, tool) {
   if (on && state.readOnly) { offlineNotice(); return; }
   if (tool) state.tool = tool;
   state.adding = on && !!state.pdf;
-  $("addModeBtn").classList.toggle("active", state.adding && state.tool === "pin");
   $("viewer").classList.toggle("adding", state.adding);
-  $("addModeBtn").textContent = state.adding && state.tool === "pin" ? "Clic o arrastra…" : "+ Comentario";
   document.querySelectorAll("#tools [data-tool]").forEach((b) =>
     b.classList.toggle("active", state.adding && b.dataset.tool === state.tool));
 }
@@ -989,18 +994,21 @@ $("nextBtn").onclick = () => goToPage(Math.min(state.pdf?.numPages || 1, +$("pag
 $("pageInput").onchange = (e) => goToPage(+e.target.value);
 $("zoomIn").onclick = () => setZoom(state.scale * 1.2);
 $("zoomOut").onclick = () => setZoom(state.scale / 1.2);
-$("addModeBtn").onclick = () => setAdding(!(state.adding && state.tool === "pin"), "pin");
 $("tools").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tool]"); if (!b) return;
   setAdding(!(state.adding && state.tool === b.dataset.tool), b.dataset.tool);
 });
-$("toggleSide").onclick = () => $("side").classList.toggle("open");
+// En pantalla ancha el panel se oculta/muestra; en el celular se abre encima.
+$("toggleSide").onclick = () => {
+  if (matchMedia("(max-width: 760px)").matches) $("side").classList.toggle("open");
+  else document.body.classList.toggle("side-collapsed");
+};
 $("filter").onchange = (e) => { state.filter = e.target.value; renderList(); drawMarks(); };
 $("versionSel").onchange = (e) => {
   const d = state.doc; if (!d?.drive) return;
   openSharePointItem(d.drive, d.item, e.target.value === d.latest ? null : e.target.value);
 };
-$("allVersions").onchange = (e) => { state.allVersions = e.target.checked; renderList(); drawMarks(); };
+$("onlyThisVersion").onchange = (e) => { state.allVersions = !e.target.checked; renderList(); drawMarks(); };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") setAdding(false); });
 
 // Número de página actual según el scroll
