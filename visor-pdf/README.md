@@ -1,4 +1,4 @@
-# Visor PDF con comentarios (v1)
+# Visor PDF con comentarios (v2)
 
 Página estática en `/visor-pdf/` (GitHub Pages). Muestra PDF con PDF.js y permite
 dejar comentarios anclados a un punto de una página. Los comentarios se guardan
@@ -7,10 +7,14 @@ en una lista de SharePoint, una fila por comentario, ligada al documento.
 ## Cómo se usa
 
 - **Abrir PDF**: archivo local, arrastrar y soltar, o **SharePoint…** (explorador de la biblioteca).
-- **+ Comentario** y clic en la página: deja un marcador numerado.
-- En el panel: **Resolver / Reabrir**, **Editar**, **Eliminar**, filtro Abiertos/Resueltos.
+- **+ Comentario** y clic en la página: deja un marcador numerado. **Arrastrar** (ratón o dedo) resalta un área.
+- En el panel: **Responder** (hilo), **Resolver / Reabrir**, **Editar**, **Eliminar**, filtro Abiertos/Resueltos.
+- Versiones (SharePoint): selector de versión del archivo. Cada comentario guarda la versión en la que se hizo;
+  por defecto se ven los de la versión abierta (y los antiguos sin versión). La casilla muestra los de todas.
 - Enlace directo a un documento de SharePoint: `/visor-pdf/?drive=<driveId>&item=<itemId>`
-  (pensado para que el control documental abra el visor desde su listado).
+  (también acepta `?driveId=&itemId=`, y `&version=<id>` para una versión anterior).
+- Sin conexión o con la sesión caducada (app móvil): abre la última copia guardada del PDF y sus
+  comentarios, en solo lectura. Se guarda en Cache Storage (`visor-pdf-docs-v1`) cada vez que se abre con conexión.
 - `/visor-pdf/?file=<url>` abre un PDF público por URL.
 
 ## Modos
@@ -46,12 +50,18 @@ El visor ofrece **Crear lista** si no existe. Columnas (nombres internos):
 | PosX, PosY | número | posición relativa 0–1 en la página |
 | Comentario | texto multilínea | texto completo |
 | Estado | opción | Abierto / Resuelto |
+| Ancho, Alto | número | tamaño relativo del área resaltada (vacío = marcador) |
+| ComentarioPadreId | texto | id del comentario al que responde (vacío = comentario principal) |
+| VersionDocumento | texto | versión del archivo en SharePoint (p. ej. `3.0`) |
+
+Las cuatro últimas son de la v2. Si la lista se creó con la v1, el visor avisa y ofrece **Añadir columnas**;
+mientras tanto los comentarios simples siguen funcionando.
 
 Autor y fecha salen de los campos estándar *Creado por* / *Creado*.
 
-## Pendiente (v2)
+## Pendiente
 
-- Respuestas a un comentario (hilos) y menciones.
-- Resaltado de texto/áreas, no solo marcadores.
-- Ligar comentarios a la **versión** del documento (hoy se ligan al archivo).
+- Menciones y avisos por correo/Teams.
+- Resaltado de texto seleccionado (hoy son áreas rectangulares).
+- Crear comentarios sin conexión y sincronizarlos después (hoy sin conexión es solo lectura).
 - Permisos por documento (hoy cualquiera con acceso a la lista ve todos los comentarios).
