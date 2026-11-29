@@ -7,7 +7,8 @@ en una lista de SharePoint, una fila por comentario, ligada al documento.
 ## Cómo se usa
 
 - **Abrir PDF**: archivo local, arrastrar y soltar, o **SharePoint…** (explorador de la biblioteca).
-- **+ Comentario** y clic en la página: deja un marcador numerado. **Arrastrar** (ratón o dedo) resalta un área.
+- **+ Comentario** y clic en la página: deja un marcador numerado; **arrastrar** (ratón o dedo) marca un rectángulo.
+- Formas para comentar: **rectángulo, círculo/elipse, línea, flecha y trazo libre** (botones junto a *+ Comentario*). Cada forma muestra su número y el nombre de quien comentó, con un color por autor (verde si está resuelto).
 - En el panel: **Responder** (hilo), **Resolver / Reabrir**, **Editar**, **Eliminar**, filtro Abiertos/Resueltos.
 - Versiones (SharePoint): selector de versión del archivo. Cada comentario guarda la versión en la que se hizo;
   por defecto se ven los de la versión abierta (y los antiguos sin versión). La casilla muestra los de todas.
@@ -54,8 +55,10 @@ El visor ofrece **Crear lista** si no existe. Columnas (nombres internos):
 | Ancho, Alto | número | tamaño relativo del área resaltada (vacío = marcador) |
 | ComentarioPadreId | texto | id del comentario al que responde (vacío = comentario principal) |
 | VersionDocumento | texto | versión del archivo en SharePoint (p. ej. `3.0`) |
+| Forma | texto | `rect`, `ellipse`, `line`, `arrow` o `pen` (vacío = marcador, o rectángulo si tiene Ancho/Alto) |
+| Trazo | texto multilínea | puntos del trazo libre en JSON `[[x,y],…]` (0–1) |
 
-Las cuatro últimas son de la v2. Si la lista se creó con la v1, el visor avisa y ofrece **Añadir columnas**;
+Ancho a VersionDocumento son de la v2; Forma y Trazo, de la v3. En líneas y flechas, Ancho/Alto son el desplazamiento hasta el final (pueden ser negativos). Si la lista se creó con la v1, el visor avisa y ofrece **Añadir columnas**;
 mientras tanto los comentarios simples siguen funcionando.
 
 Autor y fecha salen de los campos estándar *Creado por* / *Creado*.

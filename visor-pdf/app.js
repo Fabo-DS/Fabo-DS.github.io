@@ -171,6 +171,9 @@ const SP_COLUMNS = [
   { name: "Alto", number: {} },
   { name: "ComentarioPadreId", text: {} },
   { name: "VersionDocumento", text: {} },
+  // v3: formas de dibujo
+  { name: "Forma", text: {} },
+  { name: "Trazo", text: { allowMultipleLines: true } },
 ];
 
 class SharePointStore {
@@ -222,6 +225,7 @@ class SharePointStore {
       id: it.id, docId: f.DocumentoId, docName: f.DocumentoNombre,
       version: f.VersionDocumento || null, parentId: f.ComentarioPadreId || null,
       page: f.Pagina, x: f.PosX, y: f.PosY, w: f.Ancho || 0, h: f.Alto || 0,
+      shape: f.Forma || null, points: safe(() => JSON.parse(f.Trazo || "null")),
       text: f.Comentario, status: f.Estado || "Abierto",
       author: it.createdBy?.user?.displayName || "", created: it.createdDateTime,
     };
@@ -255,6 +259,7 @@ class SharePointStore {
       body: { fields: this._fields({
         Title: c.text.slice(0, 80), DocumentoId: c.docId, DocumentoNombre: c.docName,
         Pagina: c.page, PosX: c.x, PosY: c.y, Ancho: c.w || null, Alto: c.h || null,
+        Forma: c.shape && c.shape !== "pin" ? c.shape : null, Trazo: c.points ? JSON.stringify(c.points) : null,
         Comentario: c.text, Estado: "Abierto", ComentarioPadreId: c.parentId, VersionDocumento: c.version,
       }) },
     });
@@ -308,7 +313,7 @@ const state = {
   // doc = { id, name, meta, version, latest, versions, drive, item, cached }
   doc: null,
   scale: 1.2, comments: [], selected: null, adding: false, pending: null,
-  filter: "all", allVersions: false, readOnly: false, replyTo: null,
+  filter: "all", allVersions: false, readOnly: false, replyTo: null, tool: "pin",
 };
 
 function setStatus(msg, kind = "info", action) {
@@ -360,7 +365,8 @@ async function layoutPages() {
     const div = document.createElement("div");
     div.className = "page"; div.dataset.page = n;
     div.style.width = vp.width + "px"; div.style.height = vp.height + "px";
-    div.innerHTML = `<span class="num">${n}</span>`;
+    div.dataset.aspect = vp.height / vp.width;
+    div.innerHTML = `<span class="num">${n}</span><svg class="shapes" viewBox="0 0 1000 ${Math.round(1000 * vp.height / vp.width)}" preserveAspectRatio="none" aria-hidden="true"></svg>`;
     div.addEventListener("pointerdown", onPagePointerDown);
     host.appendChild(div);
     observer.observe(div);
@@ -498,30 +504,95 @@ function visible() {
 }
 function numberOf(c) { return topLevel().indexOf(c) + 1; }
 
+// ---------- Formas ----------
+// shape: pin (marcador), rect, ellipse, line, arrow, pen (trazo libre).
+// rect/ellipse/pen: x,y,w,h = caja (0–1). line/arrow: x,y = inicio; w,h = desplazamiento (puede ser negativo).
+const SHAPES = {
+  pin: "marcador", rect: "rectángulo", ellipse: "círculo", line: "línea", arrow: "flecha", pen: "trazo libre",
+};
+const shapeOf = (c) => c.shape || (c.w > 0 && c.h > 0 ? "rect" : "pin");
+const AUTHOR_COLORS = ["#e8590c", "#1c7ed6", "#2f9e44", "#ae3ec9", "#c2255c", "#0c8599", "#f08c00", "#5f3dc4"];
+function authorColor(name) {
+  let h = 0; for (const ch of name || "?") h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AUTHOR_COLORS[h % AUTHOR_COLORS.length];
+}
+function shortName(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "";
+  return parts.length > 1 && /\p{L}/u.test(parts[1][0]) ? `${parts[0]} ${parts[1][0]}.` : String(name).slice(0, 16);
+}
+const SVGNS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+// Dibuja la forma en el svg de la página. Devuelve el grupo creado.
+function drawShape(svg, aspect, c, color) {
+  const H = 1000 * aspect;
+  const X = (v) => v * 1000, Y = (v) => v * H;
+  const g = svgEl("g", { class: "shape", stroke: color, fill: "none", "stroke-width": 2.5, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  const kind = shapeOf(c);
+  const add = (el) => { el.setAttribute("vector-effect", "non-scaling-stroke"); g.appendChild(el); return el; };
+  const hit = (el) => { el.setAttribute("class", "hit"); el.setAttribute("stroke-width", 14); return add(el); };
+  if (kind === "rect") {
+    const a = { x: X(c.x), y: Y(c.y), width: X(c.w), height: Y(c.h) };
+    add(svgEl("rect", { ...a, fill: color, "fill-opacity": 0.12, rx: 2 })); hit(svgEl("rect", a));
+  } else if (kind === "ellipse") {
+    const a = { cx: X(c.x + c.w / 2), cy: Y(c.y + c.h / 2), rx: X(c.w / 2), ry: Y(c.h / 2) };
+    add(svgEl("ellipse", { ...a, fill: color, "fill-opacity": 0.12 })); hit(svgEl("ellipse", a));
+  } else if (kind === "line" || kind === "arrow") {
+    const a = { x1: X(c.x), y1: Y(c.y), x2: X(c.x + c.w), y2: Y(c.y + c.h) };
+    add(svgEl("line", a)); hit(svgEl("line", a));
+    if (kind === "arrow") {
+      const ang = Math.atan2(a.y2 - a.y1, a.x2 - a.x1), len = 18;
+      const pt = (d) => `${a.x2 - len * Math.cos(ang + d)},${a.y2 - len * Math.sin(ang + d)}`;
+      add(svgEl("polyline", { points: `${pt(0.45)} ${a.x2},${a.y2} ${pt(-0.45)}` }));
+    }
+  } else if (kind === "pen" && c.points?.length) {
+    const d = c.points.map(([px, py], i) => `${i ? "L" : "M"}${X(px).toFixed(1)},${Y(py).toFixed(1)}`).join(" ");
+    add(svgEl("path", { d })); hit(svgEl("path", { d }));
+  }
+  svg.appendChild(g);
+  return g;
+}
+// Punto donde va la etiqueta (número + autor) de cada forma.
+function anchorOf(c) {
+  const k = shapeOf(c);
+  if (k === "line" || k === "arrow") return { x: c.x, y: c.y };
+  return { x: c.x, y: c.y };
+}
+
 function drawMarks() {
-  document.querySelectorAll(".pin,.area").forEach((p) => p.remove());
+  document.querySelectorAll(".pin,.who,.area").forEach((p) => p.remove());
+  document.querySelectorAll(".page svg.shapes").forEach((svg) => { svg.innerHTML = ""; });
   for (const c of visible()) {
     const div = document.querySelector(`.page[data-page="${c.page}"]`);
     if (!div) continue;
     const other = state.doc?.version && c.version && c.version !== state.doc.version;
-    const cls = (c.status === "Resuelto" ? " resolved" : "") + (state.selected === c.id ? " sel" : "") + (other ? " other" : "");
+    const resolved = c.status === "Resuelto";
+    const cls = (resolved ? " resolved" : "") + (state.selected === c.id ? " sel" : "") + (other ? " other" : "");
+    const color = resolved ? "#1f9d55" : authorColor(c.author);
     const pick = (ev) => { ev.stopPropagation(); select(c.id, false); };
-    if (c.w > 0 && c.h > 0) {
-      const area = document.createElement("div");
-      area.className = "area" + cls;
-      Object.assign(area.style, { left: c.x * 100 + "%", top: c.y * 100 + "%", width: c.w * 100 + "%", height: c.h * 100 + "%" });
-      area.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-      area.onclick = pick;
-      div.appendChild(area);
+    const kind = shapeOf(c);
+    const title = `${c.author ? c.author + ": " : ""}${c.text}` + (other ? ` (versión ${c.version})` : "");
+    if (kind !== "pin") {
+      const g = drawShape(div.querySelector("svg.shapes"), +div.dataset.aspect || 1.414, c, color);
+      g.setAttribute("class", "shape" + cls);
+      const t = svgEl("title", {}); t.textContent = title; g.appendChild(t);
+      g.addEventListener("pointerdown", (ev) => { if (!state.adding) ev.stopPropagation(); });
+      g.addEventListener("click", pick);
     }
-    const pin = document.createElement("div");
-    pin.className = "pin" + cls;
-    pin.style.left = c.x * 100 + "%"; pin.style.top = c.y * 100 + "%";
-    pin.textContent = numberOf(c);
-    pin.title = c.text + (other ? ` (versión ${c.version})` : "");
-    pin.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-    pin.onclick = pick;
-    div.appendChild(pin);
+    const at = anchorOf(c);
+    const tag = document.createElement("div");
+    tag.className = (kind === "pin" ? "pin" : "who") + cls;
+    tag.style.left = at.x * 100 + "%"; tag.style.top = at.y * 100 + "%";
+    tag.style.setProperty("--c", color);
+    tag.innerHTML = `<b>${numberOf(c)}</b>${c.author ? `<span>${esc(shortName(c.author))}</span>` : ""}`;
+    tag.title = title;
+    tag.addEventListener("pointerdown", (ev) => { if (!state.adding) ev.stopPropagation(); });
+    tag.onclick = pick;
+    div.appendChild(tag);
   }
 }
 
@@ -532,17 +603,17 @@ function renderList() {
   ol.innerHTML = "";
   const list = visible();
   if (!state.doc) { ol.innerHTML = `<li class="empty-list">Abre un documento para ver sus comentarios.</li>`; return; }
-  if (!list.length) { ol.innerHTML = `<li class="empty-list">Sin comentarios. Pulsa “+ Comentario” y haz clic o arrastra sobre la página.</li>`; return; }
+  if (!list.length) { ol.innerHTML = `<li class="empty-list">Sin comentarios. Pulsa “+ Comentario” o elige una forma y dibuja sobre la página.</li>`; return; }
   const ro = state.readOnly;
   for (const c of list) {
     const li = document.createElement("li");
     li.className = (c.status === "Resuelto" ? "resolved " : "") + (state.selected === c.id ? "sel" : "");
     li.dataset.id = c.id;
     const other = state.doc.version && c.version && c.version !== state.doc.version;
-    const tags = (c.w > 0 ? `<span class="tag">área</span>` : "") +
+    const tags = (shapeOf(c) !== "pin" ? `<span class="tag">${SHAPES[shapeOf(c)]}</span>` : "") +
       (c.version ? `<span class="tag${other ? " warn" : ""}">v${esc(c.version)}</span>` : "");
     li.innerHTML = `
-      <div class="meta"><span><span class="num">${numberOf(c)}</span>${esc(c.author || "")}</span><span>Pág. ${c.page} · ${fmtDate(c.created)}</span></div>
+      <div class="meta"><span><span class="num" style="background:${c.status === "Resuelto" ? "var(--ok)" : authorColor(c.author)};color:#fff">${numberOf(c)}</span>${esc(c.author || "")}</span><span>Pág. ${c.page} · ${fmtDate(c.created)}</span></div>
       <div class="txt"></div>
       ${tags ? `<div class="tags">${tags}</div>` : ""}
       <ul class="replies"></ul>
@@ -638,38 +709,67 @@ function select(id, scroll) {
   }
 }
 
-// Clic = marcador puntual; arrastrar = área resaltada. Funciona con ratón y con el dedo.
+// Dibuja con la herramienta activa. Con "marcador", clic = punto y arrastrar = rectángulo.
+// Funciona con ratón y con el dedo.
 function onPagePointerDown(ev) {
   if (!state.adding) return;
   ev.preventDefault();
   const div = ev.currentTarget;
+  const svg = div.querySelector("svg.shapes");
+  const aspect = +div.dataset.aspect || 1.414;
   const r = div.getBoundingClientRect();
   const fx = (x) => Math.min(1, Math.max(0, (x - r.left) / r.width));
   const fy = (y) => Math.min(1, Math.max(0, (y - r.top) / r.height));
+  const tool = state.tool;
   const x0 = fx(ev.clientX), y0 = fy(ev.clientY);
-  const box = document.createElement("div");
-  box.className = "area drawing";
-  div.appendChild(box);
   let x1 = x0, y1 = y0;
+  const pts = [[x0, y0]];
+  const round = (v) => +v.toFixed(4);
+  const me = auth.account?.name || "Yo";
+  let preview = null;
+  const geom = () => {
+    const kind = tool === "pin" ? "rect" : tool;
+    if (kind === "line" || kind === "arrow") return { shape: kind, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    if (kind === "pen") {
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      const mx = Math.min(...xs), my = Math.min(...ys);
+      return { shape: "pen", x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my, points: pts };
+    }
+    return { shape: kind, x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
+  };
+  const redraw = () => {
+    preview?.remove();
+    preview = drawShape(svg, aspect, geom(), authorColor(me));
+    preview.setAttribute("class", "shape drawing");
+  };
   const move = (e) => {
     x1 = fx(e.clientX); y1 = fy(e.clientY);
-    Object.assign(box.style, {
-      left: Math.min(x0, x1) * 100 + "%", top: Math.min(y0, y1) * 100 + "%",
-      width: Math.abs(x1 - x0) * 100 + "%", height: Math.abs(y1 - y0) * 100 + "%",
-    });
+    if (tool === "pen") {
+      const [lx, ly] = pts[pts.length - 1];
+      if (Math.hypot((x1 - lx) * r.width, (y1 - ly) * r.height) < 3) return;
+      pts.push([+x1.toFixed(4), +y1.toFixed(4)]);
+    }
+    redraw();
   };
   const up = () => {
     div.removeEventListener("pointermove", move);
     div.removeEventListener("pointerup", up);
     div.removeEventListener("pointercancel", up);
-    const wPx = Math.abs(x1 - x0) * r.width, hPx = Math.abs(y1 - y0) * r.height;
-    const isArea = wPx > 10 && hPx > 10;
-    const round = (v) => +v.toFixed(4);
-    state.pending = isArea
-      ? { page: +div.dataset.page, x: round(Math.min(x0, x1)), y: round(Math.min(y0, y1)), w: round(Math.abs(x1 - x0)), h: round(Math.abs(y1 - y0)), box }
-      : { page: +div.dataset.page, x: round(x0), y: round(y0), w: 0, h: 0, box };
-    if (!isArea) box.remove();
-    $("dlgPage").textContent = `· página ${state.pending.page}${isArea ? " · área" : ""}`;
+    const g = geom();
+    const size = Math.hypot(g.w * r.width, g.h * r.height);
+    const small = g.shape === "line" || g.shape === "arrow" || g.shape === "pen"
+      ? size < 10 : (Math.abs(g.w) * r.width < 10 || Math.abs(g.h) * r.height < 10);
+    let pending;
+    if (small) {
+      preview?.remove(); preview = null;
+      if (tool !== "pin") return;            // forma demasiado pequeña: no se crea
+      pending = { shape: "pin", x: round(x0), y: round(y0), w: 0, h: 0 };
+    } else {
+      pending = { shape: g.shape, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h) };
+      if (g.points) pending.points = simplify(g.points, 0.002).map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]);
+    }
+    state.pending = { ...pending, page: +div.dataset.page, box: preview };
+    $("dlgPage").textContent = `· página ${state.pending.page}${pending.shape !== "pin" ? " · " + SHAPES[pending.shape] : ""}`;
     $("commentText").value = "";
     $("commentDialog").showModal();
     $("commentText").focus();
@@ -680,6 +780,20 @@ function onPagePointerDown(ev) {
   div.addEventListener("pointercancel", up);
 }
 
+// Reduce los puntos de un trazo libre (Ramer–Douglas–Peucker) para que quepa holgado en SharePoint.
+function simplify(points, eps) {
+  if (points.length < 3) return points;
+  const [ax, ay] = points[0], [bx, by] = points[points.length - 1];
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1e-9;
+  let maxD = 0, idx = 0;
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = Math.abs(dy * points[i][0] - dx * points[i][1] + bx * ay - by * ax) / len;
+    if (d > maxD) { maxD = d; idx = i; }
+  }
+  if (maxD <= eps) return [points[0], points[points.length - 1]];
+  return [...simplify(points.slice(0, idx + 1), eps).slice(0, -1), ...simplify(points.slice(idx), eps)];
+}
+
 $("commentDialog").addEventListener("close", async () => {
   const dlg = $("commentDialog");
   const text = $("commentText").value.trim();
@@ -687,7 +801,7 @@ $("commentDialog").addEventListener("close", async () => {
   p?.box?.remove();
   if (dlg.returnValue !== "ok" || !text || !p) return;
   const draft = {
-    page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, text,
+    page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points || null, text,
     docId: state.doc.id, docName: state.doc.name, version: state.doc.version || null, status: "Abierto",
   };
   setAdding(false);
@@ -699,12 +813,15 @@ $("commentDialog").addEventListener("close", async () => {
   } catch (e) { failSave(e); }
 });
 
-function setAdding(on) {
+function setAdding(on, tool) {
   if (on && state.readOnly) { offlineNotice(); return; }
+  if (tool) state.tool = tool;
   state.adding = on && !!state.pdf;
-  $("addModeBtn").classList.toggle("active", state.adding);
+  $("addModeBtn").classList.toggle("active", state.adding && state.tool === "pin");
   $("viewer").classList.toggle("adding", state.adding);
-  $("addModeBtn").textContent = state.adding ? "Clic o arrastra…" : "+ Comentario";
+  $("addModeBtn").textContent = state.adding && state.tool === "pin" ? "Clic o arrastra…" : "+ Comentario";
+  document.querySelectorAll("#tools [data-tool]").forEach((b) =>
+    b.classList.toggle("active", state.adding && b.dataset.tool === state.tool));
 }
 
 function esc(s) { return String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch])); }
@@ -872,7 +989,11 @@ $("nextBtn").onclick = () => goToPage(Math.min(state.pdf?.numPages || 1, +$("pag
 $("pageInput").onchange = (e) => goToPage(+e.target.value);
 $("zoomIn").onclick = () => setZoom(state.scale * 1.2);
 $("zoomOut").onclick = () => setZoom(state.scale / 1.2);
-$("addModeBtn").onclick = () => setAdding(!state.adding);
+$("addModeBtn").onclick = () => setAdding(!(state.adding && state.tool === "pin"), "pin");
+$("tools").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tool]"); if (!b) return;
+  setAdding(!(state.adding && state.tool === b.dataset.tool), b.dataset.tool);
+});
 $("toggleSide").onclick = () => $("side").classList.toggle("open");
 $("filter").onchange = (e) => { state.filter = e.target.value; renderList(); drawMarks(); };
 $("versionSel").onchange = (e) => {
