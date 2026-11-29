@@ -10,9 +10,12 @@ window.VISOR_CONFIG = {
 
   // Sitio de SharePoint donde viven los documentos y la lista de comentarios.
   siteHostname: "abscontrolcl.sharepoint.com", // confirmado por Fabian
-  sitePath: "",                              // SUPUESTO: sitio raíz ("" ). Ej.: "/sites/Documentacion"
+  sitePath: "/sites/Tovaku",                 // confirmado por Fabian ("" = sitio raíz)
   // Biblioteca de documentos de la que se listan los PDF ("" = biblioteca por defecto).
+  // "" usa la biblioteca por defecto del sitio ("Documentos compartidos").
   libraryName: "",
+  // Carpeta donde empieza el explorador de PDF ("" = raíz de la biblioteca).
+  startFolder: "1.- PROYECTO",
   // Lista donde se guardan los comentarios (se puede crear desde el visor).
   commentsListName: "ComentariosPDF",
 };

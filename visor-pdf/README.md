@@ -27,7 +27,7 @@ en una lista de SharePoint, una fila por comentario, ligada al documento.
 ## Configuración
 
 1. `config.js`: sitio (`siteHostname`, `sitePath`), biblioteca y nombre de la lista.
-   Tenant confirmado: `abscontrolcl.sharepoint.com`. El sitio es un **supuesto**: el sitio raíz (`sitePath: ""`).
+   Confirmado: tenant `abscontrolcl.sharepoint.com`, sitio `/sites/Tovaku`, biblioteca por defecto ("Documentos compartidos"); el explorador empieza en la carpeta `1.- PROYECTO` (`startFolder`). La lista `ComentariosPDF` se crea en ese mismo sitio.
 2. Autenticación: si existe `/config/auth.js` (config compartida de la plataforma,
    `window.ABSOLUTE_AUTH_CONFIG`) se usa su `clientId`/`tenantId`. Si la página ya tiene
    `window.AbsoluteAuth`, el visor reutiliza ese login. Si no, usa MSAL (redirección,

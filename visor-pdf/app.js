@@ -833,7 +833,13 @@ $("loginBtn").onclick = () => auth.login();
 $("logoutBtn").onclick = () => auth.logout();
 $("spBrowseBtn").onclick = async () => {
   $("spDialog").showModal();
-  try { const d = await state.store.drive(); browse(d.id, null, []); }
+  try {
+    const d = await state.store.drive();
+    const start = (state.cfg.startFolder || "").replace(/^\/|\/$/g, "");
+    let folder = null;
+    if (start) folder = await graph(`/drives/${d.id}/root:/${start.split("/").map(encodeURIComponent).join("/")}?$select=id,name`).catch(() => null);
+    browse(d.id, folder?.id || null, folder ? [{ id: folder.id, name: folder.name }] : []);
+  }
   catch (e) { $("spFiles").innerHTML = `<li class="muted">Error: ${esc(e.message)}</li>`; }
 };
 $("prevBtn").onclick = () => goToPage(Math.max(1, +$("pageInput").value - 1));
