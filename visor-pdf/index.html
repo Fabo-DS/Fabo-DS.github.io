@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visor PDF · Absolute</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">Visor PDF <span id="modeBadge" class="badge">local</span></div>
+  <div class="tools">
+    <label class="btn">Abrir PDF<input id="fileInput" type="file" accept="application/pdf" hidden></label>
+    <button id="spBrowseBtn" class="btn" hidden>SharePoint…</button>
+    <span class="sep"></span>
+    <button id="prevBtn" class="btn icon" title="Página anterior">‹</button>
+    <span class="pageinfo"><input id="pageInput" type="number" min="1" value="1"> / <span id="pageCount">0</span></span>
+    <button id="nextBtn" class="btn icon" title="Página siguiente">›</button>
+    <span class="sep"></span>
+    <button id="zoomOut" class="btn icon" title="Alejar">−</button>
+    <span id="zoomLabel" class="zoom">100%</span>
+    <button id="zoomIn" class="btn icon" title="Acercar">+</button>
+    <span class="sep"></span>
+    <button id="addModeBtn" class="btn primary" title="Clic en la página para un marcador, o arrastra para resaltar un área">+ Comentario</button>
+    <button id="toggleSide" class="btn icon" title="Mostrar comentarios">☰</button>
+  </div>
+  <div class="account">
+    <span id="userName"></span>
+    <button id="loginBtn" class="btn" hidden>Iniciar sesión</button>
+    <button id="logoutBtn" class="btn" hidden>Salir</button>
+  </div>
+</header>
+
+<main>
+  <section id="viewer" class="viewer">
+    <div id="emptyState" class="empty">
+      <h2>Abre un PDF para empezar</h2>
+      <p>Usa <b>Abrir PDF</b>, arrastra un archivo aquí o elige uno de SharePoint.</p>
+      <p class="muted">Luego pulsa <b>+ Comentario</b> y haz clic en un punto de la página, o arrastra para resaltar un área.</p>
+    </div>
+    <div id="pages"></div>
+  </section>
+
+  <aside id="side" class="side">
+    <div class="side-head">
+      <div>
+        <div id="docName" class="docname">Sin documento</div>
+        <div id="docMeta" class="muted small"></div>
+      </div>
+      <select id="filter">
+        <option value="all">Todos</option>
+        <option value="Abierto">Abiertos</option>
+        <option value="Resuelto">Resueltos</option>
+      </select>
+    </div>
+    <div id="versionWrap" class="versions" hidden>
+      <label>Versión <select id="versionSel"></select></label>
+      <label class="small"><input id="allVersions" type="checkbox"> Comentarios de todas las versiones</label>
+    </div>
+    <div id="status" class="status" hidden></div>
+    <ol id="commentList" class="comments"></ol>
+  </aside>
+</main>
+
+<dialog id="commentDialog">
+  <form method="dialog">
+    <h3>Nuevo comentario <span id="dlgPage" class="muted small"></span></h3>
+    <textarea id="commentText" rows="4" placeholder="Escribe tu comentario…" required></textarea>
+    <div class="row">
+      <button value="cancel" class="btn" formnovalidate>Cancelar</button>
+      <button id="saveComment" value="ok" class="btn primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="spDialog">
+  <form method="dialog">
+    <h3>PDF en SharePoint</h3>
+    <div id="spBreadcrumb" class="muted small"></div>
+    <ul id="spFiles" class="files"></ul>
+    <div class="row"><button class="btn" value="cancel">Cerrar</button></div>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.29.1/lib/msal-browser.min.js"></script>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

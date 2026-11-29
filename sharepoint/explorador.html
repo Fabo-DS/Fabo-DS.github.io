@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Biblioteca de documentos · Absolute</title>
+  <link rel="stylesheet" href="styles.css">
+  <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
+  <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa sharepoint/config.js')"></script>
+  <!-- Proyectos y su carpeta raíz, compartido con el control documental: define window.ABSOLUTE_PROYECTOS -->
+  <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▣</span>
+      <div>
+        <div class="title">Biblioteca de documentos</div>
+        <div class="subtitle" id="siteName">Conectando…</div>
+      </div>
+    </div>
+    <div class="project-pick">
+      <label for="projectSelect" class="sr">Proyecto</label>
+      <select id="projectSelect" hidden></select>
+    </div>
+    <div class="user">
+      <span id="userName"></span>
+      <button id="btnLogin" class="btn" hidden>Iniciar sesión</button>
+      <button id="btnLogout" class="btn ghost" hidden>Salir</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+
+    <nav class="breadcrumb" id="breadcrumb" aria-label="Ruta"></nav>
+
+    <div class="toolbar">
+      <div class="search-box">
+        <input id="search" type="search" placeholder="Filtrar o buscar (Enter)…" title="Escribe para filtrar esta carpeta; Enter busca en toda la biblioteca" aria-label="Buscar" enterkeyhint="search">
+        <button id="btnSearch" class="btn ghost" title="Buscar en toda la biblioteca">🔍<span class="lbl"> Buscar</span></button>
+      </div>
+      <select id="statusFilter" aria-label="Filtrar por estado">
+        <option value="">Todos los estados</option>
+      </select>
+      <span class="spacer"></span>
+      <button id="btnNewFolder" class="btn ghost">＋ Carpeta</button>
+      <label class="btn primary" for="fileInput">⇪ Subir</label>
+      <input id="fileInput" type="file" multiple hidden>
+    </div>
+
+    <section id="dropZone" class="table-wrap" aria-live="polite">
+      <table class="files">
+        <thead>
+          <tr>
+            <th data-sort="name">Nombre</th>
+            <th data-sort="version">Versión</th>
+            <th data-sort="status">Estado</th>
+            <th data-sort="reviewer">Revisor</th>
+            <th data-sort="modified">Modificado</th>
+            <th data-sort="size" class="num">Tamaño</th>
+            <th class="actions-col"><span class="sr">Acciones</span></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" class="empty" hidden>Esta carpeta está vacía. Arrastra archivos aquí para subirlos.</div>
+      <div id="loading" class="empty" hidden>Cargando…</div>
+      <div class="drop-hint">Suelta los archivos para subirlos a esta carpeta</div>
+    </section>
+
+    <aside id="uploads" class="uploads" hidden>
+      <div class="uploads-head">Subidas <button id="btnCloseUploads" class="link">Cerrar</button></div>
+      <ul id="uploadList"></ul>
+    </aside>
+  </main>
+
+  <dialog id="preview" class="preview" aria-labelledby="previewTitle">
+    <div class="preview-head">
+      <div class="preview-info">
+        <div id="previewTitle" class="preview-title"></div>
+        <div id="previewMeta" class="muted"></div>
+      </div>
+      <div class="preview-actions">
+        <a id="previewViewer" class="btn ghost" href="#" hidden>✎ Comentar</a>
+        <button id="previewPropsBtn" class="btn ghost" aria-expanded="false">ⓘ<span class="lbl"> Propiedades</span></button>
+        <button id="previewVersionsBtn" class="btn ghost" aria-expanded="false">🕘<span class="lbl"> Versiones</span></button>
+        <button id="previewDl" class="btn ghost">⤓<span class="lbl"> Descargar</span></button>
+        <button id="previewClose" class="btn" aria-label="Cerrar">✕</button>
+      </div>
+    </div>
+    <div class="preview-body">
+      <div class="preview-main">
+        <div id="previewMsg" class="empty"></div>
+        <iframe id="previewFrame" title="Vista previa" hidden></iframe>
+      </div>
+      <aside id="propsPanel" class="versions props" hidden>
+        <div class="versions-head">Propiedades</div>
+        <div id="propsStatus" class="props-status"></div>
+        <form id="propsForm" class="props-form"></form>
+        <div class="props-foot">
+          <button id="propsRename" class="btn ghost" type="button">✎ Renombrar</button>
+          <button id="propsDelete" class="btn ghost danger" type="button">🗑 Eliminar</button>
+        </div>
+      </aside>
+      <aside id="versionsPanel" class="versions" hidden>
+        <div class="versions-head">Historial de versiones</div>
+        <ol id="versionsList"></ol>
+      </aside>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

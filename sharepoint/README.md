@@ -1,0 +1,65 @@
+# Explorador de biblioteca SharePoint (v5)
+
+Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de documentos de SharePoint con Microsoft Graph.
+
+**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint, **búsqueda en toda la biblioteca** (Enter en el buscador; Esc vuelve), **vista previa rápida** (clic en el nombre; Office, PDF e imágenes vía `driveItem: preview`), **panel de propiedades** (Código, Título, Proyecto, Disciplina, Tipo, Motivo editables; Revisión, Aprobador y Fecha de aprobación de solo lectura), botón **Enviar a revisión** (Borrador → En revisión, que dispara Power Automate), **renombrar** y **eliminar** (a la papelera del sitio), **historial de versiones** (botón 🕘 en la vista previa; descarga de versiones anteriores), **contador de comentarios 💬** por PDF y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
+
+**Demo sin tenant:** `explorador.html?demo=1` usa datos simulados en memoria.
+
+## Carpeta por proyecto
+
+Arriba a la derecha se elige el proyecto. Cada proyecto apunta a una carpeta raíz de SharePoint y el explorador sólo muestra esa carpeta y sus subcarpetas; la búsqueda, la subida y las carpetas nuevas quedan dentro de ella. El proyecto elegido se guarda en la URL (`?proyecto=PRY01`) y en el navegador. "Toda la biblioteca" se puede ocultar con `allowWholeLibrary: false`.
+
+Los proyectos se definen en **`/config/proyectos.js`** (compartido con el control documental):
+
+```js
+window.ABSOLUTE_PROYECTOS = [
+  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01" },
+  // sitio y biblioteca son opcionales, por si un proyecto vive en otro sitio:
+  { codigo: "PRY03", nombre: "Otro", carpeta: "Documentos PRY03", sitio: "/sites/PRY03", biblioteca: "Documentos" },
+];
+```
+
+Si la carpeta no existe, el explorador lo dice en vez de mostrar otra cosa.
+
+## Puesta en marcha
+
+1. Registro de app en Entra ID como *Single-page application* (lo documenta la base de login `/plataforma/`). Redirect URI: `https://fabo-ds.github.io/sharepoint/explorador.html`.
+2. Permisos delegados de Graph: `Files.ReadWrite.All`, `Sites.ReadWrite.All` (requieren consentimiento de administrador).
+3. `clientId`/`tenantId` se leen de `/config/auth.js` (`window.ABSOLUTE_AUTH_CONFIG`, compartido con `/plataforma/`); `config.js` sólo es respaldo.
+4. Ajustar en `config.js` los valores marcados **[SUPUESTO]**: `siteHostname`, `sitePath`, `libraryName` y los nombres internos de las columnas `Estado` y `Revisor`.
+
+## Autenticación
+
+Si la página tiene `window.AbsoluteAuth` (`getAccount`, `login`, `logout`, `getToken(scopes)`) lo usa. Si no, carga `@azure/msal-browser@5.29.0` desde CDN con caché en `localStorage`, para compartir la sesión iniciada en `/plataforma/` (mismo origen y clientId). Usa redirección, no popups.
+
+## Supuestos a validar con el tenant real
+
+- Nombres internos de las columnas del diseño de control documental (`config.properties`): `Codigo`, `Title`, `Revision`, `Proyecto`, `Disciplina`, `TipoDocumento`, `MotivoRevision`, `Aprobador`, `FechaAprobacion`. Las opciones de las columnas de elección se leen de SharePoint.
+- "Enviar a revisión" sólo cambia `Estado`; si la biblioteca exige desproteger (check-out), falta hacer el check-in antes.
+
+- `children?$expand=listItem($expand=fields)` devuelve las columnas personalizadas en una sola llamada.
+- La versión sale de `_UIVersionString`.
+- Las columnas de persona llegan como `LookupValue` o sólo como `<Columna>LookupId`; en el segundo caso se resuelve el nombre en la lista oculta *User Information List* del sitio.
+- Colores de estado: "Aprobado/Vigente/Emitido" verde, "En revisión/Pendiente" ámbar, "Rechazado/Obsoleto/Anulado" rojo, el resto gris.
+
+## Archivos
+
+- `explorador.html`, `styles.css`, `app.js`: interfaz.
+- `graph.js`: cliente Graph (`GraphLibrary`) y simulador (`MockLibrary`).
+- `auth.js`: adaptador de autenticación.
+- `config.js`: configuración.
+
+## Contador de comentarios
+
+Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), contando elementos con `DocumentoId = "sp:<driveId>:<itemId>"`, en lotes `$batch` de 20 PDF. Si la lista no existe, no se muestra nada. Conviene **indexar la columna DocumentoId** en SharePoint; mientras no lo esté se envía `Prefer: HonorNonIndexedQueriesWarningMayFailRandomly`, que falla con listas de más de 5.000 elementos.
+
+## Limitaciones conocidas
+
+- Revisor y Aprobador son columnas de texto con correos separados por `;` (acordado con el control documental), editables en el panel.
+- Renombrar y eliminar sólo para archivos, no para carpetas.
+
+- Al abrir una carpeta desde resultados de búsqueda, la ruta muestra `…/Carpeta` (Graph no da los ids de las carpetas padre sin llamadas extra).
+- La búsqueda devuelve como máximo 50 resultados.
+- Descargar una versión anterior usa `versions/{id}/content`, que redirige a SharePoint. [SUPUESTO] que esa redirección acepta CORS desde el navegador; si no, habrá que abrirla en SharePoint.
+- La vista previa de Graph caduca a los pocos minutos; se vuelve a pedir en cada apertura.
