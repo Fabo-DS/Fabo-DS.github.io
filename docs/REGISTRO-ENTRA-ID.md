@@ -1,6 +1,6 @@
 # Registrar la plataforma en Microsoft Entra ID
 
-Guía para que la plataforma documental (`https://fabo-ds.github.io/plataforma/`) pueda
+Guía para que la plataforma documental (`https://documentos.abscontrol.cl/plataforma/`) pueda
 iniciar sesión con cuentas de Microsoft 365 de Absolute y leer SharePoint mediante
 Microsoft Graph. Se hace **una sola vez** y requiere una cuenta con rol
 *Application Developer* (o superior) en el tenant; el consentimiento de administrador
@@ -17,7 +17,7 @@ requiere *Cloud Application Administrator* o *Global Administrator*.
    - **Name:** `Absolute Plataforma Documental`
    - **Supported account types:** *Accounts in this organizational directory only (Single tenant)*.
    - **Redirect URI:** plataforma **Single-page application (SPA)** con
-     `https://fabo-ds.github.io/plataforma/`
+     `https://documentos.abscontrol.cl/plataforma/`
 4. Pulsa **Register**.
 5. En la página **Overview** copia:
    - **Application (client) ID** → `clientId`
@@ -29,11 +29,13 @@ En **Authentication → Single-page application → Add URI** añade (todas tipo
 
 | URI | Para qué |
 | --- | --- |
-| `https://fabo-ds.github.io/plataforma/` | Plataforma publicada (ya añadida) |
-| `https://fabo-ds.github.io/sharepoint/explorador.html` | Explorador de biblioteca SharePoint |
-| `https://fabo-ds.github.io/visor-pdf/` | Visor PDF con comentarios |
-| `https://fabo-ds.github.io/control-documental/` | Control documental |
+| `https://documentos.abscontrol.cl/plataforma/` | Plataforma publicada (ya añadida) |
+| `https://documentos.abscontrol.cl/sharepoint/explorador.html` | Explorador de biblioteca SharePoint |
+| `https://documentos.abscontrol.cl/visor-pdf/` | Visor PDF con comentarios |
+| `https://documentos.abscontrol.cl/control-documental/` | Control documental |
 | `http://localhost:5173/plataforma/` | Desarrollo local (`npm run dev`) |
+
+> Dominio: el sitio se publica en `documentos.abscontrol.cl` (CNAME en Cloudflare, solo DNS, hacia `fabo-ds.github.io`; dominio personalizado en GitHub Pages). Las direcciones antiguas `https://fabo-ds.github.io/...` siguen registradas en Entra por compatibilidad; GitHub redirige ese dominio al nuevo.
 
 En la misma página:
 - **Front-channel logout URL:** déjala vacía.
@@ -84,12 +86,12 @@ o dos minutos. Para pruebas locales sin tocar ese archivo puedes usar `app/.env.
 En el repo: **Settings → Pages → Build and deployment → Source = GitHub Actions**.
 Desde ese momento cada push a `main` compila `app/` y publica:
 
-- `https://fabo-ds.github.io/plataforma/` → la plataforma (SPA)
+- `https://documentos.abscontrol.cl/plataforma/` → la plataforma (SPA)
 - el resto de archivos de la raíz (demos VR, `/config`, `/sharepoint`, …) tal cual.
 
 ## 6. Comprobar
 
-1. Abre `https://fabo-ds.github.io/plataforma/`.
+1. Abre `https://documentos.abscontrol.cl/plataforma/`.
 2. Pulsa **Iniciar sesión con Microsoft 365** y entra con una cuenta de Absolute.
 3. Debes ver “Hola, <nombre>” con tu correo y cargo leídos de Microsoft Graph.
 

@@ -81,7 +81,7 @@ Así, aunque un ingeniero intente borrar fuera de la plataforma, SharePoint se l
 
 ## Puesta en marcha
 
-1. Registro de app en Entra ID como *Single-page application* (lo documenta la base de login `/plataforma/`). Redirect URI: `https://fabo-ds.github.io/sharepoint/explorador.html`.
+1. Registro de app en Entra ID como *Single-page application* (lo documenta la base de login `/plataforma/`). Redirect URI: `https://documentos.abscontrol.cl/sharepoint/explorador.html`.
 2. Permisos delegados de Graph: `Files.ReadWrite.All`, `Sites.ReadWrite.All` (requieren consentimiento de administrador).
 3. `clientId`/`tenantId` se leen de `/config/auth.js` (`window.ABSOLUTE_AUTH_CONFIG`, compartido con `/plataforma/`); `config.js` sólo es respaldo.
 4. Ajustar en `config.js` los valores marcados **[SUPUESTO]**: `siteHostname`, `sitePath`, `libraryName` y los nombres internos de las columnas `Estado` y `Revisor`.

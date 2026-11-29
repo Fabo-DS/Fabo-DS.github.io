@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// La SPA se publica en https://fabo-ds.github.io/plataforma/
+// La SPA se publica en https://documentos.abscontrol.cl/plataforma/
 const BASE = "/plataforma/";
 const configDir = fileURLToPath(new URL("../config/", import.meta.url));
 const serviceWorker = fileURLToPath(new URL("../sw.js", import.meta.url));

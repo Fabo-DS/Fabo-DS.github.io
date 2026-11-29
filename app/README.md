@@ -1,7 +1,7 @@
 # Plataforma documental Absolute (SPA)
 
 Vite + React + MSAL (`@azure/msal-browser` 5 / `@azure/msal-react` 5). Se publica en
-`https://fabo-ds.github.io/plataforma/`.
+`https://documentos.abscontrol.cl/plataforma/`.
 
 ```bash
 cd app
