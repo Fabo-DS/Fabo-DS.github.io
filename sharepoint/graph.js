@@ -1,0 +1,495 @@
+// Cliente mínimo de Microsoft Graph para una biblioteca de documentos de SharePoint.
+import { CONFIG } from "./config.js";
+
+const GRAPH = "https://graph.microsoft.com/v1.0";
+const CHUNK = 320 * 1024 * 16; // 5 MiB, múltiplo de 320 KiB (requisito de Graph)
+
+const ITEM_SELECT = "id,name,size,folder,file,webUrl,lastModifiedDateTime,lastModifiedBy,parentReference";
+
+export class GraphError extends Error {
+  constructor(status, body) {
+    super(body?.error?.message || `Error HTTP ${status}`);
+    this.status = status;
+    this.code = body?.error?.code;
+  }
+}
+
+export class GraphLibrary {
+  constructor(auth) {
+    this.auth = auth;
+    this.site = null;
+    this.drive = null;
+    this.list = null;
+    this._people = new Map();
+  }
+
+  async _fetch(url, opts = {}) {
+    const token = await this.auth.getToken(CONFIG.scopes);
+    const res = await fetch(url.startsWith("http") ? url : GRAPH + url, {
+      ...opts,
+      headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) },
+    });
+    if (res.status === 204) return null;
+    const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+    if (!res.ok) throw new GraphError(res.status, body);
+    return body;
+  }
+
+  // Resuelve sitio -> biblioteca (drive) -> lista asociada -> carpeta raíz del proyecto.
+  // project = { sitio?, biblioteca?, carpeta? } (null = toda la biblioteca).
+  async connect(project = null) {
+    const sitePath = (project?.sitio || CONFIG.sitePath || "").replace(/\/+$/, "");
+    const libraryName = project?.biblioteca || CONFIG.libraryName;
+    const siteRef = sitePath ? `${CONFIG.siteHostname}:${sitePath}` : CONFIG.siteHostname;
+    this.site = await this._fetch(`/sites/${siteRef}?$select=id,displayName,webUrl`);
+    const drives = await this._fetch(`/sites/${this.site.id}/drives?$select=id,name,webUrl,driveType`);
+    // La biblioteca se reconoce por su nombre visible o por el último tramo de su URL
+    // ("Documentos compartidos" en la URL puede llamarse "Documentos" en Graph).
+    const want = libraryName.toLowerCase();
+    const urlName = (d) => { try { return decodeURIComponent(new URL(d.webUrl).pathname.split("/").filter(Boolean).pop() || ""); } catch { return ""; } };
+    this.drive = drives.value.find((d) => d.name.toLowerCase() === want) ||
+      drives.value.find((d) => urlName(d).toLowerCase() === want);
+    if (!this.drive) {
+      const names = drives.value.map((d) => d.name).join(", ");
+      throw new Error(`No se encontró la biblioteca "${libraryName}". Disponibles: ${names}`);
+    }
+    try {
+      this.list = await this._fetch(`/drives/${this.drive.id}/list?$select=id,displayName`);
+    } catch { this.list = null; }
+    this.rootId = null; this.rootPath = "";
+    const folder = (project?.carpeta || "").replace(/^\/+|\/+$/g, "");
+    if (folder) {
+      const path = folder.split("/").map(encodeURIComponent).join("/");
+      try {
+        const it = await this._fetch(`/drives/${this.drive.id}/root:/${path}?$select=id,name,folder`);
+        this.rootId = it.id; this.rootPath = folder;
+      } catch (e) {
+        if (e.status === 404) throw new Error(`No existe la carpeta "${folder}" en la biblioteca "${this.drive.name}". Créala en SharePoint o corrige /config/proyectos.js.`);
+        throw e;
+      }
+    }
+    return { site: this.site, drive: this.drive, folder };
+  }
+
+  // Ruta de la API para una carpeta (null = raíz del proyecto o de la biblioteca).
+  _folderBase(folderId) {
+    const id = folderId || this.rootId;
+    return id ? `/drives/${this.drive.id}/items/${id}` : `/drives/${this.drive.id}/root`;
+  }
+
+  // Ruta relativa a la carpeta del proyecto ("" si está fuera de ella o en la raíz).
+  _relPath(fullPath) {
+    if (!this.rootPath) return fullPath;
+    if (fullPath === this.rootPath) return "";
+    return fullPath.startsWith(this.rootPath + "/") ? fullPath.slice(this.rootPath.length + 1) : null;
+  }
+
+  // Lista hijos de una carpeta (null = raíz) con columnas de la biblioteca.
+  async listChildren(folderId) {
+    const base = this._folderBase(folderId);
+    let url = `${base}/children?$select=${ITEM_SELECT}&$expand=listItem($expand=fields)&$top=200`;
+    const items = [];
+    while (url) {
+      const page = await this._fetch(url);
+      items.push(...page.value);
+      url = page["@odata.nextLink"] || null;
+    }
+    return Promise.all(items.map((i) => this._normalize(i)));
+  }
+
+  async _normalize(item) {
+    const f = item.listItem?.fields || {};
+    const c = CONFIG.columns;
+    return {
+      id: item.id,
+      name: item.name,
+      isFolder: !!item.folder,
+      childCount: item.folder?.childCount ?? null,
+      size: item.size ?? 0,
+      mimeType: item.file?.mimeType || "",
+      webUrl: item.webUrl,
+      modified: item.lastModifiedDateTime,
+      modifiedBy: item.lastModifiedBy?.user?.displayName || "",
+      parentPath: (item.parentReference?.path || "").replace(/^.*?root:\/?/, ""),
+      version: f[c.version] ?? "",
+      status: f[c.status] ?? "",
+      reviewer: await this._person(f, c.reviewer),
+      code: f[CONFIG.codeColumn] ?? "",
+      listItemId: item.listItem?.id ?? null,
+      fields: f,
+    };
+  }
+
+  // Nombre visible de una columna de persona (para el panel de propiedades).
+  personName(fields, col) { return this._person(fields, col); }
+
+  // Definición de columnas de la biblioteca: name -> { choices, readOnly }.
+  async columnDefs() {
+    if (!this._cols) {
+      this._cols = (async () => {
+        const map = new Map();
+        if (!this.list) return map;
+        const r = await this._fetch(`/sites/${this.site.id}/lists/${this.list.id}/columns?$select=name,displayName,choice,readOnly`);
+        for (const c of r.value || []) map.set(c.name, { choices: c.choice?.choices || null, readOnly: !!c.readOnly });
+        return map;
+      })().catch(() => new Map());
+    }
+    return this._cols;
+  }
+
+  // Actualiza columnas del elemento de lista asociado al archivo.
+  async updateFields(item, patch) {
+    if (!this.list || !item.listItemId) throw new Error("el archivo no tiene elemento de lista asociado");
+    return this._fetch(`/sites/${this.site.id}/lists/${this.list.id}/items/${item.listItemId}/fields`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    });
+  }
+
+  // "Enviar a revisión": Borrador -> En revisión. El flujo de Power Automate
+  // se dispara con ese cambio. [SUPUESTO: el archivo no está desprotegido (check-out)]
+  submitForReview(item) {
+    return this.updateFields(item, { [CONFIG.columns.status]: CONFIG.workflow.review });
+  }
+
+  async rename(itemId, name) {
+    return this._fetch(`/drives/${this.drive.id}/items/${itemId}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, "@microsoft.graph.conflictBehavior": "fail" }),
+    });
+  }
+
+  // En SharePoint va a la papelera de reciclaje del sitio (recuperable).
+  async remove(itemId) {
+    return this._fetch(`/drives/${this.drive.id}/items/${itemId}`, { method: "DELETE" });
+  }
+
+  // Las columnas de persona pueden llegar como objeto/arreglo con LookupValue
+  // o sólo como "<Nombre>LookupId". En ese caso se busca en la lista oculta
+  // "User Information List" del sitio. [SUPUESTO: depende de la configuración del tenant]
+  async _person(fields, col) {
+    const v = fields[col];
+    if (Array.isArray(v)) return v.map((p) => p.LookupValue || p.Email).filter(Boolean).join(", ");
+    if (v && typeof v === "object") return v.LookupValue || v.Email || "";
+    if (typeof v === "string") return v;
+    const id = fields[`${col}LookupId`];
+    if (!id) return "";
+    if (!this._people.has(id)) {
+      this._people.set(id, this._fetch(
+        `/sites/${this.site.id}/lists/User Information List/items/${id}?$expand=fields($select=Title,EMail)`
+      ).then((r) => r.fields?.Title || r.fields?.EMail || `#${id}`).catch(() => `#${id}`));
+    }
+    return this._people.get(id);
+  }
+
+  async createFolder(parentId, name) {
+    const base = this._folderBase(parentId);
+    return this._fetch(`${base}/children`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": "rename" }),
+    });
+  }
+
+  // Sube un archivo. onProgress(0..1).
+  async upload(parentId, file, onProgress = () => {}) {
+    const parent = this._folderBase(parentId);
+    const path = encodeURIComponent(file.name);
+    if (file.size <= CONFIG.simpleUploadMaxBytes) {
+      const r = await this._fetch(`${parent}:/${path}:/content?@microsoft.graph.conflictBehavior=rename`, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      });
+      onProgress(1);
+      return r;
+    }
+    const session = await this._fetch(`${parent}:/${path}:/createUploadSession`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "rename", name: file.name } }),
+    });
+    let start = 0, result = null;
+    while (start < file.size) {
+      const end = Math.min(start + CHUNK, file.size);
+      // Sin cabecera Authorization: la uploadUrl ya viene preautenticada.
+      const res = await fetch(session.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Range": `bytes ${start}-${end - 1}/${file.size}` },
+        body: file.slice(start, end),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new GraphError(res.status, body);
+      }
+      if (res.status === 200 || res.status === 201) result = await res.json();
+      start = end;
+      onProgress(start / file.size);
+    }
+    return result;
+  }
+
+  // Varias peticiones GET en una sola llamada ($batch, máx. 20 por lote).
+  // Devuelve Map id -> cuerpo (sólo respuestas correctas).
+  async _batch(requests) {
+    const out = new Map();
+    for (let i = 0; i < requests.length; i += 20) {
+      const chunk = requests.slice(i, i + 20).map((r) => ({ method: "GET", ...r }));
+      const res = await this._fetch("/$batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requests: chunk }),
+      });
+      for (const r of res.responses || []) if (r.status < 300) out.set(r.id, r.body);
+    }
+    return out;
+  }
+
+  // Búsqueda en toda la biblioteca (nombre, contenido y metadatos indexados).
+  async search(text) {
+    const q = text.replace(/'/g, "''");
+    const r = await this._fetch(`/drives/${this.drive.id}/root/search(q='${encodeURIComponent(q)}')?$select=id&$top=50`);
+    const ids = (r.value || []).map((i) => i.id);
+    // La búsqueda no expande columnas: se piden los elementos completos por lote.
+    const full = await this._batch(ids.map((id) => ({
+      id, url: `/drives/${this.drive.id}/items/${id}?$select=${ITEM_SELECT}&$expand=listItem($expand=fields)`,
+    })));
+    const items = await Promise.all(ids.filter((id) => full.has(id)).map((id) => this._normalize(full.get(id))));
+    // La búsqueda es de toda la biblioteca: se dejan sólo los resultados dentro del proyecto.
+    return items.filter((i) => i.id !== this.rootId).flatMap((i) => {
+      let p = i.parentPath;
+      try { p = decodeURIComponent(p); } catch { /* ruta sin codificar */ }
+      const rel = this._relPath(p);
+      return rel === null ? [] : [{ ...i, parentPath: rel }];
+    });
+  }
+
+  // URL embebible de vista previa (Office, PDF, imágenes...). Caduca a los pocos minutos.
+  async previewUrl(itemId) {
+    const r = await this._fetch(`/drives/${this.drive.id}/items/${itemId}/preview`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+    return r.getUrl ? r.getUrl + (r.getUrl.includes("?") ? "&" : "?") + "nb=true" : null;
+  }
+
+  // Número de comentarios del visor PDF por archivo. Lee la lista del sitio
+  // CONFIG.comments.listName, donde cada comentario guarda
+  // DocumentoId = "sp:<driveId>:<itemId>". Devuelve Map itemId -> número.
+  async commentCounts(itemIds) {
+    const counts = new Map();
+    if (!itemIds.length) return counts;
+    const { listName, docIdColumn } = CONFIG.comments;
+    if (this._commentsListId === undefined) {
+      try {
+        const l = await this._fetch(`/sites/${this.site.id}/lists/${encodeURIComponent(listName)}?$select=id`);
+        this._commentsListId = l.id;
+      } catch { this._commentsListId = null; } // la lista aún no existe
+    }
+    if (!this._commentsListId) return counts;
+    const res = await this._batch(itemIds.map((id) => {
+      const key = `sp:${this.drive.id}:${id}`.replace(/'/g, "''");
+      return {
+        id,
+        url: `/sites/${this.site.id}/lists/${this._commentsListId}/items?$select=id&$top=999&$filter=fields/${docIdColumn} eq '${encodeURIComponent(key)}'`,
+        // Necesario si la columna no está indexada (conviene indexarla en SharePoint).
+        headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" },
+      };
+    }));
+    for (const [id, body] of res) counts.set(id, body.value?.length || 0);
+    return counts;
+  }
+
+  // Historial de versiones (la más reciente primero).
+  async versions(itemId) {
+    const r = await this._fetch(`/drives/${this.drive.id}/items/${itemId}/versions`);
+    return (r.value || []).map((v) => ({
+      id: v.id, modified: v.lastModifiedDateTime, size: v.size ?? 0,
+      modifiedBy: v.lastModifiedBy?.user?.displayName || "",
+    }));
+  }
+
+  // Descarga una versión anterior. Graph responde con una redirección a una URL
+  // de descarga; se baja como blob. [SUPUESTO: la redirección permite CORS]
+  async versionBlobUrl(itemId, versionId) {
+    const token = await this.auth.getToken(CONFIG.scopes);
+    const res = await fetch(`${GRAPH}/drives/${this.drive.id}/items/${itemId}/versions/${encodeURIComponent(versionId)}/content`,
+      { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new GraphError(res.status, await res.json().catch(() => null));
+    return URL.createObjectURL(await res.blob());
+  }
+
+  // URL de descarga preautenticada y de corta duración.
+  async downloadUrl(itemId) {
+    const r = await this._fetch(`/drives/${this.drive.id}/items/${itemId}?$select=id,@microsoft.graph.downloadUrl`);
+    return r["@microsoft.graph.downloadUrl"];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Biblioteca simulada para ?demo=1 (sin tenant). Vive sólo en memoria.
+export class MockLibrary {
+  constructor() {
+    const now = Date.now();
+    const d = (days) => new Date(now - days * 864e5).toISOString();
+    let n = 0;
+    const mk = (parent, name, extra = {}) => {
+      const it = {
+        id: "m" + ++n, parent, name, isFolder: false, size: 0, mimeType: "",
+        webUrl: "#", modified: d(Math.random() * 30), modifiedBy: "Ana Pérez",
+        version: "1.0", status: "", reviewer: "", ...extra,
+      };
+      this.items.push(it);
+      return it;
+    };
+    this.items = [];
+    // Carpetas de proyecto (ids "p…" para no mover los ids "m…" de los documentos).
+    const fold = (id, parent, name) => this.items.push({ id, parent, name, isFolder: true, size: 0, mimeType: "",
+      webUrl: "#", modified: d(40), modifiedBy: "Ana Pérez", version: "", status: "", reviewer: "" });
+    fold("p1", null, "Proyectos"); fold("p2", "p1", "PRY01"); fold("p3", "p1", "PRY02"); fold("p4", null, "General");
+    const P1 = "p2";
+    const ing = mk(P1, "Ingeniería", { isFolder: true, version: "", modifiedBy: "Carlos Ruiz" });
+    const qa = mk(P1, "Calidad", { isFolder: true, version: "" });
+    mk(P1, "Contratos", { isFolder: true, version: "" });
+    const planos = mk(ing.id, "Planos", { isFolder: true, version: "" });
+    mk(P1, "Procedimiento general PR-001.pdf", { size: 482133, mimeType: "application/pdf", version: "3.0", status: "Aprobado", reviewer: "María López" });
+    mk(P1, "Matriz de riesgos.xlsx", { size: 88211, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", version: "1.4", status: "En revisión", reviewer: "Carlos Ruiz" });
+    mk(ing.id, "Memoria de cálculo MC-104.pdf", { size: 2311200, mimeType: "application/pdf", version: "2.1", status: "En revisión", reviewer: "María López" });
+    mk(ing.id, "Especificación técnica ET-22.docx", { size: 145002, mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", version: "0.3", status: "Borrador", reviewer: "" });
+    mk(planos.id, "P-001 Planta general.pdf", { size: 5120333, mimeType: "application/pdf", version: "4.0", status: "Aprobado", reviewer: "Jorge Díaz" });
+    mk(planos.id, "P-002 Cortes.pdf", { size: 3220111, mimeType: "application/pdf", version: "1.0", status: "Obsoleto", reviewer: "Jorge Díaz" });
+    mk(qa.id, "Plan de calidad PC-01.pdf", { size: 901233, mimeType: "application/pdf", version: "2.0", status: "Aprobado", reviewer: "Ana Pérez" });
+    mk("p3", "Estudio de cargas EC-01.pdf", { size: 733001, mimeType: "application/pdf", version: "1.0", status: "En revisión", reviewer: "Jorge Díaz" });
+    mk("p3", "Diagrama unilineal DU-01.pdf", { size: 1290001, mimeType: "application/pdf", version: "0.2", status: "Borrador", reviewer: "" });
+    mk("p4", "Política de calidad.pdf", { size: 210443, mimeType: "application/pdf", version: "5.0", status: "Aprobado", reviewer: "Ana Pérez" });
+    this._n = () => "m" + ++n;
+  }
+  async connect(project = null) {
+    await new Promise((r) => setTimeout(r, 60));
+    this.rootId = null;
+    const folder = (project?.carpeta || "").replace(/^\/+|\/+$/g, "");
+    if (folder) {
+      let cur = null;
+      for (const part of folder.split("/")) {
+        const next = this.items.find((i) => i.parent === cur && i.isFolder && i.name.toLowerCase() === part.toLowerCase());
+        if (!next) throw new Error(`No existe la carpeta "${folder}" en la biblioteca "Documentos". Créala en SharePoint o corrige /config/proyectos.js.`);
+        cur = next.id;
+      }
+      this.rootId = cur;
+    }
+    return { site: { displayName: "Documentación (demo)", webUrl: "#" }, drive: { name: "Documentos", webUrl: "#" }, folder };
+  }
+  _inRoot(it) {
+    if (!this.rootId) return true;
+    for (let p = it.parent; p; p = this.items.find((i) => i.id === p)?.parent) if (p === this.rootId) return true;
+    return false;
+  }
+  _count(id) { return this.items.filter((i) => i.parent === id).length; }
+  async listChildren(folderId) {
+    await new Promise((r) => setTimeout(r, 150));
+    return this.items.filter((i) => i.parent === (folderId || this.rootId || null)).map((i) => this._pub(i));
+  }
+  async createFolder(parentId, name) {
+    const it = { id: this._n(), parent: parentId || this.rootId || null, name, isFolder: true, size: 0, mimeType: "",
+      webUrl: "#", modified: new Date().toISOString(), modifiedBy: "Usuario Demo", version: "", status: "", reviewer: "" };
+    this.items.push(it);
+    return it;
+  }
+  async upload(parentId, file, onProgress = () => {}) {
+    for (let p = 0.25; p <= 1; p += 0.25) { await new Promise((r) => setTimeout(r, 120)); onProgress(p); }
+    const it = { id: this._n(), parent: parentId || this.rootId || null, name: file.name, isFolder: false, size: file.size,
+      mimeType: file.type, webUrl: "#", modified: new Date().toISOString(), modifiedBy: "Usuario Demo",
+      version: "1.0", status: "Borrador", reviewer: "", _blob: file };
+    this.items.push(it);
+    return it;
+  }
+  _pathOf(it) {
+    const parts = [];
+    for (let p = this.items.find((i) => i.id === it.parent); p && p.id !== this.rootId; p = this.items.find((i) => i.id === p.parent)) parts.unshift(p.name);
+    return parts.join("/");
+  }
+  async search(text) {
+    await new Promise((r) => setTimeout(r, 150));
+    const q = text.toLowerCase();
+    return this.items.filter((i) => this._inRoot(i) && [i.name, i.status, i.reviewer].some((v) => String(v).toLowerCase().includes(q)))
+      .map((i) => ({ ...this._pub(i), parentPath: this._pathOf(i) }));
+  }
+  async commentCounts(ids) {
+    const preset = { m5: 4, m7: 2, m9: 7, m11: 1 };
+    return new Map(ids.map((id) => [id, preset[id] || 0]));
+  }
+  async previewUrl(itemId) {
+    const it = this.items.find((i) => i.id === itemId);
+    if (it?._blob) return URL.createObjectURL(it._blob);
+    const html = `<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;padding:40px;color:#333">
+      <h2>${it?.name}</h2><p>Vista previa simulada (modo demo).</p>
+      <p>Versión ${it?.version} · ${it?.status || "Sin estado"} · Revisor: ${it?.reviewer || "—"}</p></body>`;
+    return URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  }
+  _fields(it) {
+    if (!it.fields) {
+      const tipos = { pdf: "Plano", docx: "Procedimiento", xlsx: "Informe" };
+      const ext = it.name.split(".").pop().toLowerCase();
+      const n = Number(it.id.slice(1));
+      it.fields = it.isFolder ? {} : {
+        Codigo: `ABS-PRY01-${["MEC", "ELE", "CIV"][n % 3]}-${ext === "pdf" ? "PL" : "DOC"}-${String(n).padStart(4, "0")}`,
+        Title: it.name.replace(/\.[^.]+$/, ""), Revision: it.status === "Aprobado" ? String(Math.max(0, Math.floor(Number(it.version)) - 1)) : "A",
+        Proyecto: "PRY01", Disciplina: ["Mecánica", "Eléctrica", "Civil"][n % 3], TipoDocumento: tipos[ext] || "Informe",
+        MotivoRevision: "", Aprobador: it.status === "Aprobado" ? "jorge.diaz@abscontrol.cl" : "", Revisor: it.reviewer,
+        FechaAprobacion: it.status === "Aprobado" ? it.modified : null,
+      };
+    }
+    return it.fields;
+  }
+  _pub(i) {
+    const f = this._fields(i);
+    return { ...i, fields: f, code: f.Codigo || "", listItemId: i.isFolder ? null : i.id,
+      childCount: i.isFolder ? this._count(i.id) : null };
+  }
+  async personName(fields, col) { const v = fields[col]; return v?.LookupValue || ""; }
+  async columnDefs() {
+    return new Map([
+      ["Proyecto", { choices: ["PRY01", "PRY02", "PRY03"] }],
+      ["Disciplina", { choices: ["Mecánica", "Eléctrica", "Civil"] }],
+      ["TipoDocumento", { choices: ["Plano", "Procedimiento", "Informe"] }],
+    ]);
+  }
+  async updateFields(item, patch) {
+    await new Promise((r) => setTimeout(r, 150));
+    const it = this.items.find((i) => i.id === item.id);
+    Object.assign(this._fields(it), patch);
+    if ("Estado" in patch) it.status = patch.Estado;
+    it.modified = new Date().toISOString(); it.modifiedBy = "Usuario Demo";
+  }
+  submitForReview(item) { return this.updateFields(item, { Estado: CONFIG.workflow.review }); }
+  async rename(itemId, name) {
+    const it = this.items.find((i) => i.id === itemId);
+    if (this.items.some((i) => i !== it && i.parent === it.parent && i.name.toLowerCase() === name.toLowerCase()))
+      throw new Error("ya existe un elemento con ese nombre");
+    it.name = name;
+  }
+  async remove(itemId) {
+    const kill = (id) => { this.items.filter((i) => i.parent === id).forEach((c) => kill(c.id)); this.items = this.items.filter((i) => i.id !== id); };
+    kill(itemId);
+  }
+  async versions(itemId) {
+    const it = this.items.find((i) => i.id === itemId);
+    const [maj, min] = String(it?.version || "1.0").split(".").map(Number);
+    const out = []; let t = new Date(it?.modified || Date.now()).getTime();
+    const who = ["Ana Pérez", "Carlos Ruiz", "María López", "Jorge Díaz"];
+    for (let M = maj, m = min, k = 0; M >= 1 && k < 6; k++) {
+      out.push({ id: `${M}.${m}`, modified: new Date(t).toISOString(), size: Math.max(1000, (it?.size || 50000) - k * 4321),
+        modifiedBy: k === 0 ? it?.modifiedBy : who[k % who.length] });
+      t -= 3 * 864e5 * (k + 1);
+      if (m > 0) m--; else { M--; m = 0; }
+    }
+    return out;
+  }
+  async versionBlobUrl(itemId, versionId) {
+    const it = this.items.find((i) => i.id === itemId);
+    return URL.createObjectURL(new Blob([`${it?.name} — versión ${versionId} (demo)\n`], { type: "text/plain" }));
+  }
+  async downloadUrl(itemId) {
+    const it = this.items.find((i) => i.id === itemId);
+    const blob = it?._blob || new Blob([`Archivo de demostración: ${it?.name}\n`], { type: "text/plain" });
+    return URL.createObjectURL(blob);
+  }
+}
