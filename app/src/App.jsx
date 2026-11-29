@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
 import {
+  borrarDatosSinConexion,
+  espacioUsado,
+  formatoBytes,
+  pedirAlmacenamientoPersistente,
+  quitarDocumento,
+  useActualizacion,
+  useDocumentosGuardados,
+  useEnLinea,
+  useInstalacion,
+} from "./pwa.js";
+import {
   AuthenticatedTemplate,
   UnauthenticatedTemplate,
   useAccount,
@@ -15,40 +26,307 @@ const MODULOS = [
     titulo: "Biblioteca SharePoint",
     texto: "Explora, sube y descarga documentos de las bibliotecas del sitio.",
     href: "/sharepoint/explorador.html",
-    estado: "En construcción",
+    estado: "Disponible",
   },
   {
     titulo: "Visor PDF con comentarios",
     texto: "Abre planos y documentos PDF y deja comentarios sobre ellos.",
-    estado: "Próximamente",
+    href: "/visor-pdf/",
+    estado: "Disponible",
   },
   {
     titulo: "Control documental",
     texto: "Revisiones, estados de aprobación y transmittals.",
-    estado: "Próximamente",
+    href: "/control-documental/",
+    estado: "Disponible",
   },
   {
     titulo: "App móvil",
-    texto: "Acceso a los documentos desde el celular, también en obra.",
-    estado: "Próximamente",
+    texto: "Instala la plataforma en el celular y consulta los documentos recientes sin conexión, también en obra.",
+    href: "?vista=cuenta",
+    estado: "Disponible",
   },
 ];
 
+const VISTAS = ["inicio", "sin-conexion", "cuenta"];
+
+function vistaDeUrl() {
+  const v = new URLSearchParams(window.location.search).get("vista");
+  return VISTAS.includes(v) ? v : "inicio";
+}
+
+/** Vista actual guardada en ?vista= para que funcione el botón Atrás del celular. */
+function useVista() {
+  const [vista, setVista] = useState(vistaDeUrl);
+  useEffect(() => {
+    const alVolver = () => setVista(vistaDeUrl());
+    window.addEventListener("popstate", alVolver);
+    return () => window.removeEventListener("popstate", alVolver);
+  }, []);
+  const ir = (v) => {
+    if (v === vista) return;
+    const url = new URL(window.location.href);
+    if (v === "inicio") url.searchParams.delete("vista");
+    else url.searchParams.set("vista", v);
+    url.searchParams.delete("origen");
+    window.history.pushState({}, "", url);
+    setVista(v);
+    window.scrollTo(0, 0);
+  };
+  return [vista, ir];
+}
+
 export default function App() {
+  const [vista, ir] = useVista();
+  const enLinea = useEnLinea();
+
   return (
     <div className="layout">
       <Encabezado />
+      {!enLinea && (
+        <div className="banda sin-red" role="status">
+          Sin conexión. Puedes abrir los documentos guardados en este dispositivo.
+        </div>
+      )}
+      <AvisoActualizacion />
+      <Navegacion vista={vista} ir={ir} />
       <main className="contenido">
-        {!isConfigured && <AvisoConfiguracion />}
-        <UnauthenticatedTemplate>
-          <Bienvenida />
-        </UnauthenticatedTemplate>
-        <AuthenticatedTemplate>
-          <Inicio />
-        </AuthenticatedTemplate>
+        {vista === "inicio" && (
+          <>
+            {!isConfigured && <AvisoConfiguracion />}
+            <UnauthenticatedTemplate>
+              <Bienvenida />
+            </UnauthenticatedTemplate>
+            <AuthenticatedTemplate>
+              <Inicio ir={ir} />
+            </AuthenticatedTemplate>
+          </>
+        )}
+        {vista === "sin-conexion" && <DocumentosSinConexion />}
+        {vista === "cuenta" && <Cuenta />}
       </main>
-      <footer className="pie">Absolute · Plataforma documental · v0.1</footer>
+      <footer className="pie">Absolute · Plataforma documental · v0.2</footer>
     </div>
+  );
+}
+
+const PESTANAS = [
+  { id: "inicio", texto: "Inicio", icono: "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" },
+  {
+    id: "biblioteca",
+    texto: "Biblioteca",
+    href: "/sharepoint/explorador.html",
+    icono: "M3 6h7l2 2h9v12H3z",
+  },
+  {
+    id: "sin-conexion",
+    texto: "Sin conexión",
+    icono: "M12 3v12m0 0-4-4m4 4 4-4M5 19h14",
+  },
+  {
+    id: "cuenta",
+    texto: "Cuenta",
+    icono: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0",
+  },
+];
+
+/** Pestañas: barra inferior en el celular, pestañas bajo el encabezado en escritorio. */
+function Navegacion({ vista, ir }) {
+  return (
+    <nav className="navegacion" aria-label="Secciones">
+      {PESTANAS.map((p) => {
+        const contenido = (
+          <>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={p.icono} />
+            </svg>
+            <span>{p.texto}</span>
+          </>
+        );
+        return p.href ? (
+          <a key={p.id} href={p.href} className="pestana">
+            {contenido}
+          </a>
+        ) : (
+          <button
+            key={p.id}
+            type="button"
+            className="pestana"
+            aria-current={vista === p.id ? "page" : undefined}
+            onClick={() => ir(p.id)}
+          >
+            {contenido}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function AvisoActualizacion() {
+  const { disponible, aplicar } = useActualizacion();
+  if (!disponible) return null;
+  return (
+    <div className="banda actualizacion" role="status">
+      Hay una versión nueva de la plataforma.
+      <button className="boton" onClick={aplicar}>
+        Actualizar
+      </button>
+    </div>
+  );
+}
+
+function TarjetaInstalar({ compacta = false }) {
+  const { modo, instalar } = useInstalacion();
+  if (modo === "instalada") {
+    return compacta ? null : (
+      <section className="tarjeta instalar">
+        <h2>App instalada</h2>
+        <p className="nota">Estás usando la plataforma como app en este dispositivo.</p>
+      </section>
+    );
+  }
+  if (compacta && modo === "no-disponible") return null;
+  return (
+    <section className="tarjeta instalar">
+      <img src="/plataforma/icons/icon-192.png" alt="" width="48" height="48" />
+      <div>
+        <h2>Instala la app en tu celular</h2>
+        {modo === "boton" && (
+          <>
+            <p className="nota">
+              Ábrela desde la pantalla de inicio, a pantalla completa, y consulta los documentos
+              recientes aunque no tengas señal.
+            </p>
+            <button className="boton" onClick={instalar}>
+              Instalar app
+            </button>
+          </>
+        )}
+        {modo === "ios" && (
+          <p className="nota">
+            En iPhone o iPad: abre esta página en Safari, toca <strong>Compartir</strong> y luego{" "}
+            <strong>Agregar a inicio</strong>.
+          </p>
+        )}
+        {modo === "no-disponible" && (
+          <p className="nota">
+            Abre esta página en el celular con Chrome o Edge (Android) o Safari (iPhone) y elige{" "}
+            <strong>Instalar app</strong> o <strong>Agregar a inicio</strong> en el menú del
+            navegador.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function DocumentosSinConexion() {
+  const { cargando, lista, recargar } = useDocumentosGuardados();
+  const quitar = async (clave) => {
+    await quitarDocumento(clave);
+    recargar();
+  };
+  return (
+    <>
+      <h1 className="titulo-vista">Documentos sin conexión</h1>
+      <p className="nota">
+        Los últimos documentos que abriste en el visor se guardan solos en este dispositivo (hasta
+        30). Se borran al cerrar sesión.
+      </p>
+      {cargando && <p className="nota">Buscando documentos guardados…</p>}
+      {!cargando && lista.length === 0 && (
+        <section className="tarjeta vacio">
+          <h2>Aún no hay documentos guardados</h2>
+          <p className="nota">
+            Abre un documento desde la Biblioteca con conexión y quedará disponible aquí para
+            consultarlo en obra.
+          </p>
+          <a className="boton" href="/sharepoint/explorador.html">
+            Ir a la Biblioteca
+          </a>
+        </section>
+      )}
+      {lista.length > 0 && (
+        <ul className="lista-documentos">
+          {lista.map((d) => (
+            <li key={d.clave} className="tarjeta documento">
+              <a href={d.url}>
+                <span className="tipo" aria-hidden="true">
+                  {d.tipo.includes("pdf") ? "PDF" : "DOC"}
+                </span>
+                <span className="datos">
+                  <strong>{d.nombre}</strong>
+                  <small>
+                    {[
+                      formatoBytes(d.bytes),
+                      d.guardado && `guardado ${new Date(d.guardado).toLocaleString("es")}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                </span>
+              </a>
+              <button
+                className="boton secundario quitar"
+                onClick={() => quitar(d.clave)}
+                aria-label={`Quitar ${d.nombre} del dispositivo`}
+              >
+                Quitar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function Cuenta() {
+  const { instance, accounts } = useMsal();
+  const autenticado = useIsAuthenticated();
+  const account = instance.getActiveAccount() || accounts[0];
+  const [espacio, setEspacio] = useState(null);
+  const [borrado, setBorrado] = useState(false);
+
+  useEffect(() => {
+    espacioUsado().then(setEspacio);
+  }, [borrado]);
+
+  const borrar = async () => {
+    await borrarDatosSinConexion();
+    setBorrado(true);
+  };
+
+  return (
+    <>
+      <h1 className="titulo-vista">Cuenta y app</h1>
+      <TarjetaInstalar />
+      <section className="tarjeta">
+        <h2>Datos en este dispositivo</h2>
+        {espacio && (
+          <p className="nota">
+            Espacio usado por la plataforma: {formatoBytes(espacio.usado) || "0 B"}
+          </p>
+        )}
+        <button className="boton secundario" onClick={borrar} disabled={borrado}>
+          {borrado ? "Documentos borrados" : "Borrar documentos guardados"}
+        </button>
+      </section>
+      <section className="tarjeta">
+        <h2>Sesión</h2>
+        {autenticado ? (
+          <>
+            <p className="nota">{account?.username}</p>
+            <button className="boton secundario" onClick={() => window.AbsoluteAuth.logout()}>
+              Cerrar sesión
+            </button>
+          </>
+        ) : (
+          <BotonLogin />
+        )}
+      </section>
+    </>
   );
 }
 
@@ -74,9 +352,9 @@ function Encabezado() {
               {account?.name || account?.username}
             </span>
             <button
-              className="boton secundario"
+              className="boton secundario cerrar-sesion"
               disabled={ocupado}
-              onClick={() => instance.logoutRedirect({ account })}
+              onClick={() => window.AbsoluteAuth.logout()}
             >
               Cerrar sesión
             </button>
@@ -118,15 +396,20 @@ function Bienvenida() {
   );
 }
 
-function Inicio() {
+function Inicio({ ir }) {
   const { instance } = useMsal();
   const [perfil, setPerfil] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    pedirAlmacenamientoPersistente();
     const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
     if (!account) return;
-    getMyProfile(instance, account).then(setPerfil).catch((e) => setError(e.message));
+    getMyProfile(instance, account)
+      .then(setPerfil)
+      .catch((e) =>
+        setError(navigator.onLine ? e.message : "sin conexión; se mostrará al volver la señal.")
+      );
   }, [instance]);
 
   return (
@@ -157,6 +440,8 @@ function Inicio() {
         )}
       </section>
 
+      <TarjetaInstalar compacta />
+
       <h2 className="seccion">Módulos</h2>
       <section className="modulos">
         {MODULOS.map((m) => {
@@ -167,6 +452,18 @@ function Inicio() {
               <p>{m.texto}</p>
             </>
           );
+          if (m.href?.startsWith("?vista=")) {
+            return (
+              <button
+                key={m.titulo}
+                type="button"
+                className="tarjeta modulo"
+                onClick={() => ir(m.href.slice(7))}
+              >
+                {Contenido}
+              </button>
+            );
+          }
           return m.href ? (
             <a key={m.titulo} className="tarjeta modulo" href={m.href}>
               {Contenido}
