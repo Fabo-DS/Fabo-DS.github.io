@@ -13,6 +13,7 @@ en una lista de SharePoint, una fila por comentario, ligada al documento.
   por defecto se ven los de la versión abierta (y los antiguos sin versión). La casilla muestra los de todas.
 - Enlace directo a un documento de SharePoint: `/visor-pdf/?drive=<driveId>&item=<itemId>`
   (también acepta `?driveId=&itemId=`, y `&version=<id>` para una versión anterior).
+- **← Volver a la carpeta** (en lugar de "Salir"): regresa al explorador en la carpeta de donde se abrió el PDF (parámetro `volver=` que pone el explorador). El visor ya no cierra sesión.
 - Sin conexión o con la sesión caducada (app móvil): abre la última copia guardada del PDF y sus
   comentarios, en solo lectura. Se guarda en Cache Storage (`visor-pdf-docs-v1`) cada vez que se abre con conexión.
 - `/visor-pdf/?file=<url>` abre un PDF público por URL.
