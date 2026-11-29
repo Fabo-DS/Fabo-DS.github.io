@@ -10,6 +10,8 @@ const state = {
   path: [],            // [{id, name}] carpetas desde la raíz
   items: [],
   sort: { key: "name", desc: false },
+  query: "",           // texto de búsqueda global activa ("" = vista de carpeta)
+  comments: new Map(), // itemId -> nº de comentarios en el visor PDF
 };
 
 // ---------- utilidades ----------
@@ -50,6 +52,12 @@ const currentFolderId = () => state.path.at(-1)?.id || null;
 // ---------- render ----------
 function renderBreadcrumb() {
   const bc = $("breadcrumb");
+  if (state.query) {
+    bc.innerHTML = `<button data-depth="0">${esc(state.libName || "Documentos")}</button><span class="sep">›</span>` +
+      `<span class="current">Resultados para “${esc(state.query)}”</span>` +
+      `<button class="clear-search" data-clear="1" title="Volver a la carpeta">✕ Cerrar búsqueda</button>`;
+    return;
+  }
   const crumbs = [{ id: null, name: state.libName || "Documentos" }, ...state.path];
   bc.innerHTML = crumbs.map((c, i) => {
     const last = i === crumbs.length - 1;
@@ -59,7 +67,7 @@ function renderBreadcrumb() {
 }
 
 function visibleItems() {
-  const q = $("search").value.trim().toLowerCase();
+  const q = state.query ? "" : $("search").value.trim().toLowerCase();
   const st = $("statusFilter").value;
   const { key, desc } = state.sort;
   return state.items
@@ -83,16 +91,23 @@ function renderRows() {
   $("rows").innerHTML = items.map((it) => {
     const name = it.isFolder
       ? `<button data-open="${esc(it.id)}">${esc(it.name)}</button><span class="muted">${it.childCount != null ? ` · ${it.childCount}` : ""}</span>`
-      : `<button data-dl="${esc(it.id)}" title="Descargar">${esc(it.name)}</button>`;
+      : `<button data-pv="${esc(it.id)}" title="Vista previa">${esc(it.name)}</button>`;
     const isPdf = !it.isFolder && /\.pdf$/i.test(it.name);
-    const viewer = isPdf && CONFIG.pdfViewerUrl && !DEMO
-      ? `<a class="icon-btn" title="Abrir en visor" href="${esc(CONFIG.pdfViewerUrl)}?drive=${encodeURIComponent(state.lib.drive?.id || "")}&item=${encodeURIComponent(it.id)}">👁 Ver</a>` : "";
+    const vurl = viewerUrl(it);
+    const n = state.comments.get(it.id) || 0;
+    const cmt = isPdf && n ? (vurl
+      ? `<a class="cmt" href="${esc(vurl)}" title="${n} comentario(s) en el visor">💬 ${n}</a>`
+      : `<span class="cmt" title="${n} comentario(s) en el visor">💬 ${n}</span>`) : "";
+    const path = state.query ? `<div class="path muted">${esc(it.parentPath ? "/" + it.parentPath : "/")}</div>` : "";
+    const viewer = isPdf && vurl
+      ? `<a class="icon-btn" title="Abrir en visor con comentarios" href="${esc(vurl)}">✎ Comentar</a>` : "";
     const actions = it.isFolder ? "" : `
+        <button class="icon-btn" data-pv="${esc(it.id)}" title="Vista previa">👁<span class="lbl"> Ver</span></button>
         ${viewer}
-        <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓ Descargar</button>
+        <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓<span class="lbl"> Descargar</span></button>
         ${it.webUrl && it.webUrl !== "#" ? `<a class="icon-btn" href="${esc(it.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}`;
     return `<tr>
-      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span>${name}</div></td>
+      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${path}</div></div></td>
       <td class="c-meta c-version">${esc(it.version) || (it.isFolder ? "" : "—")}</td>
       <td class="c-meta">${it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : ""}</td>
       <td class="c-meta">${esc(it.reviewer)}</td>
@@ -110,12 +125,32 @@ function renderStatusOptions() {
     set.map((s) => `<option${s === cur ? " selected" : ""}>${esc(s)}</option>`).join("");
 }
 
+function viewerUrl(it) {
+  if (DEMO || !CONFIG.pdfViewerUrl || !/\.pdf$/i.test(it.name)) return "";
+  return `${CONFIG.pdfViewerUrl}?drive=${encodeURIComponent(state.lib.drive?.id || "")}&item=${encodeURIComponent(it.id)}`;
+}
+
+// Carga los contadores de comentarios de los PDF visibles sin bloquear la lista.
+async function loadComments() {
+  const ids = state.items.filter((i) => !i.isFolder && /\.pdf$/i.test(i.name)).map((i) => i.id);
+  const snapshot = state.items;
+  try {
+    const counts = await state.lib.commentCounts(ids);
+    if (snapshot !== state.items) return; // el usuario ya cambió de carpeta
+    state.comments = counts;
+    renderRows();
+  } catch (e) { console.warn("Contador de comentarios no disponible:", e.message); }
+}
+
 // ---------- acciones ----------
 async function load() {
   $("loading").hidden = false; $("rows").innerHTML = ""; $("empty").hidden = true;
+  state.comments = new Map();
   renderBreadcrumb();
   try {
-    state.items = await state.lib.listChildren(currentFolderId());
+    state.items = state.query
+      ? await state.lib.search(state.query)
+      : await state.lib.listChildren(currentFolderId());
     banner(DEMO ? "Modo demostración: datos simulados, nada se guarda en SharePoint." : "");
   } catch (e) {
     state.items = [];
@@ -123,8 +158,13 @@ async function load() {
   } finally {
     $("loading").hidden = true;
   }
+  $("empty").textContent = state.query
+    ? "No hay resultados para esta búsqueda."
+    : "Esta carpeta está vacía. Arrastra archivos aquí para subirlos.";
   renderStatusOptions();
   renderRows();
+  loadComments();
+  if (state.query) return;
   // Ruta en la URL para poder volver/compartir.
   const h = state.path.map((p) => `${p.id}:${encodeURIComponent(p.name)}`).join("/");
   history.replaceState(null, "", h ? `#${h}` : location.pathname + location.search);
@@ -133,7 +173,14 @@ async function load() {
 function openFolder(id) {
   const it = state.items.find((i) => i.id === id);
   if (!it) return;
-  state.path.push({ id: it.id, name: it.name });
+  if (state.query) {
+    // Desde la búsqueda no conocemos los ids de las carpetas padre: se abre
+    // la carpeta directamente bajo la raíz de la ruta.
+    state.query = "";
+    state.path = [{ id: it.id, name: it.parentPath ? `…/${it.name}` : it.name }];
+  } else {
+    state.path.push({ id: it.id, name: it.name });
+  }
   $("search").value = ""; $("statusFilter").value = "";
   load();
 }
@@ -146,6 +193,42 @@ async function download(id) {
     a.href = url; a.download = it?.name || "archivo"; a.rel = "noopener";
     document.body.appendChild(a); a.click(); a.remove();
   } catch (e) { banner("No se pudo descargar: " + e.message, true); }
+}
+
+async function preview(id) {
+  const it = state.items.find((i) => i.id === id);
+  if (!it) return;
+  const dlg = $("preview"), frame = $("previewFrame");
+  $("previewTitle").textContent = it.name;
+  $("previewMeta").textContent = [it.version && `v${it.version}`, it.status, it.reviewer && `Revisor: ${it.reviewer}`]
+    .filter(Boolean).join(" · ");
+  $("previewDl").onclick = () => download(id);
+  const vurl = viewerUrl(it);
+  $("previewViewer").hidden = !vurl;
+  $("previewViewer").href = vurl || "#";
+  $("previewMsg").hidden = false; $("previewMsg").textContent = "Cargando vista previa…";
+  frame.hidden = true; frame.src = "about:blank";
+  dlg.showModal();
+  try {
+    const url = await state.lib.previewUrl(id);
+    if (!url) throw new Error("este tipo de archivo no tiene vista previa");
+    frame.src = url; frame.hidden = false; $("previewMsg").hidden = true;
+  } catch (e) {
+    $("previewMsg").textContent = "No se pudo mostrar la vista previa: " + e.message + ". Puedes descargarlo.";
+  }
+}
+
+function startSearch() {
+  const q = $("search").value.trim();
+  if (q.length < 2) return;
+  state.query = q;
+  $("statusFilter").value = "";
+  load();
+}
+
+function clearSearch() {
+  state.query = ""; $("search").value = "";
+  load();
 }
 
 async function uploadFiles(files) {
@@ -180,14 +263,17 @@ async function newFolder() {
 function wire() {
   $("breadcrumb").addEventListener("click", (e) => {
     const d = e.target.closest("button")?.dataset.depth;
+    if (e.target.closest("[data-clear]")) return clearSearch();
     if (d == null) return;
+    state.query = "";
     state.path = state.path.slice(0, Number(d));
     load();
   });
   $("rows").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-open],[data-dl]");
+    const b = e.target.closest("[data-open],[data-dl],[data-pv]");
     if (!b) return;
     if (b.dataset.open) openFolder(b.dataset.open);
+    else if (b.dataset.pv) preview(b.dataset.pv);
     else if (b.dataset.dl) download(b.dataset.dl);
   });
   document.querySelector(".files thead").addEventListener("click", (e) => {
@@ -196,7 +282,15 @@ function wire() {
     state.sort = { key: k, desc: state.sort.key === k ? !state.sort.desc : false };
     renderRows();
   });
-  $("search").addEventListener("input", renderRows);
+  $("search").addEventListener("input", () => { if (!state.query) renderRows(); });
+  $("search").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); startSearch(); }
+    if (e.key === "Escape" && state.query) clearSearch();
+  });
+  $("btnSearch").addEventListener("click", startSearch);
+  $("previewClose").addEventListener("click", () => $("preview").close());
+  $("preview").addEventListener("close", () => { $("previewFrame").src = "about:blank"; });
+  $("preview").addEventListener("click", (e) => { if (e.target === $("preview")) $("preview").close(); });
   $("statusFilter").addEventListener("change", renderRows);
   $("fileInput").addEventListener("change", (e) => { uploadFiles([...e.target.files]); e.target.value = ""; });
   $("btnNewFolder").addEventListener("click", newFolder);

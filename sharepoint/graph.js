@@ -76,6 +76,7 @@ export class GraphLibrary {
       webUrl: item.webUrl,
       modified: item.lastModifiedDateTime,
       modifiedBy: item.lastModifiedBy?.user?.displayName || "",
+      parentPath: (item.parentReference?.path || "").replace(/^.*?root:\/?/, ""),
       version: f[c.version] ?? "",
       status: f[c.status] ?? "",
       reviewer: await this._person(f, c.reviewer),
@@ -147,6 +148,69 @@ export class GraphLibrary {
     return result;
   }
 
+  // Varias peticiones GET en una sola llamada ($batch, máx. 20 por lote).
+  // Devuelve Map id -> cuerpo (sólo respuestas correctas).
+  async _batch(requests) {
+    const out = new Map();
+    for (let i = 0; i < requests.length; i += 20) {
+      const chunk = requests.slice(i, i + 20).map((r) => ({ method: "GET", ...r }));
+      const res = await this._fetch("/$batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requests: chunk }),
+      });
+      for (const r of res.responses || []) if (r.status < 300) out.set(r.id, r.body);
+    }
+    return out;
+  }
+
+  // Búsqueda en toda la biblioteca (nombre, contenido y metadatos indexados).
+  async search(text) {
+    const q = text.replace(/'/g, "''");
+    const r = await this._fetch(`/drives/${this.drive.id}/root/search(q='${encodeURIComponent(q)}')?$select=id&$top=50`);
+    const ids = (r.value || []).map((i) => i.id);
+    // La búsqueda no expande columnas: se piden los elementos completos por lote.
+    const full = await this._batch(ids.map((id) => ({
+      id, url: `/drives/${this.drive.id}/items/${id}?$select=${ITEM_SELECT}&$expand=listItem($expand=fields)`,
+    })));
+    return Promise.all(ids.filter((id) => full.has(id)).map((id) => this._normalize(full.get(id))));
+  }
+
+  // URL embebible de vista previa (Office, PDF, imágenes...). Caduca a los pocos minutos.
+  async previewUrl(itemId) {
+    const r = await this._fetch(`/drives/${this.drive.id}/items/${itemId}/preview`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+    return r.getUrl ? r.getUrl + (r.getUrl.includes("?") ? "&" : "?") + "nb=true" : null;
+  }
+
+  // Número de comentarios del visor PDF por archivo. Lee la lista del sitio
+  // CONFIG.comments.listName, donde cada comentario guarda
+  // DocumentoId = "sp:<driveId>:<itemId>". Devuelve Map itemId -> número.
+  async commentCounts(itemIds) {
+    const counts = new Map();
+    if (!itemIds.length) return counts;
+    const { listName, docIdColumn } = CONFIG.comments;
+    if (this._commentsListId === undefined) {
+      try {
+        const l = await this._fetch(`/sites/${this.site.id}/lists/${encodeURIComponent(listName)}?$select=id`);
+        this._commentsListId = l.id;
+      } catch { this._commentsListId = null; } // la lista aún no existe
+    }
+    if (!this._commentsListId) return counts;
+    const res = await this._batch(itemIds.map((id) => {
+      const key = `sp:${this.drive.id}:${id}`.replace(/'/g, "''");
+      return {
+        id,
+        url: `/sites/${this.site.id}/lists/${this._commentsListId}/items?$select=id&$top=999&$filter=fields/${docIdColumn} eq '${encodeURIComponent(key)}'`,
+        // Necesario si la columna no está indexada (conviene indexarla en SharePoint).
+        headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" },
+      };
+    }));
+    for (const [id, body] of res) counts.set(id, body.value?.length || 0);
+    return counts;
+  }
+
   // URL de descarga preautenticada y de corta duración.
   async downloadUrl(itemId) {
     const r = await this._fetch(`/drives/${this.drive.id}/items/${itemId}?$select=id,@microsoft.graph.downloadUrl`);
@@ -209,6 +273,29 @@ export class MockLibrary {
       version: "1.0", status: "Borrador", reviewer: "", _blob: file };
     this.items.push(it);
     return it;
+  }
+  _pathOf(it) {
+    const parts = [];
+    for (let p = this.items.find((i) => i.id === it.parent); p; p = this.items.find((i) => i.id === p.parent)) parts.unshift(p.name);
+    return parts.join("/");
+  }
+  async search(text) {
+    await new Promise((r) => setTimeout(r, 150));
+    const q = text.toLowerCase();
+    return this.items.filter((i) => [i.name, i.status, i.reviewer].some((v) => String(v).toLowerCase().includes(q)))
+      .map((i) => ({ ...i, parentPath: this._pathOf(i), childCount: i.isFolder ? this._count(i.id) : null }));
+  }
+  async commentCounts(ids) {
+    const preset = { m5: 4, m7: 2, m9: 7, m11: 1 };
+    return new Map(ids.map((id) => [id, preset[id] || 0]));
+  }
+  async previewUrl(itemId) {
+    const it = this.items.find((i) => i.id === itemId);
+    if (it?._blob) return URL.createObjectURL(it._blob);
+    const html = `<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;padding:40px;color:#333">
+      <h2>${it?.name}</h2><p>Vista previa simulada (modo demo).</p>
+      <p>Versión ${it?.version} · ${it?.status || "Sin estado"} · Revisor: ${it?.reviewer || "—"}</p></body>`;
+    return URL.createObjectURL(new Blob([html], { type: "text/html" }));
   }
   async downloadUrl(itemId) {
     const it = this.items.find((i) => i.id === itemId);

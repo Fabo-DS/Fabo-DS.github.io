@@ -1,8 +1,8 @@
-# Explorador de biblioteca SharePoint (v1)
+# Explorador de biblioteca SharePoint (v2)
 
 Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de documentos de SharePoint con Microsoft Graph.
 
-**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
+**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint, **búsqueda en toda la biblioteca** (Enter en el buscador; Esc vuelve), **vista previa rápida** (clic en el nombre; Office, PDF e imágenes vía `driveItem: preview`), **contador de comentarios 💬** por PDF y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
 
 **Demo sin tenant:** `explorador.html?demo=1` usa datos simulados en memoria.
 
@@ -31,6 +31,12 @@ Si la página tiene `window.AbsoluteAuth` (`getAccount`, `login`, `logout`, `get
 - `auth.js`: adaptador de autenticación.
 - `config.js`: configuración.
 
-## Pendiente
+## Contador de comentarios
 
-- Contador de comentarios por PDF leyendo la lista "ComentariosPDF" (DocumentoId = `sp:<driveId>:<itemId>`).
+Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), contando elementos con `DocumentoId = "sp:<driveId>:<itemId>"`, en lotes `$batch` de 20 PDF. Si la lista no existe, no se muestra nada. Conviene **indexar la columna DocumentoId** en SharePoint; mientras no lo esté se envía `Prefer: HonorNonIndexedQueriesWarningMayFailRandomly`, que falla con listas de más de 5.000 elementos.
+
+## Limitaciones conocidas
+
+- Al abrir una carpeta desde resultados de búsqueda, la ruta muestra `…/Carpeta` (Graph no da los ids de las carpetas padre sin llamadas extra).
+- La búsqueda devuelve como máximo 50 resultados.
+- La vista previa de Graph caduca a los pocos minutos; se vuelve a pedir en cada apertura.

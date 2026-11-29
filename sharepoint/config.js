@@ -28,4 +28,10 @@ export const CONFIG = {
   // Visor PDF con comentarios del proyecto. Los PDF muestran "Ver" y abren
   // <pdfViewerUrl>?drive=<driveId>&item=<itemId>. Vacío = sin enlace.
   pdfViewerUrl: "/visor-pdf/",
+
+  // Lista de comentarios del visor PDF (para el contador por archivo).
+  comments: {
+    listName: "ComentariosPDF", // acordado con el hilo del visor
+    docIdColumn: "DocumentoId", // nombre interno; valor "sp:<driveId>:<itemId>"
+  },
 };
