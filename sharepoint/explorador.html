@@ -60,6 +60,7 @@
       <button id="btnNewFolder" class="btn ghost" hidden>＋ Carpeta</button>
       <label id="btnUpload" class="btn primary" for="fileInput" hidden>⇪ Subir</label>
       <input id="fileInput" type="file" multiple hidden>
+      <input id="versionInput" type="file" hidden>
     </div>
 
     <section id="dropZone" class="table-wrap" aria-live="polite">
@@ -98,6 +99,7 @@
         <a id="previewViewer" class="btn ghost" href="#" hidden>✎ Comentar</a>
         <button id="previewPropsBtn" class="btn ghost" aria-expanded="false">ⓘ<span class="lbl"> Propiedades</span></button>
         <button id="previewVersionsBtn" class="btn ghost" aria-expanded="false">🕘<span class="lbl"> Versiones</span></button>
+        <button id="previewNewVer" class="btn ghost" title="Subir nueva versión de este archivo" hidden>⇪<span class="lbl"> Nueva versión</span></button>
         <button id="previewDl" class="btn ghost">⤓<span class="lbl"> Descargar</span></button>
         <button id="previewClose" class="btn" aria-label="Cerrar">✕</button>
       </div>
@@ -192,6 +194,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=8"></script>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>

@@ -235,6 +235,31 @@ export class GraphLibrary {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "rename", name: file.name } }),
     });
+    return this._uploadChunks(session, file, onProgress);
+  }
+
+  // Sube un archivo encima de uno existente (mismo driveItem): SharePoint guarda
+  // la versión anterior en el historial y crea la siguiente. Conserva nombre y columnas.
+  async uploadVersion(itemId, file, onProgress = () => {}) {
+    const base = `/drives/${this.drive.id}/items/${itemId}`;
+    if (file.size <= CONFIG.simpleUploadMaxBytes) {
+      const r = await this._fetch(`${base}/content`, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      });
+      onProgress(1);
+      return r;
+    }
+    const session = await this._fetch(`${base}/createUploadSession`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+    });
+    return this._uploadChunks(session, file, onProgress);
+  }
+
+  async _uploadChunks(session, file, onProgress) {
     let start = 0, result = null;
     while (start < file.size) {
       const end = Math.min(start + CHUNK, file.size);
@@ -436,6 +461,14 @@ export class MockLibrary {
       version: "1.0", status: "Borrador", reviewer: "", _blob: file };
     this.items.push(it);
     return it;
+  }
+  async uploadVersion(itemId, file, onProgress = () => {}) {
+    for (let p = 0.25; p <= 1; p += 0.25) { await new Promise((r) => setTimeout(r, 120)); onProgress(p); }
+    const it = this.items.find((i) => i.id === itemId);
+    const major = parseInt(String(it.version || "1.0"), 10) || 1;
+    Object.assign(it, { version: `${major + 1}.0`, size: file.size, mimeType: file.type || it.mimeType, _blob: file,
+      modified: new Date().toISOString(), modifiedBy: "Usuario Demo" });
+    return this._pub(it);
   }
   _pathOf(it) {
     const parts = [];
