@@ -172,6 +172,18 @@ export class GraphLibrary {
     });
   }
 
+  // Igual que updateFields, pero sólo con el id del archivo (p. ej. recién subido).
+  async setFieldsById(itemId, patch) {
+    if (!this.list) return null;
+    const li = await this._fetch(`/drives/${this.drive.id}/items/${itemId}/listItem?$select=id`);
+    return this.updateFields({ listItemId: li.id }, patch);
+  }
+
+  // Carpeta raíz del proyecto (o de la biblioteca), con su URL para la API de permisos de SharePoint.
+  async rootItem() {
+    return this._fetch(`${this._folderBase(null)}?$select=id,name,webUrl`);
+  }
+
   // "Enviar a revisión": Borrador -> En revisión. El flujo de Power Automate
   // se dispara con ese cambio. [SUPUESTO: el archivo no está desprotegido (check-out)]
   submitForReview(item) {
@@ -552,6 +564,8 @@ export class MockLibrary {
       ["TipoDocumento", { choices: ["Plano", "Procedimiento", "Informe"] }],
     ]);
   }
+  async setFieldsById(itemId, patch) { return this.updateFields({ id: itemId }, patch); }
+  async rootItem() { return { id: this.rootId, webUrl: "#" }; }
   async updateFields(item, patch) {
     await new Promise((r) => setTimeout(r, 150));
     const it = this.items.find((i) => i.id === item.id);

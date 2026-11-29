@@ -306,3 +306,30 @@ main { max-width: 1680px; }
   .project-pick select { min-width: 0; text-overflow: ellipsis; }
   .project-pick .btn { flex: none; }
 }
+
+/* ---------- ISO 9001 ---------- */
+.projects.iso { max-width: 600px; }
+.iso-issues { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.iso-issues li { padding: 8px 10px; border-radius: 6px; font-size: 14px; border-left: 4px solid; }
+.iso-issues li.bad { background: var(--rej-bg); color: var(--rej); }
+.iso-issues li.warn { background: var(--rev-bg); color: var(--rev); }
+.iso-issues li.good { background: var(--ok-bg); color: var(--ok); }
+.iso-name { display: grid; gap: 4px; font-size: 13px; margin-bottom: 10px; }
+.iso-name input { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
+.iso-assign { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.iso-assign select { max-width: 100%; }
+.iso-sec { margin-bottom: 18px; }
+.iso-sec .versions-head { padding: 6px 0; border: 0; font-weight: 600; }
+.iso-sec .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.iso-tree li { font-size: 14px; padding-top: 6px; padding-bottom: 6px; }
+.iso-tree li.missing { color: var(--rev); background: var(--rev-bg); }
+.iso-score { font-size: 15px; margin: 10px 0 6px; }
+.iso-group { margin: 6px 0; font-size: 14px; }
+.iso-group ul { margin: 6px 0 6px 18px; padding: 0; }
+.iso-group li { margin: 3px 0; overflow-wrap: anywhere; }
+.table-scroll { overflow-x: auto; }
+.iso-matrix { border-collapse: collapse; font-size: 13px; width: 100%; margin: 6px 0; }
+.iso-matrix th, .iso-matrix td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; white-space: nowrap; }
+.iso-folder { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 14px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.iso-folder .lose { color: var(--rej); }
+.iso-folder .gain { color: var(--ok); }
