@@ -131,5 +131,5 @@ Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), con
 Cada archivo tiene **⇪ Nueva versión** (en la fila y en la vista previa) para quienes pueden subir en el proyecto. El archivo elegido se sube encima del existente (`PUT /drives/{id}/items/{id}/content`, o sesión de subida con `conflictBehavior: replace` si es grande), así SharePoint guarda la versión anterior en el historial y crea la siguiente (v1.0 → v2.0) sin cambiar nombre ni columnas. Comentar en el visor no crea versiones: los comentarios viven en la lista `ComentariosPDF`.
 
 - Si el documento está **En revisión**, no se deja subir hasta que se apruebe o rechace.
-- Si está **Aprobado** (u otro estado distinto de Borrador), pasa a **Borrador** y hay que enviarlo a revisión de nuevo.
+- Si está **Aprobado** (u otro estado distinto de Borrador), pasa a **Borrador** y hay que enviarlo a revisión de nuevo. Se registra "new_revision" en la lista `HistorialDocumental` del sitio (si existe), para el historial del control documental.
 - La **revisión** (Rev 0, 1, 2…) la sube el control documental al aprobar; la versión de SharePoint cuenta cada subida.

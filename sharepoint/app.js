@@ -871,7 +871,14 @@ async function uploadNewVersion(file) {
   const bar = li.querySelector(".bar span");
   try {
     const r = await state.lib.uploadVersion(it.id, file, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
-    if (approved) await state.lib.updateFields(it, { [CONFIG.columns.status]: CONFIG.workflow.draft });
+    if (approved) {
+      await state.lib.updateFields(it, { [CONFIG.columns.status]: CONFIG.workflow.draft });
+      // Para que el historial del control documental quede completo (acción "Nueva revisión iniciada").
+      state.lib.addHistory({ title: "Nueva revisión iniciada", docId: it.id, action: "new_revision", from: it.status,
+        to: CONFIG.workflow.draft, revision: it.fields?.Revision ?? "", email: state.me?.email || "",
+        comment: `Nueva versión subida desde el explorador: ${file.name}` })
+        .catch((e) => console.warn("No se pudo registrar en el historial", e));
+    }
     li.querySelector(".muted").textContent = "✓ nueva versión subida";
     await load();
     const now = state.items.find((i) => i.id === it.id);

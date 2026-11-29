@@ -46,6 +46,8 @@ export const CONFIG = {
   codeColumn: "Codigo", // se muestra junto al nombre del archivo
 
   // Flujo: la web sólo pasa de Borrador a En revisión; Power Automate hace el resto.
+  // Lista de historial del control documental (mismo nombre que control-documental/config.js).
+  historyListName: "HistorialDocumental",
   workflow: { draft: "Borrador", review: "En revisión" },
 
   // Archivos por encima de este tamaño se suben en fragmentos (upload session).
