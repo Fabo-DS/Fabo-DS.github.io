@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=13">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -135,6 +135,13 @@
     </div>
   </dialog>
 
+  <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head"><div id="sheetTitle" class="sheet-title"></div><div id="sheetMeta" class="muted"></div></div>
+    <ul id="sheetActs" class="sheet-acts"></ul>
+    <form method="dialog"><button class="sheet-cancel" type="submit">Cancelar</button></form>
+  </dialog>
+
   <dialog id="dupDlg" class="projects dup" aria-labelledby="dupTitle">
     <div class="preview-head"><div class="preview-title" id="dupTitle">Archivo con el mismo nombre</div></div>
     <div class="proj-body">
@@ -218,6 +225,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>

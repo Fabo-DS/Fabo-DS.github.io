@@ -289,8 +289,9 @@ function renderRows() {
         <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓<span class="lbl"> Descargar</span></button>
         ${can().upload ? `<button class="icon-btn" data-nv="${esc(it.id)}" title="Subir nueva versión de este archivo (conserva el nombre y el historial)">⇪<span class="lbl"> Nueva versión</span></button>` : ""}
         ${it.webUrl && it.webUrl !== "#" ? `<a class="icon-btn" href="${esc(it.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}`;
-    return `<tr>
-      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${pend}${path}</div></div></td>
+    const more = it.isFolder ? "" : `<button class="more-btn" data-more="${esc(it.id)}" aria-label="Opciones de ${esc(it.name)}" title="Opciones">⋮</button>`;
+    return `<tr data-id="${esc(it.id)}"${it.isFolder ? ' data-folder="1"' : ""}>
+      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${pend}${path}</div>${more}</div></td>
       <td class="c-meta c-version">${esc(it.version) || (it.isFolder ? "" : "—")}</td>
       <td class="c-meta">${it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : ""}</td>
       <td class="c-meta">${esc(it.reviewer)}</td>
@@ -956,6 +957,90 @@ async function newFolder() {
 }
 
 // ---------- eventos ----------
+// ---------- celular: toque corto abre, mantener presionado muestra las acciones ----------
+const PHONE = () => matchMedia("(max-width: 720px)").matches;
+const LONG_PRESS_MS = 500;
+
+function wireTouchMenu() {
+  const rows = $("rows");
+  let timer = null, start = null;
+  const cancel = () => { clearTimeout(timer); timer = null; rows.querySelector("tr.pressing")?.classList.remove("pressing"); };
+  rows.addEventListener("pointerdown", (e) => {
+    if (!PHONE() || e.button > 0) return;
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr || tr.dataset.folder || e.target.closest("[data-more]")) return;
+    start = { x: e.clientX, y: e.clientY };
+    tr.classList.add("pressing");
+    timer = setTimeout(() => {
+      timer = null; tr.classList.remove("pressing");
+      state.suppressClick = true; // el clic que llega al soltar no debe abrir el documento
+      setTimeout(() => { state.suppressClick = false; }, 800);
+      navigator.vibrate?.(15);
+      openSheet(tr.dataset.id);
+    }, LONG_PRESS_MS);
+  });
+  rows.addEventListener("pointermove", (e) => {
+    if (timer && start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel();
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) rows.addEventListener(ev, cancel);
+  rows.addEventListener("scroll", cancel, { passive: true });
+  // Android dispara "contextmenu" al mantener presionado: se usa nuestro menú en vez del del navegador.
+  rows.addEventListener("contextmenu", (e) => {
+    if (!PHONE()) return;
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr || tr.dataset.folder) return;
+    e.preventDefault();
+  });
+  $("sheet").addEventListener("click", (e) => {
+    if (e.target === $("sheet")) return $("sheet").close(); // toque fuera del panel
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const id = $("sheet").dataset.id;
+    $("sheet").close();
+    sheetAction(b.dataset.act, id);
+  });
+}
+
+function openSheet(id) {
+  const it = state.items.find((i) => i.id === id);
+  if (!it || it.isFolder) return;
+  const perm = can(), vurl = viewerUrl(it), isPdf = /\.pdf$/i.test(it.name), pend = pendingFor(it.id);
+  const acts = [
+    ["view", "👁", "Ver"],
+    isPdf && vurl && ["comment", "✎", "Comentar en el visor"],
+    ["download", "⤓", "Descargar"],
+    perm.upload && ["version", "⇪", "Subir nueva versión"],
+    ["props", "ⓘ", "Propiedades"],
+    ["versions", "🕘", "Historial de versiones"],
+    it.webUrl && it.webUrl !== "#" && ["sharepoint", "↗", "Abrir en SharePoint"],
+    perm.rename && ["rename", "✎", "Renombrar"],
+    perm.delete && !pend && ["delete", "🗑", perm.delete === "request" ? "Solicitar borrado" : "Eliminar", "danger"],
+  ].filter(Boolean);
+  const sh = $("sheet");
+  sh.dataset.id = id;
+  $("sheetTitle").textContent = it.name;
+  $("sheetMeta").textContent = [it.version && `v${it.version}`, it.status, pend && "Borrado pendiente"].filter(Boolean).join(" · ");
+  $("sheetActs").innerHTML = acts.map(([a, ico, label, cls]) =>
+    `<li><button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="si" aria-hidden="true">${ico}</span>${esc(label)}</button></li>`).join("");
+  sh.showModal();
+}
+
+async function sheetAction(act, id) {
+  const it = state.items.find((i) => i.id === id);
+  if (!it) return;
+  if (act === "view") return preview(id);
+  if (act === "comment") { location.href = viewerUrl(it); return; }
+  if (act === "download") return download(id);
+  if (act === "version") return pickNewVersion(id);
+  if (act === "sharepoint") { window.open(it.webUrl, "_blank", "noopener"); return; }
+  if (act === "props") { await preview(id); return toggleProps(); }
+  if (act === "versions") { await preview(id); return toggleVersions(); }
+  // Renombrar y eliminar trabajan sobre el documento "actual" (state.previewId).
+  state.previewId = id;
+  if (act === "rename") return renameItem();
+  if (act === "delete") return deleteItem();
+}
+
 // ---------- árbol de carpetas (panel izquierdo) ----------
 const MOBILE = () => matchMedia("(max-width: 760px)").matches;
 function setTreeOpen(open) {
@@ -1021,8 +1106,17 @@ function wire() {
     state.path = state.path.slice(0, Number(d));
     load();
   });
+  wireTouchMenu();
   $("rows").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-open],[data-dl],[data-pv],[data-nv]");
+    if (state.suppressClick) { state.suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
+    const more = e.target.closest("[data-more]");
+    if (more) return openSheet(more.dataset.more);
+    let b = e.target.closest("[data-open],[data-dl],[data-pv],[data-nv]");
+    // Celular: tocar en cualquier parte de la tarjeta abre el documento o la carpeta.
+    if (!b && PHONE() && !e.target.closest("a,button,input,select")) {
+      const tr = e.target.closest("tr[data-id]");
+      if (tr) return tr.dataset.folder ? openFolder(tr.dataset.id) : preview(tr.dataset.id);
+    }
     if (!b) return;
     if (b.dataset.nv) return pickNewVersion(b.dataset.nv);
     if (b.dataset.open) openFolder(b.dataset.open);

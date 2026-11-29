@@ -269,3 +269,40 @@ main { max-width: 1680px; }
   .layout.tree-show .tree-backdrop { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(0,0,0,.35); }
   .tree-row { min-height: 40px; }
 }
+
+/* ---------- Celular: toque corto abre, mantener presionado abre el menú de acciones ---------- */
+.more-btn { display: none; }
+@media (max-width: 720px) {
+  .files td.c-actions { display: none; }
+  .files tbody tr[data-id] { cursor: pointer; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+    transition: background-color .15s, transform .15s; }
+  .files tbody tr.pressing { background: var(--accent-soft); transform: scale(.985); }
+  .name-cell { position: relative; padding-right: 36px; }
+  .more-btn { display: grid; place-items: center; position: absolute; right: -6px; top: 50%; transform: translateY(-50%);
+    width: 36px; height: 36px; border: 0; background: none; color: var(--muted); font-size: 20px; border-radius: 50%; cursor: pointer; }
+  .more-btn:active { background: var(--accent-soft); }
+}
+.sheet { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; border-radius: 16px 16px 0 0;
+  background: var(--surface); color: var(--text); box-shadow: 0 -8px 30px rgba(0,0,0,.25);
+  padding-bottom: env(safe-area-inset-bottom); max-height: 85vh; overflow: auto; }
+.sheet[open] { animation: sheet-up .18s ease-out; }
+@keyframes sheet-up { from { transform: translateY(40px); opacity: .4; } }
+.sheet::backdrop { background: rgba(0,0,0,.4); }
+.sheet-grip { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 8px auto 4px; }
+.sheet-head { padding: 6px 18px 10px; border-bottom: 1px solid var(--line); }
+.sheet-title { font-weight: 600; overflow-wrap: anywhere; }
+.sheet-acts { list-style: none; margin: 0; padding: 6px 0; }
+.sheet-acts button, .sheet-cancel { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 46px; padding: 0 18px;
+  border: 0; background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.sheet-acts button:active { background: var(--accent-soft); }
+@media (hover: hover) { .sheet-acts button:hover { background: var(--accent-soft); } }
+.sheet-acts .danger { color: var(--danger); }
+.sheet .si { width: 22px; text-align: center; }
+.sheet form { border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--surface); }
+.sheet-cancel { justify-content: center; font-weight: 600; color: var(--accent); }
+/* Celular: el selector de proyecto se encoge para que quepan ⚙ 👥 🗑 sin ensanchar la página. */
+@media (max-width: 720px) {
+  .project-pick { min-width: 0; max-width: 100%; }
+  .project-pick select { min-width: 0; text-overflow: ellipsis; }
+  .project-pick .btn { flex: none; }
+}

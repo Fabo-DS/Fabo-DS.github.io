@@ -141,3 +141,7 @@ Si con **⇪ Subir** (o arrastrando) se elige un archivo con el mismo nombre que
 ## Árbol de carpetas
 
 A la izquierda hay un árbol con las carpetas del proyecto: ▸/▾ despliega o contrae (las subcarpetas se piden a SharePoint sólo al desplegar) y un clic abre la carpeta en la lista de la derecha. El árbol sigue a la lista (al abrir una carpeta en la tabla, en la ruta o con un enlace `#…`, se despliega hasta ella). Se maneja con el teclado (↑ ↓ → ← Enter). El ancho se ajusta arrastrando el separador (doble clic vuelve al inicial) y el botón **🗂 Carpetas** lo oculta o muestra; ambos se recuerdan en el navegador. En el celular está oculto y el botón lo abre como panel lateral (`sharepoint/tree.js`).
+
+## Celular: tocar y mantener presionado
+
+En pantallas de hasta 720 px los botones de cada archivo se ocultan. Un **toque corto** en la tarjeta abre el documento (vista previa) o la carpeta. **Mantener presionado** medio segundo (o tocar **⋮**) abre un menú desde abajo con todas las acciones: Ver, Comentar en el visor (PDF), Descargar, Subir nueva versión, Propiedades, Historial de versiones, Abrir en SharePoint, Renombrar y Eliminar o Solicitar borrado, según el rol. Si el dedo se desliza, no se abre nada.
