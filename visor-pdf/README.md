@@ -1,0 +1,67 @@
+# Visor PDF con comentarios (v2)
+
+Página estática en `/visor-pdf/` (GitHub Pages). Muestra PDF con PDF.js y permite
+dejar comentarios anclados a un punto de una página. Los comentarios se guardan
+en una lista de SharePoint, una fila por comentario, ligada al documento.
+
+## Cómo se usa
+
+- **Abrir PDF**: archivo local, arrastrar y soltar, o **SharePoint…** (explorador de la biblioteca).
+- **+ Comentario** y clic en la página: deja un marcador numerado. **Arrastrar** (ratón o dedo) resalta un área.
+- En el panel: **Responder** (hilo), **Resolver / Reabrir**, **Editar**, **Eliminar**, filtro Abiertos/Resueltos.
+- Versiones (SharePoint): selector de versión del archivo. Cada comentario guarda la versión en la que se hizo;
+  por defecto se ven los de la versión abierta (y los antiguos sin versión). La casilla muestra los de todas.
+- Enlace directo a un documento de SharePoint: `/visor-pdf/?drive=<driveId>&item=<itemId>`
+  (también acepta `?driveId=&itemId=`, y `&version=<id>` para una versión anterior).
+- Sin conexión o con la sesión caducada (app móvil): abre la última copia guardada del PDF y sus
+  comentarios, en solo lectura. Se guarda en Cache Storage (`visor-pdf-docs-v1`) cada vez que se abre con conexión.
+- `/visor-pdf/?file=<url>` abre un PDF público por URL.
+
+## Modos
+
+| Modo | Cuándo | Dónde se guardan los comentarios |
+|---|---|---|
+| local | sin `clientId` configurado o sin sesión | `localStorage` del navegador (solo para probar) |
+| SharePoint | con sesión de Microsoft 365 | lista `ComentariosPDF` del sitio configurado |
+
+## Configuración
+
+1. `config.js`: sitio (`siteHostname`, `sitePath`), biblioteca y nombre de la lista.
+   Confirmado: tenant `abscontrolcl.sharepoint.com`, sitio `/sites/Tovaku`, biblioteca por defecto ("Documentos compartidos"); el explorador empieza en la carpeta `1.- PROYECTO` (`startFolder`). La lista `ComentariosPDF` se crea en ese mismo sitio.
+2. Autenticación: si existe `/config/auth.js` (config compartida de la plataforma,
+   `window.ABSOLUTE_AUTH_CONFIG`) se usa su `clientId`/`tenantId`. Si la página ya tiene
+   `window.AbsoluteAuth`, el visor reutiliza ese login. Si no, usa MSAL (redirección,
+   caché en `localStorage`, compartida con las demás páginas del sitio).
+3. En el registro de la app de Entra ID (tipo SPA):
+   - Redirect URI: `https://fabo-ds.github.io/visor-pdf/`
+   - Permisos delegados de Microsoft Graph: `Sites.ReadWrite.All`
+     y `Sites.Manage.All` (solo para crear la lista desde el visor; se puede crear a mano).
+
+## Lista de SharePoint `ComentariosPDF`
+
+El visor ofrece **Crear lista** si no existe. Columnas (nombres internos):
+
+| Columna | Tipo | Uso |
+|---|---|---|
+| Title | texto | primeros 80 caracteres del comentario |
+| DocumentoId | texto, indexada | `sp:<driveId>:<itemId>` (o `local:` / `url:`) |
+| DocumentoNombre | texto | nombre del archivo |
+| Pagina | número | página (desde 1) |
+| PosX, PosY | número | posición relativa 0–1 en la página |
+| Comentario | texto multilínea | texto completo |
+| Estado | opción | Abierto / Resuelto |
+| Ancho, Alto | número | tamaño relativo del área resaltada (vacío = marcador) |
+| ComentarioPadreId | texto | id del comentario al que responde (vacío = comentario principal) |
+| VersionDocumento | texto | versión del archivo en SharePoint (p. ej. `3.0`) |
+
+Las cuatro últimas son de la v2. Si la lista se creó con la v1, el visor avisa y ofrece **Añadir columnas**;
+mientras tanto los comentarios simples siguen funcionando.
+
+Autor y fecha salen de los campos estándar *Creado por* / *Creado*.
+
+## Pendiente
+
+- Menciones y avisos por correo/Teams.
+- Resaltado de texto seleccionado (hoy son áreas rectangulares).
+- Crear comentarios sin conexión y sincronizarlos después (hoy sin conexión es solo lectura).
+- Permisos por documento (hoy cualquiera con acceso a la lista ve todos los comentarios).

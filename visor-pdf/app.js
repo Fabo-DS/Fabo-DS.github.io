@@ -1,0 +1,891 @@
+// Visor PDF con comentarios — Absolute (v2)
+// PDF.js para mostrar el documento; comentarios en una lista de SharePoint
+// (vía Microsoft Graph) o, sin configuración, en el navegador (modo local).
+// v2: respuestas en hilo, resaltado de áreas, comentarios por versión del
+// documento y copia en caché para abrir sin conexión (app móvil).
+import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+
+const $ = (id) => document.getElementById(id);
+const GRAPH = "https://graph.microsoft.com/v1.0";
+const SCOPES = ["Sites.ReadWrite.All"];          // leer/escribir ítems y archivos
+const SCOPES_MANAGE = ["Sites.Manage.All"];      // solo para crear la lista o sus columnas
+const TOKEN_TIMEOUT_MS = 8000;
+
+const newId = () => crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
+const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
+
+// ---------- Configuración ----------
+// Si existe ../config/auth.js (config compartida de la plataforma), sus valores
+// de Entra ID tienen prioridad sobre los de config.js.
+async function loadSharedAuthConfig() {
+  await new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = "../config/auth.js";
+    s.onload = s.onerror = resolve;
+    document.head.appendChild(s);
+  });
+  const shared = window.ABSOLUTE_AUTH_CONFIG || {};
+  const cfg = { ...window.VISOR_CONFIG };
+  if (shared.clientId) cfg.clientId = shared.clientId;
+  if (shared.tenantId) cfg.tenantId = shared.tenantId;
+  cfg.authority = shared.authority || `https://login.microsoftonline.com/${cfg.tenantId || "organizations"}`;
+  return cfg;
+}
+
+// ---------- Autenticación (MSAL, flujo por redirección) ----------
+function withTimeout(promise, ms, msg) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+}
+
+const auth = {
+  msal: null,
+  account: null,
+  async init(cfg) {
+    if (window.AbsoluteAuth) {                 // si la plataforma ya expone su login, se reutiliza
+      this.account = window.AbsoluteAuth.getAccount();
+      return;
+    }
+    if (!cfg.clientId || !window.msal) return;
+    this.msal = new msal.PublicClientApplication({
+      auth: { clientId: cfg.clientId, authority: cfg.authority, redirectUri: cfg.redirectUri },
+      cache: { cacheLocation: "localStorage" }, // compartido con las demás páginas del sitio
+    });
+    await this.msal.initialize();
+    const res = await this.msal.handleRedirectPromise();
+    this.account = res?.account || this.msal.getActiveAccount() || this.msal.getAllAccounts()[0] || null;
+    if (this.account) this.msal.setActiveAccount(this.account);
+  },
+  get enabled() { return !!(window.AbsoluteAuth || this.msal); },
+  login() {
+    if (window.AbsoluteAuth) return window.AbsoluteAuth.login();
+    safe(() => sessionStorage.setItem("visor.return", location.search));
+    return this.msal.loginRedirect({ scopes: SCOPES });
+  },
+  logout() {
+    if (window.AbsoluteAuth) return window.AbsoluteAuth.logout();
+    return this.msal.logoutRedirect({ account: this.account });
+  },
+  // interactive=false nunca redirige: sirve para intentar y, si falla, usar la caché.
+  async token(scopes = SCOPES, { interactive = true } = {}) {
+    if (!navigator.onLine) { const e = new Error("Sin conexión"); e.offline = true; throw e; }
+    if (window.AbsoluteAuth) {
+      return withTimeout(window.AbsoluteAuth.getToken(scopes), TOKEN_TIMEOUT_MS, "No se pudo obtener el token");
+    }
+    try {
+      const r = await withTimeout(this.msal.acquireTokenSilent({ scopes, account: this.account }),
+        TOKEN_TIMEOUT_MS, "No se pudo obtener el token");
+      return r.accessToken;
+    } catch (e) {
+      if (!interactive || !navigator.onLine) { e.noToken = true; throw e; }
+      safe(() => sessionStorage.setItem("visor.return", location.search));
+      await this.msal.acquireTokenRedirect({ scopes, account: this.account });
+      throw e;
+    }
+  },
+};
+
+async function graph(path, { method = "GET", body, scopes, headers = {}, raw = false, interactive = true } = {}) {
+  const token = await auth.token(scopes, { interactive });
+  const res = await fetch(path.startsWith("http") ? path : GRAPH + path, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`;
+    try { msg = (await res.json()).error?.message || msg; } catch {}
+    const err = new Error(msg); err.status = res.status; throw err;
+  }
+  if (raw) return res;
+  return res.status === 204 ? null : res.json();
+}
+
+// ---------- Caché sin conexión ----------
+// Guarda el PDF y sus comentarios en Cache Storage (o en memoria si no hay),
+// para que la app móvil pueda abrir la última copia sin red ni token.
+const offline = {
+  NAME: "visor-pdf-docs-v1",
+  key: (kind, id) => new URL(`./__cache/${kind}/${encodeURIComponent(id)}`, location.href).href,
+  async put(kind, id, body, meta = {}) {
+    if (!("caches" in window)) return;
+    try {
+      const c = await caches.open(this.NAME);
+      await c.put(this.key(kind, id), new Response(body, {
+        headers: { "x-meta": encodeURIComponent(JSON.stringify({ ...meta, cachedAt: new Date().toISOString() })) },
+      }));
+    } catch (e) { console.warn("No se pudo guardar en caché", e); }
+  },
+  async get(kind, id) {
+    if (!("caches" in window)) return null;
+    try {
+      const c = await caches.open(this.NAME);
+      const r = await c.match(this.key(kind, id));
+      if (!r) return null;
+      const meta = JSON.parse(decodeURIComponent(r.headers.get("x-meta") || "%7B%7D"));
+      return { meta, res: r };
+    } catch { return null; }
+  },
+};
+
+// ---------- Almacenes de comentarios ----------
+// Forma común de un comentario:
+// { id, docId, docName, version, parentId, page, x, y, w, h, text, status, author, created }
+// x, y, w, h son fracciones (0–1) de la página, así no dependen del zoom.
+// w/h > 0 indica un área resaltada; si no, es un marcador puntual.
+// parentId indica que es una respuesta (no tiene posición propia).
+
+class LocalStore {
+  constructor() { this.kind = "local"; this.mem = []; }
+  _all() { return safe(() => JSON.parse(localStorage.getItem("visor.comments") || "null"), null) || this.mem; }
+  _save(a) { this.mem = a; safe(() => localStorage.setItem("visor.comments", JSON.stringify(a))); }
+  async list(docId) { return this._all().filter((c) => c.docId === docId); }
+  async add(c) {
+    const item = { ...c, id: newId(), author: auth.account?.name || "Yo (local)", created: new Date().toISOString() };
+    this._save([...this._all(), item]); return item;
+  }
+  async update(id, patch) {
+    const a = this._all(); const i = a.findIndex((c) => c.id === id);
+    a[i] = { ...a[i], ...patch }; this._save(a); return a[i];
+  }
+  async remove(id) { this._save(this._all().filter((c) => c.id !== id)); }
+}
+
+// Columnas de la lista de SharePoint (nombres internos).
+// SUPUESTO: este esquema es una propuesta; se puede ajustar.
+const SP_COLUMNS = [
+  { name: "DocumentoId", text: {}, indexed: true },
+  { name: "DocumentoNombre", text: {} },
+  { name: "Pagina", number: {} },
+  { name: "PosX", number: {} },
+  { name: "PosY", number: {} },
+  { name: "Comentario", text: { allowMultipleLines: true } },
+  { name: "Estado", choice: { choices: ["Abierto", "Resuelto"] }, defaultValue: { value: "Abierto" } },
+  // v2
+  { name: "Ancho", number: {} },
+  { name: "Alto", number: {} },
+  { name: "ComentarioPadreId", text: {} },
+  { name: "VersionDocumento", text: {} },
+];
+
+class SharePointStore {
+  constructor(cfg) {
+    this.kind = "sharepoint"; this.cfg = cfg;
+    this.siteId = null; this.listId = null; this.columns = null;
+  }
+  async site() {
+    if (!this.siteId) {
+      const path = (this.cfg.sitePath || "").replace(/\/$/, "");
+      const s = await graph(path ? `/sites/${this.cfg.siteHostname}:${path}` : `/sites/${this.cfg.siteHostname}`, { interactive: false });
+      this.siteId = s.id;
+    }
+    return this.siteId;
+  }
+  async list_() {
+    if (this.listId) return this.listId;
+    const siteId = await this.site();
+    const name = this.cfg.commentsListName.replace(/'/g, "''");
+    const r = await graph(`/sites/${siteId}/lists?$filter=displayName eq '${name}'&$select=id,displayName`, { interactive: false });
+    if (!r.value?.length) {
+      const err = new Error(`No existe la lista "${this.cfg.commentsListName}" en el sitio.`);
+      err.code = "noList"; throw err;
+    }
+    this.listId = r.value[0].id;
+    const cols = await graph(`/sites/${siteId}/lists/${this.listId}/columns?$select=name`, { interactive: false });
+    this.columns = new Set(cols.value.map((c) => c.name));
+    return this.listId;
+  }
+  missingColumns() { return this.columns ? SP_COLUMNS.filter((c) => !this.columns.has(c.name)) : []; }
+  async addMissingColumns() {
+    const siteId = await this.site(); const listId = await this.list_();
+    for (const col of this.missingColumns()) {
+      await graph(`/sites/${siteId}/lists/${listId}/columns`, { method: "POST", scopes: SCOPES_MANAGE, body: col });
+      this.columns.add(col.name);
+    }
+  }
+  async createList() {
+    const siteId = await this.site();
+    const l = await graph(`/sites/${siteId}/lists`, {
+      method: "POST", scopes: SCOPES_MANAGE,
+      body: { displayName: this.cfg.commentsListName, columns: SP_COLUMNS, list: { template: "genericList" } },
+    });
+    this.listId = l.id; this.columns = new Set(SP_COLUMNS.map((c) => c.name));
+  }
+  _map(it) {
+    const f = it.fields || {};
+    return {
+      id: it.id, docId: f.DocumentoId, docName: f.DocumentoNombre,
+      version: f.VersionDocumento || null, parentId: f.ComentarioPadreId || null,
+      page: f.Pagina, x: f.PosX, y: f.PosY, w: f.Ancho || 0, h: f.Alto || 0,
+      text: f.Comentario, status: f.Estado || "Abierto",
+      author: it.createdBy?.user?.displayName || "", created: it.createdDateTime,
+    };
+  }
+  // Solo envía las columnas que existen, así una lista de la v1 sigue funcionando.
+  _fields(obj) {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) if (v != null && (k === "Title" || !this.columns || this.columns.has(k))) out[k] = v;
+    return out;
+  }
+  async list(docId) {
+    const siteId = await this.site(); const listId = await this.list_();
+    const id = docId.replace(/'/g, "''");
+    let url = `/sites/${siteId}/lists/${listId}/items?$expand=fields&$top=500&$filter=fields/DocumentoId eq '${id}'`;
+    const out = [];
+    while (url) {
+      // DocumentoId se crea indexada; el header cubre listas creadas a mano sin índice.
+      const r = await graph(url, { interactive: false, headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" } });
+      out.push(...r.value.map((it) => this._map(it)));
+      url = r["@odata.nextLink"];
+    }
+    return out;
+  }
+  async add(c) {
+    const siteId = await this.site(); const listId = await this.list_();
+    if (c.parentId && !this.columns.has("ComentarioPadreId")) {
+      const e = new Error("La lista no tiene la columna para respuestas."); e.code = "missingColumns"; throw e;
+    }
+    const it = await graph(`/sites/${siteId}/lists/${listId}/items`, {
+      method: "POST",
+      body: { fields: this._fields({
+        Title: c.text.slice(0, 80), DocumentoId: c.docId, DocumentoNombre: c.docName,
+        Pagina: c.page, PosX: c.x, PosY: c.y, Ancho: c.w || null, Alto: c.h || null,
+        Comentario: c.text, Estado: "Abierto", ComentarioPadreId: c.parentId, VersionDocumento: c.version,
+      }) },
+    });
+    return this._map(it);
+  }
+  async update(id, patch) {
+    const siteId = await this.site(); const listId = await this.list_();
+    const fields = {};
+    if (patch.status) fields.Estado = patch.status;
+    if (patch.text != null) { fields.Comentario = patch.text; fields.Title = patch.text.slice(0, 80); }
+    await graph(`/sites/${siteId}/lists/${listId}/items/${id}/fields`, { method: "PATCH", body: fields });
+  }
+  async remove(id) {
+    const siteId = await this.site(); const listId = await this.list_();
+    await graph(`/sites/${siteId}/lists/${listId}/items/${id}`, { method: "DELETE" });
+  }
+  // --- Documentos de la biblioteca ---
+  async drive() {
+    const siteId = await this.site();
+    if (!this.cfg.libraryName) return graph(`/sites/${siteId}/drive`);
+    const r = await graph(`/sites/${siteId}/drives`);
+    const d = r.value.find((x) => x.name === this.cfg.libraryName);
+    if (!d) throw new Error(`No existe la biblioteca "${this.cfg.libraryName}".`);
+    return d;
+  }
+  async children(driveId, itemId) {
+    const p = itemId ? `/drives/${driveId}/items/${itemId}/children` : `/drives/${driveId}/root/children`;
+    const r = await graph(`${p}?$select=id,name,folder,file,size,lastModifiedDateTime,parentReference&$top=200`);
+    return r.value;
+  }
+  // Versiones del archivo, de la más reciente a la más antigua. ids tipo "3.0".
+  async versions(driveId, itemId) {
+    try {
+      const r = await graph(`/drives/${driveId}/items/${itemId}/versions?$select=id,lastModifiedDateTime,lastModifiedBy`, { interactive: false });
+      return r.value.sort((a, b) => parseFloat(b.id) - parseFloat(a.id));
+    } catch { return []; }   // bibliotecas sin control de versiones
+  }
+  async download(driveId, itemId, versionId) {
+    const meta = await graph(`/drives/${driveId}/items/${itemId}?$select=id,name,webUrl,lastModifiedDateTime`, { interactive: false });
+    const path = versionId
+      ? `/drives/${driveId}/items/${itemId}/versions/${versionId}/content`
+      : `/drives/${driveId}/items/${itemId}/content`;
+    const res = await graph(path, { raw: true, interactive: false });
+    return { meta, data: new Uint8Array(await res.arrayBuffer()) };
+  }
+}
+
+// ---------- Estado ----------
+const state = {
+  cfg: null, store: null, pdf: null,
+  // doc = { id, name, meta, version, latest, versions, drive, item, cached }
+  doc: null,
+  scale: 1.2, comments: [], selected: null, adding: false, pending: null,
+  filter: "all", allVersions: false, readOnly: false, replyTo: null,
+};
+
+function setStatus(msg, kind = "info", action) {
+  const el = $("status");
+  if (!msg) { el.hidden = true; return; }
+  el.hidden = false; el.className = "status" + (kind === "err" ? " err" : "");
+  el.textContent = msg;
+  for (const a of [].concat(action || [])) {
+    const b = document.createElement("button");
+    b.className = "btn"; b.style.marginLeft = "8px"; b.textContent = a.label;
+    b.onclick = a.run; el.appendChild(b);
+  }
+}
+
+// ---------- Render del PDF ----------
+let observer;
+async function openPdf(data, doc) {
+  state.pdf?.destroy();
+  state.pdf = await pdfjsLib.getDocument({ data }).promise;
+  state.doc = doc;
+  state.selected = null; state.replyTo = null;
+  $("emptyState").hidden = true;
+  $("docName").textContent = doc.name;
+  $("docMeta").textContent = `${state.pdf.numPages} páginas` + (doc.meta ? ` · ${doc.meta}` : "");
+  $("pageCount").textContent = state.pdf.numPages;
+  $("pageInput").max = state.pdf.numPages;
+  document.title = `${doc.name} · Visor PDF`;
+  renderVersionPicker();
+  await layoutPages();
+  await loadComments();
+}
+
+async function layoutPages() {
+  const host = $("pages");
+  host.innerHTML = "";
+  observer?.disconnect();
+  observer = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) renderPage(e.target);
+  }, { root: $("viewer"), rootMargin: "400px" });
+  // Ajusta la escala inicial al ancho disponible en pantallas pequeñas.
+  const first = await state.pdf.getPage(1);
+  const avail = $("viewer").clientWidth - 32;
+  const base = first.getViewport({ scale: 1 });
+  if (base.width * state.scale > avail && avail > 200) state.scale = avail / base.width;
+  updateZoomLabel();
+  for (let n = 1; n <= state.pdf.numPages; n++) {
+    const page = n === 1 ? first : await state.pdf.getPage(n);
+    const vp = page.getViewport({ scale: state.scale });
+    const div = document.createElement("div");
+    div.className = "page"; div.dataset.page = n;
+    div.style.width = vp.width + "px"; div.style.height = vp.height + "px";
+    div.innerHTML = `<span class="num">${n}</span>`;
+    div.addEventListener("pointerdown", onPagePointerDown);
+    host.appendChild(div);
+    observer.observe(div);
+  }
+  drawMarks();
+}
+
+async function renderPage(div) {
+  if (div.dataset.rendered === String(state.scale)) return;
+  div.dataset.rendered = String(state.scale);
+  const page = await state.pdf.getPage(+div.dataset.page);
+  const vp = page.getViewport({ scale: state.scale });
+  const ratio = window.devicePixelRatio || 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(vp.width * ratio); canvas.height = Math.floor(vp.height * ratio);
+  canvas.style.width = vp.width + "px"; canvas.style.height = vp.height + "px";
+  await page.render({
+    canvasContext: canvas.getContext("2d"), viewport: vp,
+    transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null,
+  }).promise;
+  div.querySelector("canvas")?.remove();
+  div.prepend(canvas);
+}
+
+function setZoom(s) {
+  if (!state.pdf) return;
+  const viewer = $("viewer");
+  const rel = viewer.scrollTop / (viewer.scrollHeight || 1);
+  state.scale = Math.min(4, Math.max(0.3, s));
+  updateZoomLabel();
+  for (const div of document.querySelectorAll(".page")) {
+    const n = +div.dataset.page;
+    state.pdf.getPage(n).then((p) => {
+      const vp = p.getViewport({ scale: state.scale });
+      div.style.width = vp.width + "px"; div.style.height = vp.height + "px";
+      const r = div.getBoundingClientRect();
+      if (r.bottom > -800 && r.top < innerHeight + 800) renderPage(div);
+      else { delete div.dataset.rendered; div.querySelector("canvas")?.remove(); }
+    });
+  }
+  requestAnimationFrame(() => (viewer.scrollTop = rel * viewer.scrollHeight));
+}
+function updateZoomLabel() { $("zoomLabel").textContent = Math.round(state.scale / 1.2 * 100) + "%"; }
+
+function goToPage(n) {
+  const div = document.querySelector(`.page[data-page="${n}"]`);
+  if (div) div.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ---------- Versiones ----------
+function renderVersionPicker() {
+  const sel = $("versionSel"); const wrap = $("versionWrap");
+  const d = state.doc;
+  if (!d?.versions?.length) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  sel.innerHTML = "";
+  for (const v of d.versions) {
+    const o = document.createElement("option");
+    const when = new Date(v.lastModifiedDateTime).toLocaleDateString("es");
+    o.value = v.id; o.textContent = `v${v.id} · ${when}` + (v.id === d.latest ? " (actual)" : "");
+    o.selected = v.id === d.version;
+    sel.appendChild(o);
+  }
+  $("allVersions").checked = state.allVersions;
+}
+
+// ---------- Comentarios ----------
+async function loadComments() {
+  if (!state.doc) return;
+  state.readOnly = false;
+  const idle = state.store.kind === "local" ? "Modo local: los comentarios se guardan solo en este navegador." : "";
+  setStatus(state.store.kind === "sharepoint" ? "Cargando comentarios de SharePoint…" : idle);
+  try {
+    if (state.doc.id.startsWith("sp:") && state.store.kind !== "sharepoint") {
+      const e = new Error("Sin sesión"); e.noToken = true; throw e;
+    }
+    state.comments = await state.store.list(state.doc.id);
+    if (state.store.kind === "sharepoint") offline.put("comments", state.doc.id, JSON.stringify(state.comments));
+    setStatus(idle);
+    if (state.doc.cached) offlineNotice();
+    const missing = state.store.missingColumns?.() || [];
+    if (missing.length) {
+      setStatus(`A la lista le faltan columnas de la v2 (${missing.map((c) => c.name).join(", ")}). Sin ellas no hay respuestas, áreas ni versiones.`, "info",
+        { label: "Añadir columnas", run: async () => {
+          try { setStatus("Añadiendo columnas…"); await state.store.addMissingColumns(); await loadComments(); }
+          catch (err) { setStatus("No se pudieron añadir: " + err.message, "err"); }
+        } });
+    }
+  } catch (e) {
+    state.comments = [];
+    if (e.code === "noList") {
+      setStatus(e.message, "err", { label: "Crear lista", run: async () => {
+        try { setStatus("Creando lista…"); await state.store.createList(); await loadComments(); }
+        catch (err) { setStatus("No se pudo crear la lista: " + err.message, "err"); }
+      } });
+    } else {
+      // Sin red o sin token: usa los comentarios guardados y bloquea cambios.
+      const c = await offline.get("comments", state.doc.id);
+      if (c) {
+        state.comments = await c.res.json();
+        state.readOnly = true;
+        offlineNotice(c.meta.cachedAt);
+      } else setStatus("No se pudieron cargar los comentarios: " + e.message, "err");
+    }
+  }
+  sortComments(); renderList(); drawMarks();
+}
+
+function offlineNotice(when) {
+  const at = when || state.doc.cachedAt;
+  const why = navigator.onLine ? "Sesión caducada" : "Sin conexión";
+  const txt = `${why}: copia guardada${at ? " el " + new Date(at).toLocaleString("es", { dateStyle: "short", timeStyle: "short" }) : ""}.` +
+    (state.readOnly ? " Los comentarios son de solo lectura." : "");
+  const acts = [{ label: "Reintentar", run: () => location.reload() }];
+  if (auth.enabled && navigator.onLine) acts.push({ label: "Iniciar sesión", run: () => auth.login() });
+  setStatus(txt, "info", acts);
+}
+
+function sortComments() {
+  state.comments.sort((a, b) => (a.page || 0) - (b.page || 0) || (a.y || 0) - (b.y || 0) ||
+    (a.created || "").localeCompare(b.created || ""));
+}
+
+const topLevel = () => state.comments.filter((c) => !c.parentId);
+const repliesOf = (c) => state.comments.filter((r) => r.parentId === c.id)
+  .sort((a, b) => (a.created || "").localeCompare(b.created || ""));
+
+// Un comentario sin versión (v1) se muestra en todas las versiones.
+function inVersion(c) {
+  if (state.allVersions || !state.doc?.version || !c.version) return true;
+  return c.version === state.doc.version;
+}
+function visible() {
+  return topLevel().filter((c) => (state.filter === "all" || c.status === state.filter) && inVersion(c));
+}
+function numberOf(c) { return topLevel().indexOf(c) + 1; }
+
+function drawMarks() {
+  document.querySelectorAll(".pin,.area").forEach((p) => p.remove());
+  for (const c of visible()) {
+    const div = document.querySelector(`.page[data-page="${c.page}"]`);
+    if (!div) continue;
+    const other = state.doc?.version && c.version && c.version !== state.doc.version;
+    const cls = (c.status === "Resuelto" ? " resolved" : "") + (state.selected === c.id ? " sel" : "") + (other ? " other" : "");
+    const pick = (ev) => { ev.stopPropagation(); select(c.id, false); };
+    if (c.w > 0 && c.h > 0) {
+      const area = document.createElement("div");
+      area.className = "area" + cls;
+      Object.assign(area.style, { left: c.x * 100 + "%", top: c.y * 100 + "%", width: c.w * 100 + "%", height: c.h * 100 + "%" });
+      area.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+      area.onclick = pick;
+      div.appendChild(area);
+    }
+    const pin = document.createElement("div");
+    pin.className = "pin" + cls;
+    pin.style.left = c.x * 100 + "%"; pin.style.top = c.y * 100 + "%";
+    pin.textContent = numberOf(c);
+    pin.title = c.text + (other ? ` (versión ${c.version})` : "");
+    pin.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    pin.onclick = pick;
+    div.appendChild(pin);
+  }
+}
+
+const fmtDate = (d) => d ? new Date(d).toLocaleString("es", { dateStyle: "short", timeStyle: "short" }) : "";
+
+function renderList() {
+  const ol = $("commentList");
+  ol.innerHTML = "";
+  const list = visible();
+  if (!state.doc) { ol.innerHTML = `<li class="empty-list">Abre un documento para ver sus comentarios.</li>`; return; }
+  if (!list.length) { ol.innerHTML = `<li class="empty-list">Sin comentarios. Pulsa “+ Comentario” y haz clic o arrastra sobre la página.</li>`; return; }
+  const ro = state.readOnly;
+  for (const c of list) {
+    const li = document.createElement("li");
+    li.className = (c.status === "Resuelto" ? "resolved " : "") + (state.selected === c.id ? "sel" : "");
+    li.dataset.id = c.id;
+    const other = state.doc.version && c.version && c.version !== state.doc.version;
+    const tags = (c.w > 0 ? `<span class="tag">área</span>` : "") +
+      (c.version ? `<span class="tag${other ? " warn" : ""}">v${esc(c.version)}</span>` : "");
+    li.innerHTML = `
+      <div class="meta"><span><span class="num">${numberOf(c)}</span>${esc(c.author || "")}</span><span>Pág. ${c.page} · ${fmtDate(c.created)}</span></div>
+      <div class="txt"></div>
+      ${tags ? `<div class="tags">${tags}</div>` : ""}
+      <ul class="replies"></ul>
+      <div class="acts">${ro ? "" : `
+        <a data-act="reply">Responder</a>
+        <a data-act="toggle">${c.status === "Resuelto" ? "Reabrir" : "Resolver"}</a>
+        <a data-act="edit">Editar</a>
+        <a data-act="del">Eliminar</a>`}
+      </div>`;
+    li.querySelector(".txt").textContent = c.text;
+    const ul = li.querySelector(".replies");
+    for (const r of repliesOf(c)) {
+      const ri = document.createElement("li");
+      ri.innerHTML = `<div class="meta"><span>${esc(r.author || "")}</span><span>${fmtDate(r.created)}</span></div><div class="txt"></div>` +
+        (ro ? "" : `<div class="acts"><a data-act="del-reply">Eliminar</a></div>`);
+      ri.querySelector(".txt").textContent = r.text;
+      ri.dataset.rid = r.id;
+      ul.appendChild(ri);
+    }
+    if (state.replyTo === c.id) {
+      const f = document.createElement("form");
+      f.className = "reply-form";
+      f.innerHTML = `<textarea rows="2" placeholder="Escribe una respuesta…" required></textarea>
+        <div class="row"><button type="button" class="btn" data-act="cancel-reply">Cancelar</button><button class="btn primary">Responder</button></div>`;
+      f.onsubmit = (ev) => { ev.preventDefault(); sendReply(c, f.querySelector("textarea").value.trim()); };
+      ul.after(f);
+      setTimeout(() => f.querySelector("textarea").focus());
+    }
+    li.onclick = (ev) => {
+      const act = ev.target.dataset.act;
+      if (act === "del-reply") return onAction("del", state.comments.find((x) => x.id === ev.target.closest("[data-rid]").dataset.rid));
+      if (act) return onAction(act, c);
+      if (ev.target.closest(".reply-form")) return;
+      select(c.id, true);
+    };
+    ol.appendChild(li);
+  }
+}
+
+async function sendReply(parent, text) {
+  if (!text) return;
+  try {
+    const saved = await state.store.add({
+      parentId: parent.id, text, docId: state.doc.id, docName: state.doc.name,
+      version: state.doc.version || null, page: parent.page, status: "Abierto",
+    });
+    state.comments.push(saved);
+    state.replyTo = null;
+    renderList();
+  } catch (e) { failSave(e); }
+}
+
+function failSave(e) {
+  if (e.code === "missingColumns") return loadComments();
+  setStatus((e.offline || e.noToken ? "Sin conexión o sesión caducada: " : "No se pudo guardar: ") + e.message, "err");
+}
+
+async function onAction(act, c) {
+  if (!c) return;
+  try {
+    if (act === "reply") { state.replyTo = c.id; state.selected = c.id; renderList(); return; }
+    if (act === "cancel-reply") { state.replyTo = null; renderList(); return; }
+    if (act === "toggle") {
+      const status = c.status === "Resuelto" ? "Abierto" : "Resuelto";
+      await state.store.update(c.id, { status }); c.status = status;
+    } else if (act === "edit") {
+      const text = prompt("Editar comentario", c.text);
+      if (text == null || !text.trim()) return;
+      await state.store.update(c.id, { text: text.trim() }); c.text = text.trim();
+    } else if (act === "del") {
+      const replies = c.parentId ? [] : repliesOf(c);
+      if (!confirm(replies.length ? `¿Eliminar este comentario y ${replies.length === 1 ? "su respuesta" : `sus ${replies.length} respuestas`}?` : "¿Eliminar este comentario?")) return;
+      for (const r of replies) await state.store.remove(r.id);
+      await state.store.remove(c.id);
+      const gone = new Set([c.id, ...replies.map((r) => r.id)]);
+      state.comments = state.comments.filter((x) => !gone.has(x.id));
+    }
+    renderList(); drawMarks();
+  } catch (e) { failSave(e); }
+}
+
+function select(id, scroll) {
+  state.selected = id;
+  renderList(); drawMarks();
+  const c = state.comments.find((x) => x.id === id);
+  if (scroll && c) {
+    const div = document.querySelector(`.page[data-page="${c.page}"]`);
+    const viewer = $("viewer");
+    viewer.scrollTo({ top: div.offsetTop + c.y * div.offsetHeight - viewer.clientHeight / 3, behavior: "smooth" });
+    $("side").classList.remove("open");
+  } else {
+    document.querySelector(`#commentList li[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+// Clic = marcador puntual; arrastrar = área resaltada. Funciona con ratón y con el dedo.
+function onPagePointerDown(ev) {
+  if (!state.adding) return;
+  ev.preventDefault();
+  const div = ev.currentTarget;
+  const r = div.getBoundingClientRect();
+  const fx = (x) => Math.min(1, Math.max(0, (x - r.left) / r.width));
+  const fy = (y) => Math.min(1, Math.max(0, (y - r.top) / r.height));
+  const x0 = fx(ev.clientX), y0 = fy(ev.clientY);
+  const box = document.createElement("div");
+  box.className = "area drawing";
+  div.appendChild(box);
+  let x1 = x0, y1 = y0;
+  const move = (e) => {
+    x1 = fx(e.clientX); y1 = fy(e.clientY);
+    Object.assign(box.style, {
+      left: Math.min(x0, x1) * 100 + "%", top: Math.min(y0, y1) * 100 + "%",
+      width: Math.abs(x1 - x0) * 100 + "%", height: Math.abs(y1 - y0) * 100 + "%",
+    });
+  };
+  const up = () => {
+    div.removeEventListener("pointermove", move);
+    div.removeEventListener("pointerup", up);
+    div.removeEventListener("pointercancel", up);
+    const wPx = Math.abs(x1 - x0) * r.width, hPx = Math.abs(y1 - y0) * r.height;
+    const isArea = wPx > 10 && hPx > 10;
+    const round = (v) => +v.toFixed(4);
+    state.pending = isArea
+      ? { page: +div.dataset.page, x: round(Math.min(x0, x1)), y: round(Math.min(y0, y1)), w: round(Math.abs(x1 - x0)), h: round(Math.abs(y1 - y0)), box }
+      : { page: +div.dataset.page, x: round(x0), y: round(y0), w: 0, h: 0, box };
+    if (!isArea) box.remove();
+    $("dlgPage").textContent = `· página ${state.pending.page}${isArea ? " · área" : ""}`;
+    $("commentText").value = "";
+    $("commentDialog").showModal();
+    $("commentText").focus();
+  };
+  div.setPointerCapture?.(ev.pointerId);
+  div.addEventListener("pointermove", move);
+  div.addEventListener("pointerup", up);
+  div.addEventListener("pointercancel", up);
+}
+
+$("commentDialog").addEventListener("close", async () => {
+  const dlg = $("commentDialog");
+  const text = $("commentText").value.trim();
+  const p = state.pending; state.pending = null;
+  p?.box?.remove();
+  if (dlg.returnValue !== "ok" || !text || !p) return;
+  const draft = {
+    page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, text,
+    docId: state.doc.id, docName: state.doc.name, version: state.doc.version || null, status: "Abierto",
+  };
+  setAdding(false);
+  try {
+    const saved = await state.store.add(draft);
+    state.comments.push(saved);
+    sortComments();
+    select(saved.id, false);
+  } catch (e) { failSave(e); }
+});
+
+function setAdding(on) {
+  if (on && state.readOnly) { offlineNotice(); return; }
+  state.adding = on && !!state.pdf;
+  $("addModeBtn").classList.toggle("active", state.adding);
+  $("viewer").classList.toggle("adding", state.adding);
+  $("addModeBtn").textContent = state.adding ? "Clic o arrastra…" : "+ Comentario";
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch])); }
+
+// ---------- Abrir documentos ----------
+async function openLocalFile(file) {
+  const data = new Uint8Array(await file.arrayBuffer());
+  // Un archivo local no tiene id estable: se identifica por nombre y tamaño.
+  await openPdf(data, { id: `local:${file.name}:${file.size}`, name: file.name, meta: "archivo local" });
+}
+
+// Abre un PDF de SharePoint. Si no hay red o no hay token, abre la última copia en caché.
+async function openSharePointItem(driveId, itemId, versionId) {
+  const docId = `sp:${driveId}:${itemId}`;
+  const cacheId = versionId ? `${driveId}:${itemId}@${versionId}` : `${driveId}:${itemId}`;
+  setStatus("Abriendo documento…");
+  try {
+    if (!(state.store instanceof SharePointStore)) { const e = new Error("Sin sesión"); e.noToken = true; throw e; }
+    const [{ meta, data }, versions] = await Promise.all([
+      state.store.download(driveId, itemId, versionId),
+      state.store.versions(driveId, itemId),
+    ]);
+    const latest = versions[0]?.id || null;
+    const version = versionId || latest;
+    const modAt = versions.find((v) => v.id === version)?.lastModifiedDateTime || meta.lastModifiedDateTime;
+    const mod = new Date(modAt).toLocaleDateString("es");
+    const doc = {
+      id: docId, name: meta.name, drive: driveId, item: itemId, versions, latest, version,
+      meta: `SharePoint · ${version ? "v" + version + (version !== latest ? " (anterior)" : "") + " · " : ""}modificado ${mod}`,
+    };
+    offline.put("doc", cacheId, data.slice(), { name: meta.name, version, latest, versions, lastModified: meta.lastModifiedDateTime });
+    await openPdf(data, doc);
+    const q = new URLSearchParams({ drive: driveId, item: itemId });
+    if (versionId && versionId !== latest) q.set("version", versionId);
+    history.replaceState(null, "", "?" + q);
+  } catch (e) {
+    const c = await offline.get("doc", cacheId);
+    if (c) {
+      const data = new Uint8Array(await c.res.arrayBuffer());
+      const m = c.meta;
+      await openPdf(data, {
+        id: docId, name: m.name, drive: driveId, item: itemId, cached: true, cachedAt: m.cachedAt,
+        versions: m.versions || [], latest: m.latest, version: m.version,
+        meta: `copia sin conexión${m.version ? " · v" + m.version : ""}`,
+      });
+      if (!state.readOnly) offlineNotice();
+      return;
+    }
+    if (e.noToken && auth.enabled && navigator.onLine) {
+      setStatus("Tu sesión caducó. Inicia sesión para abrir el documento.", "err", { label: "Iniciar sesión", run: () => auth.login() });
+    } else if (e.offline || !navigator.onLine) {
+      setStatus("Sin conexión y este documento no está guardado en el dispositivo. Ábrelo una vez con conexión para tenerlo disponible.", "err");
+    } else setStatus("No se pudo abrir el documento: " + e.message, "err");
+  }
+}
+
+async function openUrl(url) {
+  setStatus("Descargando documento…");
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status + " " + res.statusText);
+    const data = new Uint8Array(await res.arrayBuffer());
+    await openPdf(data, { id: `url:${url}`, name: decodeURIComponent(url.split("/").pop().split("?")[0]) || url, meta: "enlace" });
+  } catch (e) { setStatus("No se pudo abrir el enlace: " + e.message, "err"); }
+}
+
+// Explorador simple de la biblioteca de SharePoint
+async function browse(driveId, itemId, trail) {
+  const ul = $("spFiles");
+  ul.innerHTML = `<li class="muted">Cargando…</li>`;
+  $("spBreadcrumb").textContent = ["Biblioteca", ...trail.map((t) => t.name)].join(" / ");
+  try {
+    const items = (await state.store.children(driveId, itemId))
+      .filter((i) => i.folder || /\.pdf$/i.test(i.name))
+      .sort((a, b) => (!!b.folder - !!a.folder) || a.name.localeCompare(b.name));
+    ul.innerHTML = "";
+    if (trail.length) {
+      const up = document.createElement("li"); up.textContent = "⬆ Subir";
+      up.onclick = () => { const t = trail.slice(0, -1); browse(driveId, t.at(-1)?.id, t); };
+      ul.appendChild(up);
+    }
+    if (!items.length) ul.insertAdjacentHTML("beforeend", `<li class="muted">No hay PDF en esta carpeta.</li>`);
+    for (const i of items) {
+      const li = document.createElement("li");
+      li.textContent = (i.folder ? "📁 " : "📄 ") + i.name;
+      li.onclick = () => {
+        if (i.folder) browse(driveId, i.id, [...trail, { id: i.id, name: i.name }]);
+        else { $("spDialog").close(); openSharePointItem(driveId, i.id); }
+      };
+      ul.appendChild(li);
+    }
+  } catch (e) { ul.innerHTML = ""; ul.insertAdjacentHTML("beforeend", `<li class="muted">Error: ${esc(e.message)}</li>`); }
+}
+
+// ---------- Arranque ----------
+async function main() {
+  state.cfg = await loadSharedAuthConfig();
+  try { await auth.init(state.cfg); } catch (e) { console.error(e); setStatus("Error de inicio de sesión: " + e.message, "err"); }
+
+  const useSp = auth.enabled && auth.account;
+  state.store = useSp ? new SharePointStore(state.cfg) : new LocalStore();
+  $("modeBadge").textContent = useSp ? "SharePoint" : "local";
+  $("modeBadge").classList.toggle("sp", !!useSp);
+  $("spBrowseBtn").hidden = !useSp;
+  $("loginBtn").hidden = !auth.enabled || !!auth.account;
+  $("logoutBtn").hidden = !auth.account;
+  $("userName").textContent = auth.account?.name || auth.account?.username || "";
+  if (!auth.enabled) setStatus("Modo local: los comentarios se guardan solo en este navegador. Configura config.js para usar SharePoint.");
+  else if (!auth.account) setStatus("Inicia sesión con tu cuenta de Microsoft 365 para guardar comentarios en SharePoint.");
+  renderList();
+
+  // Restaura la consulta tras volver de la redirección de login
+  const back = safe(() => sessionStorage.getItem("visor.return"));
+  if (back && !location.search) { safe(() => sessionStorage.removeItem("visor.return")); history.replaceState(null, "", back); }
+  // Acepta ?drive=&item= y también ?driveId=&itemId= (enlaces del explorador).
+  const q = new URLSearchParams(location.search);
+  const drive = q.get("drive") || q.get("driveId");
+  const item = q.get("item") || q.get("itemId");
+  const version = q.get("version") || q.get("versionId");
+  if (drive && item) openSharePointItem(drive, item, version);   // sin sesión intenta la caché
+  else if (q.get("file")) openUrl(q.get("file"));
+}
+
+$("fileInput").onchange = (e) => e.target.files[0] && openLocalFile(e.target.files[0]);
+$("loginBtn").onclick = () => auth.login();
+$("logoutBtn").onclick = () => auth.logout();
+$("spBrowseBtn").onclick = async () => {
+  $("spDialog").showModal();
+  try {
+    const d = await state.store.drive();
+    const start = (state.cfg.startFolder || "").replace(/^\/|\/$/g, "");
+    let folder = null;
+    if (start) folder = await graph(`/drives/${d.id}/root:/${start.split("/").map(encodeURIComponent).join("/")}?$select=id,name`).catch(() => null);
+    browse(d.id, folder?.id || null, folder ? [{ id: folder.id, name: folder.name }] : []);
+  }
+  catch (e) { $("spFiles").innerHTML = `<li class="muted">Error: ${esc(e.message)}</li>`; }
+};
+$("prevBtn").onclick = () => goToPage(Math.max(1, +$("pageInput").value - 1));
+$("nextBtn").onclick = () => goToPage(Math.min(state.pdf?.numPages || 1, +$("pageInput").value + 1));
+$("pageInput").onchange = (e) => goToPage(+e.target.value);
+$("zoomIn").onclick = () => setZoom(state.scale * 1.2);
+$("zoomOut").onclick = () => setZoom(state.scale / 1.2);
+$("addModeBtn").onclick = () => setAdding(!state.adding);
+$("toggleSide").onclick = () => $("side").classList.toggle("open");
+$("filter").onchange = (e) => { state.filter = e.target.value; renderList(); drawMarks(); };
+$("versionSel").onchange = (e) => {
+  const d = state.doc; if (!d?.drive) return;
+  openSharePointItem(d.drive, d.item, e.target.value === d.latest ? null : e.target.value);
+};
+$("allVersions").onchange = (e) => { state.allVersions = e.target.checked; renderList(); drawMarks(); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setAdding(false); });
+
+// Número de página actual según el scroll
+$("viewer").addEventListener("scroll", () => {
+  const v = $("viewer"); const mid = v.scrollTop + v.clientHeight / 3;
+  for (const div of document.querySelectorAll(".page")) {
+    if (div.offsetTop + div.offsetHeight > mid) { $("pageInput").value = div.dataset.page; break; }
+  }
+}, { passive: true });
+
+// Arrastrar y soltar
+const viewer = $("viewer");
+viewer.addEventListener("dragover", (e) => { e.preventDefault(); viewer.classList.add("drag"); });
+viewer.addEventListener("dragleave", () => viewer.classList.remove("drag"));
+viewer.addEventListener("drop", (e) => {
+  e.preventDefault(); viewer.classList.remove("drag");
+  const f = e.dataTransfer.files[0];
+  if (f && f.type === "application/pdf") openLocalFile(f);
+});
+
+// En pantallas que se achican (rotar el celular), ajusta al ancho.
+let resizeT;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(async () => {
+    if (!state.pdf) return;
+    const w = (await state.pdf.getPage(1)).getViewport({ scale: 1 }).width;
+    const avail = $("viewer").clientWidth - 16;
+    if (w * state.scale > avail) setZoom(avail / w);
+  }, 200);
+});
+window.addEventListener("online", () => { if (state.doc?.cached) setStatus("Conexión recuperada.", "info", { label: "Actualizar", run: () => location.reload() }); });
+
+main();
