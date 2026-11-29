@@ -9,8 +9,8 @@ window.VISOR_CONFIG = {
   redirectUri: window.location.origin + window.location.pathname,
 
   // Sitio de SharePoint donde viven los documentos y la lista de comentarios.
-  siteHostname: "absolute.sharepoint.com",   // SUPUESTO
-  sitePath: "/sites/Documentacion",          // SUPUESTO
+  siteHostname: "abscontrolcl.sharepoint.com", // confirmado por Fabian
+  sitePath: "",                              // SUPUESTO: sitio raíz ("" ). Ej.: "/sites/Documentacion"
   // Biblioteca de documentos de la que se listan los PDF ("" = biblioteca por defecto).
   libraryName: "",
   // Lista donde se guardan los comentarios (se puede crear desde el visor).

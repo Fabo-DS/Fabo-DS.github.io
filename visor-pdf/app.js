@@ -180,7 +180,8 @@ class SharePointStore {
   }
   async site() {
     if (!this.siteId) {
-      const s = await graph(`/sites/${this.cfg.siteHostname}:${this.cfg.sitePath}`, { interactive: false });
+      const path = (this.cfg.sitePath || "").replace(/\/$/, "");
+      const s = await graph(path ? `/sites/${this.cfg.siteHostname}:${path}` : `/sites/${this.cfg.siteHostname}`, { interactive: false });
       this.siteId = s.id;
     }
     return this.siteId;
