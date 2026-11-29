@@ -117,3 +117,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 /* Dentro de la vista previa del explorador */
 .embed .brand,.embed #backBtn,.embed #loginBtn,.embed .tools .grp:first-child{display:none!important}
 .embed .bar{padding:3px 8px}
+
+/* En vivo y destacador */
+.live{color:var(--ok);font-weight:600;margin-top:2px}
+.shape .hl{mix-blend-mode:multiply}
