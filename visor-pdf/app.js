@@ -999,8 +999,18 @@ $("tools").addEventListener("click", (e) => {
   setAdding(!(state.adding && state.tool === b.dataset.tool), b.dataset.tool);
 });
 // En pantalla ancha el panel se oculta/muestra; en el celular se abre encima.
+const isNarrow = () => matchMedia("(max-width: 760px)").matches;
+$("closeSide").onclick = () => {
+  if (isNarrow()) $("side").classList.remove("open");
+  else document.body.classList.add("side-collapsed");
+};
+// En pantallas angostas el panel tapa la barra: tocar fuera del panel lo cierra.
+document.addEventListener("pointerdown", (e) => {
+  const side = $("side");
+  if (isNarrow() && side.classList.contains("open") && !side.contains(e.target) && !$("toggleSide").contains(e.target)) side.classList.remove("open");
+}, true);
 $("toggleSide").onclick = () => {
-  if (matchMedia("(max-width: 760px)").matches) $("side").classList.toggle("open");
+  if (isNarrow()) $("side").classList.toggle("open");
   else document.body.classList.toggle("side-collapsed");
 };
 $("filter").onchange = (e) => { state.filter = e.target.value; renderList(); drawMarks(); };
