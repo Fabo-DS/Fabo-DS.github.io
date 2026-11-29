@@ -1,8 +1,8 @@
-# Explorador de biblioteca SharePoint (v2)
+# Explorador de biblioteca SharePoint (v3)
 
 Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de documentos de SharePoint con Microsoft Graph.
 
-**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint, **búsqueda en toda la biblioteca** (Enter en el buscador; Esc vuelve), **vista previa rápida** (clic en el nombre; Office, PDF e imágenes vía `driveItem: preview`), **contador de comentarios 💬** por PDF y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
+**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint, **búsqueda en toda la biblioteca** (Enter en el buscador; Esc vuelve), **vista previa rápida** (clic en el nombre; Office, PDF e imágenes vía `driveItem: preview`), **historial de versiones** (botón 🕘 en la vista previa; descarga de versiones anteriores), **contador de comentarios 💬** por PDF y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
 
 **Demo sin tenant:** `explorador.html?demo=1` usa datos simulados en memoria.
 
@@ -39,4 +39,5 @@ Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), con
 
 - Al abrir una carpeta desde resultados de búsqueda, la ruta muestra `…/Carpeta` (Graph no da los ids de las carpetas padre sin llamadas extra).
 - La búsqueda devuelve como máximo 50 resultados.
+- Descargar una versión anterior usa `versions/{id}/content`, que redirige a SharePoint. [SUPUESTO] que esa redirección acepta CORS desde el navegador; si no, habrá que abrirla en SharePoint.
 - La vista previa de Graph caduca a los pocos minutos; se vuelve a pedir en cada apertura.

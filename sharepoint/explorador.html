@@ -77,12 +77,21 @@
       </div>
       <div class="preview-actions">
         <a id="previewViewer" class="btn ghost" href="#" hidden>✎ Comentar</a>
+        <button id="previewVersionsBtn" class="btn ghost" aria-expanded="false">🕘<span class="lbl"> Versiones</span></button>
         <button id="previewDl" class="btn ghost">⤓<span class="lbl"> Descargar</span></button>
         <button id="previewClose" class="btn" aria-label="Cerrar">✕</button>
       </div>
     </div>
-    <div id="previewMsg" class="empty"></div>
-    <iframe id="previewFrame" title="Vista previa" hidden></iframe>
+    <div class="preview-body">
+      <div class="preview-main">
+        <div id="previewMsg" class="empty"></div>
+        <iframe id="previewFrame" title="Vista previa" hidden></iframe>
+      </div>
+      <aside id="versionsPanel" class="versions" hidden>
+        <div class="versions-head">Historial de versiones</div>
+        <ol id="versionsList"></ol>
+      </aside>
+    </div>
   </dialog>
 
   <script type="module" src="app.js"></script>

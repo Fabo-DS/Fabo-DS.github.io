@@ -211,6 +211,25 @@ export class GraphLibrary {
     return counts;
   }
 
+  // Historial de versiones (la más reciente primero).
+  async versions(itemId) {
+    const r = await this._fetch(`/drives/${this.drive.id}/items/${itemId}/versions`);
+    return (r.value || []).map((v) => ({
+      id: v.id, modified: v.lastModifiedDateTime, size: v.size ?? 0,
+      modifiedBy: v.lastModifiedBy?.user?.displayName || "",
+    }));
+  }
+
+  // Descarga una versión anterior. Graph responde con una redirección a una URL
+  // de descarga; se baja como blob. [SUPUESTO: la redirección permite CORS]
+  async versionBlobUrl(itemId, versionId) {
+    const token = await this.auth.getToken(CONFIG.scopes);
+    const res = await fetch(`${GRAPH}/drives/${this.drive.id}/items/${itemId}/versions/${encodeURIComponent(versionId)}/content`,
+      { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new GraphError(res.status, await res.json().catch(() => null));
+    return URL.createObjectURL(await res.blob());
+  }
+
   // URL de descarga preautenticada y de corta duración.
   async downloadUrl(itemId) {
     const r = await this._fetch(`/drives/${this.drive.id}/items/${itemId}?$select=id,@microsoft.graph.downloadUrl`);
@@ -296,6 +315,23 @@ export class MockLibrary {
       <h2>${it?.name}</h2><p>Vista previa simulada (modo demo).</p>
       <p>Versión ${it?.version} · ${it?.status || "Sin estado"} · Revisor: ${it?.reviewer || "—"}</p></body>`;
     return URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  }
+  async versions(itemId) {
+    const it = this.items.find((i) => i.id === itemId);
+    const [maj, min] = String(it?.version || "1.0").split(".").map(Number);
+    const out = []; let t = new Date(it?.modified || Date.now()).getTime();
+    const who = ["Ana Pérez", "Carlos Ruiz", "María López", "Jorge Díaz"];
+    for (let M = maj, m = min, k = 0; M >= 1 && k < 6; k++) {
+      out.push({ id: `${M}.${m}`, modified: new Date(t).toISOString(), size: Math.max(1000, (it?.size || 50000) - k * 4321),
+        modifiedBy: k === 0 ? it?.modifiedBy : who[k % who.length] });
+      t -= 3 * 864e5 * (k + 1);
+      if (m > 0) m--; else { M--; m = 0; }
+    }
+    return out;
+  }
+  async versionBlobUrl(itemId, versionId) {
+    const it = this.items.find((i) => i.id === itemId);
+    return URL.createObjectURL(new Blob([`${it?.name} — versión ${versionId} (demo)\n`], { type: "text/plain" }));
   }
   async downloadUrl(itemId) {
     const it = this.items.find((i) => i.id === itemId);

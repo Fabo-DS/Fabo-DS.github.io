@@ -185,13 +185,19 @@ function openFolder(id) {
   load();
 }
 
+// Con el diálogo modal abierto, lo de fuera queda inerte: el enlace se inserta dentro.
+function saveLink(a) {
+  const host = $("preview").open ? $("preview") : document.body;
+  host.appendChild(a); a.click(); a.remove();
+}
+
 async function download(id) {
   const it = state.items.find((i) => i.id === id);
   try {
     const url = await state.lib.downloadUrl(id);
     const a = document.createElement("a");
     a.href = url; a.download = it?.name || "archivo"; a.rel = "noopener";
-    document.body.appendChild(a); a.click(); a.remove();
+    saveLink(a);
   } catch (e) { banner("No se pudo descargar: " + e.message, true); }
 }
 
@@ -203,6 +209,9 @@ async function preview(id) {
   $("previewMeta").textContent = [it.version && `v${it.version}`, it.status, it.reviewer && `Revisor: ${it.reviewer}`]
     .filter(Boolean).join(" · ");
   $("previewDl").onclick = () => download(id);
+  state.previewId = id;
+  $("versionsPanel").hidden = true; $("previewVersionsBtn").setAttribute("aria-expanded", "false");
+  $("versionsList").innerHTML = "";
   const vurl = viewerUrl(it);
   $("previewViewer").hidden = !vurl;
   $("previewViewer").href = vurl || "#";
@@ -215,6 +224,43 @@ async function preview(id) {
     frame.src = url; frame.hidden = false; $("previewMsg").hidden = true;
   } catch (e) {
     $("previewMsg").textContent = "No se pudo mostrar la vista previa: " + e.message + ". Puedes descargarlo.";
+  }
+}
+
+async function toggleVersions() {
+  const panel = $("versionsPanel"), btn = $("previewVersionsBtn");
+  const show = panel.hidden;
+  panel.hidden = !show; btn.setAttribute("aria-expanded", String(show));
+  if (!show) return;
+  const id = state.previewId, list = $("versionsList");
+  list.innerHTML = '<li class="empty">Cargando…</li>';
+  try {
+    const vs = await state.lib.versions(id);
+    if (id !== state.previewId) return;
+    list.innerHTML = vs.length ? vs.map((v, i) => `<li>
+        <div><span class="v">v${esc(v.id)}</span>${i === 0 ? '<span class="cur">actual</span>' : ""}
+          <div class="muted">${fmtDate(v.modified)}${v.modifiedBy ? " · " + esc(v.modifiedBy) : ""}</div></div>
+        <button class="icon-btn" data-vid="${esc(v.id)}" data-current="${i === 0 ? 1 : ""}" title="Descargar esta versión">⤓</button>
+      </li>`).join("") : '<li class="empty">Sin historial disponible.</li>';
+  } catch (e) {
+    list.innerHTML = `<li class="empty">No se pudo leer el historial: ${esc(e.message)}</li>`;
+  }
+}
+
+async function downloadVersion(vid, isCurrent) {
+  const id = state.previewId;
+  if (isCurrent) return download(id);
+  const it = state.items.find((i) => i.id === id);
+  try {
+    const url = await state.lib.versionBlobUrl(id, vid);
+    const a = document.createElement("a");
+    const dot = it.name.lastIndexOf(".");
+    a.href = url;
+    a.download = dot > 0 ? `${it.name.slice(0, dot)} (v${vid})${it.name.slice(dot)}` : `${it.name} (v${vid})`;
+    saveLink(a);
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (e) {
+    $("versionsList").insertAdjacentHTML("afterbegin", `<li class="empty">No se pudo descargar v${esc(vid)}: ${esc(e.message)}</li>`);
   }
 }
 
@@ -289,6 +335,11 @@ function wire() {
   });
   $("btnSearch").addEventListener("click", startSearch);
   $("previewClose").addEventListener("click", () => $("preview").close());
+  $("previewVersionsBtn").addEventListener("click", toggleVersions);
+  $("versionsList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-vid]");
+    if (b) downloadVersion(b.dataset.vid, !!b.dataset.current);
+  });
   $("preview").addEventListener("close", () => { $("previewFrame").src = "about:blank"; });
   $("preview").addEventListener("click", (e) => { if (e.target === $("preview")) $("preview").close(); });
   $("statusFilter").addEventListener("change", renderRows);
