@@ -50,6 +50,26 @@ function fmtSize(b) {
 }
 const dateFmt = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
 const fmtDate = (s) => (s ? dateFmt.format(new Date(s)) : "—");
+// Icono grande estilo explorador de archivos: carpeta amarilla o documento con su extensión.
+const FILE_KIND = [
+  [/\.pdf$/i, "PDF", "#d93025"], [/\.(docx?|rtf)$/i, "DOC", "#2b6cd4"], [/\.(xlsx?|csv)$/i, "XLS", "#1e8e3e"],
+  [/\.pptx?$/i, "PPT", "#d24726"], [/\.(dwg|dxf)$/i, "DWG", "#7b4fc9"], [/\.(nwd|nwc|ifc|rvt)$/i, "3D", "#0b8a8a"],
+  [/\.(png|jpe?g|gif|webp|svg|heic)$/i, "IMG", "#c2410c"], [/\.(zip|rar|7z)$/i, "ZIP", "#6b7280"],
+];
+function fileIco(it) {
+  if (it.isFolder) return `<svg class="fico" viewBox="0 0 48 40" aria-hidden="true"><path d="M2 7a4 4 0 0 1 4-4h12l5 5h19a4 4 0 0 1 4 4v3H2z" fill="#e8a317"/><rect x="2" y="11" width="44" height="27" rx="4" fill="#fcc934"/><rect x="2" y="11" width="44" height="5" rx="2" fill="#fde38a" opacity=".7"/></svg>`;
+  const k = FILE_KIND.find(([re]) => re.test(it.name));
+  const [lbl, col] = k ? [k[1], k[2]] : [((it.name.split(".").pop() || "").slice(0, 4).toUpperCase() || "DOC"), "#64748b"];
+  return `<svg class="fico" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 3h20l11 11v29a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="var(--ico-page)" stroke="var(--ico-line)"/><path d="M30 3v9a2 2 0 0 0 2 2h9" fill="none" stroke="var(--ico-line)"/><rect x="4" y="25" width="${lbl.length > 3 ? 32 : 26}" height="13" rx="3" fill="${col}"/><text x="${(lbl.length > 3 ? 32 : 26) / 2 + 4}" y="34.6" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">${esc(lbl)}</text></svg>`;
+}
+const shortDate = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
+const fmtShort = (s) => (s ? shortDate.format(new Date(s)).replace(/\.(?= )/g, "") : "");
+// Línea secundaria de cada fila: tamaño · fecha (y versión en archivos), como en el explorador del celular.
+function subLine(it) {
+  const n = it.childCount;
+  return [it.isFolder ? (n != null ? `${n} elemento${n === 1 ? "" : "s"}` : "") : (it.version ? `v${it.version}` : ""),
+    it.size ? fmtSize(it.size) : "", fmtShort(it.modified)].filter(Boolean).join(" · ");
+}
 function icon(it) {
   if (it.isFolder) return "📁";
   const n = it.name.toLowerCase();
@@ -240,17 +260,22 @@ async function reloadProjects(selectCode) {
 function renderBreadcrumb() {
   const bc = $("breadcrumb");
   if (state.query) {
+    $("folderTitle").textContent = `Resultados para “${state.query}”`;
+    $("btnUp").hidden = true;
     bc.innerHTML = `<button data-depth="0">${esc(rootLabel())}</button><span class="sep">›</span>` +
       `<span class="current">Resultados para “${esc(state.query)}”</span>` +
       `<button class="clear-search" data-clear="1" title="Volver a la carpeta">✕ Cerrar búsqueda</button>`;
     return;
   }
   const crumbs = [{ id: null, name: rootLabel() }, ...state.path];
+  $("folderTitle").textContent = crumbs.at(-1).name.replace(/^…\//, "");
+  $("btnUp").hidden = crumbs.length < 2;
   bc.innerHTML = crumbs.map((c, i) => {
     const last = i === crumbs.length - 1;
     const sep = i ? '<span class="sep">›</span>' : "";
     return sep + (last ? `<span class="current">${esc(c.name)}</span>` : `<button data-depth="${i}">${esc(c.name)}</button>`);
   }).join("");
+  bc.scrollLeft = bc.scrollWidth; // en el celular la ruta es una sola línea: se ve la carpeta actual
 }
 
 function visibleItems() {
@@ -275,6 +300,10 @@ function renderRows() {
     th.classList.toggle("sorted", th.dataset.sort === state.sort.key);
     th.classList.toggle("desc", th.dataset.sort === state.sort.key && state.sort.desc);
   });
+  $("sortKey").value = state.sort.key;
+  $("sortDir").textContent = state.sort.desc ? "↓" : "↑";
+  $("sortDir").title = state.sort.desc ? "Descendente" : "Ascendente";
+  $("itemCount").textContent = `${items.length} elemento${items.length === 1 ? "" : "s"}`;
   $("rows").innerHTML = items.map((it) => {
     const name = it.isFolder
       ? `<button data-open="${esc(it.id)}">${esc(it.name)}</button><span class="muted">${it.childCount != null ? ` · ${it.childCount}` : ""}</span>`
@@ -302,14 +331,14 @@ function renderRows() {
         <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓<span class="lbl"> Descargar</span></button>
         ${can().upload ? `<button class="icon-btn" data-nv="${esc(it.id)}" title="Subir nueva versión de este archivo (conserva el nombre y el historial)">⇪<span class="lbl"> Nueva versión</span></button>` : ""}
         ${it.webUrl && it.webUrl !== "#" ? `<a class="icon-btn" href="${esc(it.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}`;
-    const more = `<button class="more-btn" data-more="${esc(it.id)}" aria-label="Opciones de ${esc(it.name)}" title="Opciones">⋮</button>`;
+    const more = `<button class="more-btn" data-more="${esc(it.id)}" aria-label="Opciones de ${esc(it.name)}" title="Opciones"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`;
     const unavail = !navigator.onLine && !ost && !it.isFolder;
     return `<tr data-id="${esc(it.id)}"${it.isFolder ? ' data-folder="1"' : ""}${unavail ? ' class="unavail" title="Sin conexión: este archivo no está guardado en el equipo"' : ""}>
-      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${pend}${offBadge}${path}</div>${more}</div></td>
+      <td class="c-name"><div class="name-cell"><span class="ico">${fileIco(it)}</span><div class="nm">${name}${cmt}${code}${pend}${offBadge}${path}<div class="sub">${it.status ? `<span class="st ${badgeClass(it.status)}">${esc(it.status)}</span>` : ""}<span>${esc(subLine(it))}</span></div></div>${more}</div></td>
       <td class="c-meta c-version">${esc(it.version) || (it.isFolder ? "" : "—")}</td>
       <td class="c-meta">${it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : ""}</td>
       <td class="c-meta">${esc(it.reviewer)}</td>
-      <td class="c-meta c-mod" title="${esc(it.modifiedBy)}">${fmtDate(it.modified)}</td>
+      <td class="c-meta c-mod" title="${esc([fmtDate(it.modified), it.modifiedBy].filter((x) => x && x !== "—").join(" · "))}">${fmtShort(it.modified) || "—"}</td>
       <td class="num c-meta c-size">${it.isFolder ? "" : fmtSize(it.size)}</td>
       <td class="c-actions"><div class="actions">${actions}</div></td>
     </tr>`;
@@ -492,6 +521,7 @@ function setPanel(which) {
     const on = p === which;
     $(p).hidden = !on; $(b).setAttribute("aria-expanded", String(on));
   }
+  $("preview").classList.toggle("panel-open", !!which);
 }
 
 async function toggleProps() {
@@ -507,6 +537,10 @@ async function renderProps() {
   const perm = can();
   const canSubmit = perm.submitReview && (it.status === CONFIG.workflow.draft || !it.status);
   applyItemActions(it);
+  $("propsHead").innerHTML = `<span class="ph-ico">${fileIco(it)}</span><div class="ph-name">${esc(it.name)}</div><div class="muted">${esc(subLine(it))}</div>`;
+  $("propsInfo").innerHTML = [["Versión", it.version], ["Tamaño", it.size ? fmtSize(it.size) : ""],
+    ["Modificado", it.modified ? fmtDate(it.modified) : ""], ["Modificado por", it.modifiedBy]]
+    .filter(([, v]) => v).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
   $("propsStatus").innerHTML =
     (it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : '<span class="muted">Sin estado</span>') +
     (it.reviewer ? `<span class="muted">Revisor: ${esc(it.reviewer)}</span>` : "") +
@@ -532,7 +566,8 @@ async function renderProps() {
     } else {
       input = `<input name="${esc(p.key)}" value="${esc(v ?? "")}"${dis}>`;
     }
-    return `<label>${esc(p.label)}${ro ? " · automático" : ""}${input}</label>`;
+    if (ro) return `<div class="prop-ro"><span>${esc(p.label)}</span><b>${esc(v || "—")}</b></div>`;
+    return `<label>${esc(p.label)}${input}</label>`;
   }));
   form.innerHTML = rows.join("") + (perm.editProps
     ? '<div class="row-actions"><button class="btn primary" type="submit">Guardar</button><span id="propsMsg" class="muted"></span></div>'
@@ -1371,35 +1406,59 @@ function openSheet(id) {
   const it = state.items.find((i) => i.id === id);
   if (!it) return;
   const perm = can(), vurl = viewerUrl(it), isPdf = /\.pdf$/i.test(it.name), pend = pendingFor(it.id);
-  const ost = offState(it);
-  const offAct = ost ? ["offline", "✓", it.isFolder ? "Quitar la carpeta del equipo" : "Quitar del equipo"]
-    : ["offline", "📥", it.isFolder ? "Guardar la carpeta sin conexión" : "Guardar sin conexión"];
-  const acts = it.isFolder ? [["open", "📂", "Abrir"], offAct] : [
-    offAct,
+  const ost = offState(it), web = it.webUrl && it.webUrl !== "#";
+  const del = perm.delete && !pend && (perm.delete === "request" ? ["delete", "🗑", "Solicitar borrado", "danger"] : ["delete", "🗑", "Eliminar", "danger"]);
+  // Botones grandes arriba (como en el explorador del celular) y el resto en lista.
+  const tiles = (it.isFolder
+    ? [["open", "📂", "Abrir"], web && ["share", "🔗", "Compartir"]]
+    : [["download", "⤓", "Descargar"], web && ["share", "🔗", "Compartir"], del]).filter(Boolean).slice(0, 3);
+  const inTiles = new Set(tiles.map((t) => t[0]));
+  const acts = (it.isFolder ? [["offline", "📥", "Disponible sin conexión", "switch"]] : [
+    ["offline", "📥", "Disponible sin conexión", "switch"],
     ["view", "👁", "Ver"],
     isPdf && vurl && ["comment", "✎", "Comentar en el visor"],
-    ["download", "⤓", "Descargar"],
     perm.upload && ["version", "⇪", "Subir nueva versión"],
-    ["props", "ⓘ", "Propiedades"],
+    perm.rename && ["rename", "✏️", "Cambiar nombre"],
+    ["props", "ⓘ", "Detalles y propiedades"],
     ["versions", "🕘", "Historial de versiones"],
-    it.webUrl && it.webUrl !== "#" && ["sharepoint", "↗", "Abrir en SharePoint"],
-    perm.rename && ["rename", "✎", "Renombrar"],
-    perm.delete && !pend && ["delete", "🗑", perm.delete === "request" ? "Solicitar borrado" : "Eliminar", "danger"],
-  ].filter(Boolean);
+    web && ["sharepoint", "↗", "Abrir en SharePoint"],
+    del,
+  ]).filter((a) => a && !inTiles.has(a[0]));
   const sh = $("sheet");
   sh.dataset.id = id;
+  $("sheetIco").innerHTML = fileIco(it);
   $("sheetTitle").textContent = it.name;
-  $("sheetMeta").textContent = [it.version && `v${it.version}`, it.status, pend && "Borrado pendiente",
-    ost === "local" && "En el equipo", ost === "desactualizado" && "Copia anterior en el equipo"].filter(Boolean).join(" · ");
-  $("sheetActs").innerHTML = acts.map(([a, ico, label, cls]) =>
-    `<li><button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="si" aria-hidden="true">${ico}</span>${esc(label)}</button></li>`).join("");
+  $("sheetMeta").textContent = [subLine(it), pend && "Borrado pendiente"].filter(Boolean).join(" · ");
+  $("sheetBadges").innerHTML = [
+    it.status && `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>`,
+    it.code && `<span class="code">${esc(it.code)}</span>`,
+    ost === "local" && '<span class="off-badge ok">✓ En el equipo</span>',
+    ost === "desactualizado" && '<span class="off-badge old">⟳ Copia anterior</span>'].filter(Boolean).join("");
+  $("sheetTiles").innerHTML = tiles.map(([a, ico, label, cls]) =>
+    `<button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="ti" aria-hidden="true">${ico}</span>${esc(label)}</button>`).join("");
+  $("sheetTiles").style.setProperty("--n", tiles.length);
+  $("sheetActs").innerHTML = acts.map(([a, ico, label, cls]) => cls === "switch"
+    ? `<li><button type="button" data-act="${a}" role="switch" aria-checked="${!!ost}"><span class="si" aria-hidden="true">${ico}</span><span class="sl">${esc(label)}</span><span class="sw${ost ? " on" : ""}" aria-hidden="true"></span></button></li>`
+    : `<li><button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="si" aria-hidden="true">${ico}</span>${esc(label)}</button></li>`).join("");
   sh.showModal();
+}
+
+// Compartir: hoja del sistema con el enlace de SharePoint, o copiarlo si no hay.
+async function shareItem(it) {
+  if (!it.webUrl || it.webUrl === "#") return;
+  if (navigator.share) {
+    try { await navigator.share({ title: it.name, url: it.webUrl }); return; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(it.webUrl); toast("Enlace copiado. Sólo lo abren quienes tienen acceso en SharePoint."); }
+  catch { prompt("Copia el enlace:", it.webUrl); }
 }
 
 async function sheetAction(act, id) {
   const it = state.items.find((i) => i.id === id);
   if (!it) return;
   if (act === "open") return openFolder(id);
+  if (act === "share") return shareItem(it);
   if (act === "offline") return toggleOffline(id);
   if (act === "view") return preview(id);
   if (act === "comment") { location.href = viewerUrl(it); return; }
@@ -1505,6 +1564,10 @@ function wire() {
     state.sort = { key: k, desc: state.sort.key === k ? !state.sort.desc : false };
     renderRows();
   });
+  // Celular: barra "Ordenar por" (la cabecera de la tabla no se ve).
+  $("sortKey").addEventListener("change", (e) => { state.sort = { key: e.target.value, desc: e.target.value === "modified" }; renderRows(); });
+  $("sortDir").addEventListener("click", () => { state.sort = { ...state.sort, desc: !state.sort.desc }; renderRows(); });
+  $("btnUp").addEventListener("click", () => $("breadcrumb").querySelector(`[data-depth="${state.path.length - 1}"]`)?.click());
   $("search").addEventListener("input", () => { if (!state.query) renderRows(); });
   $("search").addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); startSearch(); }
