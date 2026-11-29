@@ -8,6 +8,8 @@ en una lista de SharePoint, una fila por comentario, ligada al documento.
 
 - **Abrir PDF**: archivo local, arrastrar y soltar, o **SharePoint…** (explorador de la biblioteca).
 - **+ Comentario** y clic en la página: deja un marcador numerado; **arrastrar** (ratón o dedo) marca un rectángulo.
+- **Destacador amarillo**: arrastra sobre una zona; la nota es opcional.
+- **En vivo**: si dos personas tienen el mismo PDF abierto, los comentarios, marcas y cambios de estado de una aparecen en la otra en unos 3 segundos (el visor consulta la lista cada 3 s mientras la pestaña está visible; SharePoint no puede avisar al navegador sin un servidor propio). Entre pestañas del mismo navegador es inmediato. No refresca mientras dibujas o escribes una respuesta.
 - Formas para comentar: **rectángulo, círculo/elipse, línea, flecha y trazo libre** (botones junto a *+ Comentario*). Cada forma muestra su número y el nombre de quien comentó, con un color por autor (verde si está resuelto).
 - En el panel: **Responder** (hilo), **Resolver / Reabrir**, **Editar**, **Eliminar**, filtro Abiertos/Resueltos.
 - Versiones (SharePoint): selector de versión del archivo. Cada comentario guarda la versión en la que se hizo;
@@ -57,7 +59,7 @@ El visor ofrece **Crear lista** si no existe. Columnas (nombres internos):
 | Ancho, Alto | número | tamaño relativo del área resaltada (vacío = marcador) |
 | ComentarioPadreId | texto | id del comentario al que responde (vacío = comentario principal) |
 | VersionDocumento | texto | versión del archivo en SharePoint (p. ej. `3.0`) |
-| Forma | texto | `rect`, `ellipse`, `line`, `arrow` o `pen` (vacío = marcador, o rectángulo si tiene Ancho/Alto) |
+| Forma | texto | `highlight` (destacador), `rect`, `ellipse`, `line`, `arrow` o `pen` (vacío = marcador, o rectángulo si tiene Ancho/Alto) |
 | Trazo | texto multilínea | puntos del trazo libre en JSON `[[x,y],…]` (0–1) |
 
 Ancho a VersionDocumento son de la v2; Forma y Trazo, de la v3. En líneas y flechas, Ancho/Alto son el desplazamiento hasta el final (pueden ser negativos). Si la lista se creó con la v1, el visor avisa y ofrece **Añadir columnas**;

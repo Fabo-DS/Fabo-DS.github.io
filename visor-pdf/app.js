@@ -231,7 +231,7 @@ class SharePointStore {
       page: f.Pagina, x: f.PosX, y: f.PosY, w: f.Ancho || 0, h: f.Alto || 0,
       shape: f.Forma || null, points: safe(() => JSON.parse(f.Trazo || "null")),
       text: f.Comentario, status: f.Estado || "Abierto",
-      author: it.createdBy?.user?.displayName || "", created: it.createdDateTime,
+      author: it.createdBy?.user?.displayName || "", created: it.createdDateTime, modified: it.lastModifiedDateTime,
     };
   }
   // Solo envía las columnas que existen, así una lista de la v1 sigue funcionando.
@@ -477,6 +477,7 @@ async function loadComments() {
     }
   }
   sortComments(); renderList(); drawMarks();
+  $("liveBadge").hidden = !state.doc || state.readOnly;
 }
 
 function offlineNotice(when) {
@@ -509,10 +510,10 @@ function visible() {
 function numberOf(c) { return topLevel().indexOf(c) + 1; }
 
 // ---------- Formas ----------
-// shape: pin (marcador), rect, ellipse, line, arrow, pen (trazo libre).
+// shape: pin (marcador), highlight (destacador amarillo), rect, ellipse, line, arrow, pen (trazo libre).
 // rect/ellipse/pen: x,y,w,h = caja (0–1). line/arrow: x,y = inicio; w,h = desplazamiento (puede ser negativo).
 const SHAPES = {
-  pin: "marcador", rect: "rectángulo", ellipse: "círculo", line: "línea", arrow: "flecha", pen: "trazo libre",
+  pin: "marcador", highlight: "destacado", rect: "rectángulo", ellipse: "círculo", line: "línea", arrow: "flecha", pen: "trazo libre",
 };
 const shapeOf = (c) => c.shape || (c.w > 0 && c.h > 0 ? "rect" : "pin");
 // Sin verdes: el verde indica "resuelto".
@@ -540,7 +541,11 @@ function drawShape(svg, aspect, c, color) {
   const kind = shapeOf(c);
   const add = (el) => { el.setAttribute("vector-effect", "non-scaling-stroke"); g.appendChild(el); return el; };
   const hit = (el) => { el.setAttribute("class", "hit"); el.setAttribute("stroke-width", 14); return add(el); };
-  if (kind === "rect") {
+  if (kind === "highlight") {
+    // Destacador: amarillo translúcido, igual para todos; el autor va en la etiqueta.
+    const a = { x: X(c.x), y: Y(c.y), width: X(c.w), height: Y(c.h) };
+    add(svgEl("rect", { ...a, fill: "#ffd43b", "fill-opacity": 0.45, stroke: "none", class: "hl" })); hit(svgEl("rect", { ...a, stroke: "transparent" }));
+  } else if (kind === "rect") {
     const a = { x: X(c.x), y: Y(c.y), width: X(c.w), height: Y(c.h) };
     add(svgEl("rect", { ...a, fill: color, "fill-opacity": 0.12, rx: 2 })); hit(svgEl("rect", a));
   } else if (kind === "ellipse") {
@@ -670,6 +675,7 @@ async function sendReply(parent, text) {
     state.comments.push(saved);
     state.replyTo = null;
     renderList();
+    live.notify();
   } catch (e) { failSave(e); }
 }
 
@@ -699,6 +705,7 @@ async function onAction(act, c) {
       state.comments = state.comments.filter((x) => !gone.has(x.id));
     }
     renderList(); drawMarks();
+    live.notify();
   } catch (e) { failSave(e); }
 }
 
@@ -728,6 +735,7 @@ function onPagePointerDown(ev) {
   const fx = (x) => Math.min(1, Math.max(0, (x - r.left) / r.width));
   const fy = (y) => Math.min(1, Math.max(0, (y - r.top) / r.height));
   const tool = state.tool;
+  state.drawing = true;
   const x0 = fx(ev.clientX), y0 = fy(ev.clientY);
   let x1 = x0, y1 = y0;
   const pts = [[x0, y0]];
@@ -759,6 +767,7 @@ function onPagePointerDown(ev) {
     redraw();
   };
   const up = () => {
+    state.drawing = false;
     div.removeEventListener("pointermove", move);
     div.removeEventListener("pointerup", up);
     div.removeEventListener("pointercancel", up);
@@ -778,6 +787,9 @@ function onPagePointerDown(ev) {
     state.pending = { ...pending, page: +div.dataset.page, box: preview };
     $("dlgPage").textContent = `· página ${state.pending.page}${pending.shape !== "pin" ? " · " + SHAPES[pending.shape] : ""}`;
     $("commentText").value = "";
+    // En el destacador el texto es opcional.
+    $("commentText").required = pending.shape !== "highlight";
+    $("commentText").placeholder = pending.shape === "highlight" ? "Nota opcional para lo destacado…" : "Escribe tu comentario…";
     $("commentDialog").showModal();
     $("commentText").focus();
   };
@@ -803,9 +815,10 @@ function simplify(points, eps) {
 
 $("commentDialog").addEventListener("close", async () => {
   const dlg = $("commentDialog");
-  const text = $("commentText").value.trim();
+  let text = $("commentText").value.trim();
   const p = state.pending; state.pending = null;
   p?.box?.remove();
+  if (p?.shape === "highlight" && !text) text = "Destacado";
   if (dlg.returnValue !== "ok" || !text || !p) return;
   const draft = {
     page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points || null, text,
@@ -817,8 +830,47 @@ $("commentDialog").addEventListener("close", async () => {
     state.comments.push(saved);
     sortComments();
     select(saved.id, false);
+    live.notify();
   } catch (e) { failSave(e); }
 });
+
+// ---------- En vivo ----------
+// SharePoint no avisa al navegador sin un servidor propio, así que el visor consulta
+// la lista cada LIVE_MS mientras la pestaña está visible y redibuja si algo cambió.
+// Entre pestañas del mismo navegador el aviso es inmediato (BroadcastChannel / storage).
+const LIVE_MS = 3000;
+const live = {
+  busy: false,
+  bc: safe(() => new BroadcastChannel("visor-pdf-live")),
+  sig: (list) => list.map((c) => `${c.id}|${c.modified || ""}|${c.status}|${c.text}`).sort().join("\n"),
+  // No refresca mientras alguien dibuja, escribe o tiene un diálogo abierto.
+  paused: () => !!(state.drawing || state.pending || state.replyTo || $("commentDialog").open ||
+    document.activeElement?.closest?.("#commentList,dialog")),
+  notify() { safe(() => this.bc?.postMessage({ docId: state.doc?.id })); },
+  async tick() {
+    if (!state.doc || state.readOnly || document.hidden || this.busy || this.paused()) return;
+    if (state.doc.id.startsWith("sp:") && state.store.kind !== "sharepoint") return;
+    this.busy = true;
+    try {
+      const docId = state.doc.id;
+      const list = await state.store.list(docId);
+      if (state.doc?.id !== docId || this.paused()) return;
+      if (this.sig(list) === this.sig(state.comments)) return;
+      state.comments = list;
+      if (state.selected && !list.some((c) => c.id === state.selected)) state.selected = null;
+      sortComments(); renderList(); drawMarks();
+      if (state.store.kind === "sharepoint") offline.put("comments", docId, JSON.stringify(list));
+    } catch (e) { console.warn("En vivo:", e.message); }
+    finally { this.busy = false; }
+  },
+  start() {
+    setInterval(() => this.tick(), LIVE_MS);
+    document.addEventListener("visibilitychange", () => this.tick());
+    window.addEventListener("focus", () => this.tick());
+    window.addEventListener("storage", (e) => { if (e.key === "visor.comments") this.tick(); });
+    if (this.bc) this.bc.onmessage = (e) => { if (e.data?.docId && e.data.docId === state.doc?.id) this.tick(); };
+  },
+};
 
 function setAdding(on, tool) {
   if (on && state.readOnly) { offlineNotice(); return; }
@@ -962,6 +1014,7 @@ async function main() {
   if (!auth.enabled) setStatus("Modo local: los comentarios se guardan solo en este navegador. Configura config.js para usar SharePoint.");
   else if (!auth.account) setStatus("Inicia sesión con tu cuenta de Microsoft 365 para guardar comentarios en SharePoint.");
   renderList();
+  live.start();
 
   // Restaura la consulta tras volver de la redirección de login
   const back = safe(() => sessionStorage.getItem("visor.return"));
