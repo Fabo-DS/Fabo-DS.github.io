@@ -4,6 +4,7 @@ import { GraphLibrary, MockLibrary } from "./graph.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
+const ALL = "*"; // valor del selector para "Toda la biblioteca"
 
 const state = {
   auth: null, lib: null,
@@ -12,6 +13,8 @@ const state = {
   sort: { key: "name", desc: false },
   query: "",           // texto de búsqueda global activa ("" = vista de carpeta)
   comments: new Map(), // itemId -> nº de comentarios en el visor PDF
+  projects: [],        // [{codigo, nombre, carpeta, sitio?, biblioteca?}]
+  project: null,       // proyecto activo (null = toda la biblioteca)
 };
 
 // ---------- utilidades ----------
@@ -48,17 +51,63 @@ function banner(msg, isError = false) {
   b.hidden = !msg; b.textContent = msg || ""; b.classList.toggle("error", isError);
 }
 const currentFolderId = () => state.path.at(-1)?.id || null;
+const rootLabel = () => state.project ? `${state.project.codigo} · ${state.project.nombre}` : (state.libName || "Documentos");
+
+// ---------- proyectos ----------
+function readProjects() {
+  const list = Array.isArray(window.ABSOLUTE_PROYECTOS) ? window.ABSOLUTE_PROYECTOS : CONFIG.projects;
+  return (list || []).filter((p) => p && p.codigo && p.carpeta);
+}
+function savedProjectCode() {
+  const q = new URLSearchParams(location.search).get("proyecto");
+  if (q) return q;
+  try { return localStorage.getItem("explorador.proyecto"); } catch { return null; }
+}
+function renderProjectSelect() {
+  const sel = $("projectSelect");
+  const opts = state.projects.map((p) => `<option value="${esc(p.codigo)}">${esc(p.codigo)} · ${esc(p.nombre)}</option>`);
+  if (CONFIG.allowWholeLibrary || !state.projects.length) opts.push(`<option value="${ALL}">Toda la biblioteca</option>`);
+  sel.innerHTML = opts.join("");
+  sel.value = state.project?.codigo || ALL;
+  sel.hidden = state.projects.length === 0;
+}
+// Conecta con el sitio/biblioteca/carpeta del proyecto activo.
+async function connectProject() {
+  $("siteName").textContent = "Conectando…";
+  const { site, drive, folder } = await state.lib.connect(state.project);
+  state.libName = drive.name;
+  $("siteName").textContent = `${site.displayName} · ${drive.name}${folder ? " / " + folder : ""}`;
+}
+async function switchProject(code) {
+  state.project = state.projects.find((p) => p.codigo === code) || null;
+  try { localStorage.setItem("explorador.proyecto", state.project?.codigo || ALL); } catch { /* sin almacenamiento */ }
+  const u = new URL(location.href);
+  u.searchParams.set("proyecto", state.project?.codigo || ALL);
+  u.hash = "";
+  history.replaceState(null, "", u);
+  state.path = []; state.query = ""; $("search").value = ""; $("statusFilter").value = "";
+  if (!DEMO) state.lib = new GraphLibrary(state.auth); // cachés por sitio
+  try {
+    await connectProject();
+  } catch (e) {
+    state.items = []; renderBreadcrumb(); renderRows();
+    $("siteName").textContent = "Error de conexión";
+    banner("No se pudo abrir el proyecto: " + e.message, true);
+    return;
+  }
+  load();
+}
 
 // ---------- render ----------
 function renderBreadcrumb() {
   const bc = $("breadcrumb");
   if (state.query) {
-    bc.innerHTML = `<button data-depth="0">${esc(state.libName || "Documentos")}</button><span class="sep">›</span>` +
+    bc.innerHTML = `<button data-depth="0">${esc(rootLabel())}</button><span class="sep">›</span>` +
       `<span class="current">Resultados para “${esc(state.query)}”</span>` +
       `<button class="clear-search" data-clear="1" title="Volver a la carpeta">✕ Cerrar búsqueda</button>`;
     return;
   }
-  const crumbs = [{ id: null, name: state.libName || "Documentos" }, ...state.path];
+  const crumbs = [{ id: null, name: rootLabel() }, ...state.path];
   bc.innerHTML = crumbs.map((c, i) => {
     const last = i === crumbs.length - 1;
     const sep = i ? '<span class="sep">›</span>' : "";
@@ -504,13 +553,18 @@ async function main() {
   $("btnLogout").hidden = DEMO;
 
   state.lib = DEMO ? new MockLibrary() : new GraphLibrary(state.auth);
+  state.projects = readProjects();
+  const saved = savedProjectCode();
+  state.project = saved === ALL && (CONFIG.allowWholeLibrary || !state.projects.length) ? null
+    : state.projects.find((p) => p.codigo === saved) || state.projects[0] || null;
+  renderProjectSelect();
+  $("projectSelect").addEventListener("change", (e) => switchProject(e.target.value));
   try {
-    const { site, drive } = await state.lib.connect();
-    state.libName = drive.name;
-    $("siteName").textContent = `${site.displayName} · ${drive.name}`;
+    await connectProject();
   } catch (e) {
     $("siteName").textContent = "Error de conexión";
-    banner("No se pudo abrir la biblioteca: " + e.message, true);
+    banner("No se pudo abrir el proyecto: " + e.message, true);
+    renderBreadcrumb();
     return;
   }
   state.path = restorePathFromHash();

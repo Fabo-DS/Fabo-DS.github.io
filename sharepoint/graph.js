@@ -35,26 +35,53 @@ export class GraphLibrary {
     return body;
   }
 
-  // Resuelve sitio -> biblioteca (drive) -> lista asociada.
-  async connect() {
-    const sitePath = (CONFIG.sitePath || "").replace(/\/+$/, "");
+  // Resuelve sitio -> biblioteca (drive) -> lista asociada -> carpeta raíz del proyecto.
+  // project = { sitio?, biblioteca?, carpeta? } (null = toda la biblioteca).
+  async connect(project = null) {
+    const sitePath = (project?.sitio || CONFIG.sitePath || "").replace(/\/+$/, "");
+    const libraryName = project?.biblioteca || CONFIG.libraryName;
     const siteRef = sitePath ? `${CONFIG.siteHostname}:${sitePath}` : CONFIG.siteHostname;
     this.site = await this._fetch(`/sites/${siteRef}?$select=id,displayName,webUrl`);
     const drives = await this._fetch(`/sites/${this.site.id}/drives?$select=id,name,webUrl,driveType`);
-    this.drive = drives.value.find((d) => d.name.toLowerCase() === CONFIG.libraryName.toLowerCase());
+    this.drive = drives.value.find((d) => d.name.toLowerCase() === libraryName.toLowerCase());
     if (!this.drive) {
       const names = drives.value.map((d) => d.name).join(", ");
-      throw new Error(`No se encontró la biblioteca "${CONFIG.libraryName}". Disponibles: ${names}`);
+      throw new Error(`No se encontró la biblioteca "${libraryName}". Disponibles: ${names}`);
     }
     try {
       this.list = await this._fetch(`/drives/${this.drive.id}/list?$select=id,displayName`);
     } catch { this.list = null; }
-    return { site: this.site, drive: this.drive };
+    this.rootId = null; this.rootPath = "";
+    const folder = (project?.carpeta || "").replace(/^\/+|\/+$/g, "");
+    if (folder) {
+      const path = folder.split("/").map(encodeURIComponent).join("/");
+      try {
+        const it = await this._fetch(`/drives/${this.drive.id}/root:/${path}?$select=id,name,folder`);
+        this.rootId = it.id; this.rootPath = folder;
+      } catch (e) {
+        if (e.status === 404) throw new Error(`No existe la carpeta "${folder}" en la biblioteca "${this.drive.name}". Créala en SharePoint o corrige /config/proyectos.js.`);
+        throw e;
+      }
+    }
+    return { site: this.site, drive: this.drive, folder };
+  }
+
+  // Ruta de la API para una carpeta (null = raíz del proyecto o de la biblioteca).
+  _folderBase(folderId) {
+    const id = folderId || this.rootId;
+    return id ? `/drives/${this.drive.id}/items/${id}` : `/drives/${this.drive.id}/root`;
+  }
+
+  // Ruta relativa a la carpeta del proyecto ("" si está fuera de ella o en la raíz).
+  _relPath(fullPath) {
+    if (!this.rootPath) return fullPath;
+    if (fullPath === this.rootPath) return "";
+    return fullPath.startsWith(this.rootPath + "/") ? fullPath.slice(this.rootPath.length + 1) : null;
   }
 
   // Lista hijos de una carpeta (null = raíz) con columnas de la biblioteca.
   async listChildren(folderId) {
-    const base = folderId ? `/drives/${this.drive.id}/items/${folderId}` : `/drives/${this.drive.id}/root`;
+    const base = this._folderBase(folderId);
     let url = `${base}/children?$select=${ITEM_SELECT}&$expand=listItem($expand=fields)&$top=200`;
     const items = [];
     while (url) {
@@ -150,7 +177,7 @@ export class GraphLibrary {
   }
 
   async createFolder(parentId, name) {
-    const base = parentId ? `/drives/${this.drive.id}/items/${parentId}` : `/drives/${this.drive.id}/root`;
+    const base = this._folderBase(parentId);
     return this._fetch(`${base}/children`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -160,7 +187,7 @@ export class GraphLibrary {
 
   // Sube un archivo. onProgress(0..1).
   async upload(parentId, file, onProgress = () => {}) {
-    const parent = parentId ? `/drives/${this.drive.id}/items/${parentId}` : `/drives/${this.drive.id}/root`;
+    const parent = this._folderBase(parentId);
     const path = encodeURIComponent(file.name);
     if (file.size <= CONFIG.simpleUploadMaxBytes) {
       const r = await this._fetch(`${parent}:/${path}:/content?@microsoft.graph.conflictBehavior=rename`, {
@@ -221,7 +248,14 @@ export class GraphLibrary {
     const full = await this._batch(ids.map((id) => ({
       id, url: `/drives/${this.drive.id}/items/${id}?$select=${ITEM_SELECT}&$expand=listItem($expand=fields)`,
     })));
-    return Promise.all(ids.filter((id) => full.has(id)).map((id) => this._normalize(full.get(id))));
+    const items = await Promise.all(ids.filter((id) => full.has(id)).map((id) => this._normalize(full.get(id))));
+    // La búsqueda es de toda la biblioteca: se dejan sólo los resultados dentro del proyecto.
+    return items.filter((i) => i.id !== this.rootId).flatMap((i) => {
+      let p = i.parentPath;
+      try { p = decodeURIComponent(p); } catch { /* ruta sin codificar */ }
+      const rel = this._relPath(p);
+      return rel === null ? [] : [{ ...i, parentPath: rel }];
+    });
   }
 
   // URL embebible de vista previa (Office, PDF, imágenes...). Caduca a los pocos minutos.
@@ -302,39 +336,61 @@ export class MockLibrary {
       return it;
     };
     this.items = [];
-    const ing = mk(null, "Ingeniería", { isFolder: true, version: "", modifiedBy: "Carlos Ruiz" });
-    const qa = mk(null, "Calidad", { isFolder: true, version: "" });
-    mk(null, "Contratos", { isFolder: true, version: "" });
+    // Carpetas de proyecto (ids "p…" para no mover los ids "m…" de los documentos).
+    const fold = (id, parent, name) => this.items.push({ id, parent, name, isFolder: true, size: 0, mimeType: "",
+      webUrl: "#", modified: d(40), modifiedBy: "Ana Pérez", version: "", status: "", reviewer: "" });
+    fold("p1", null, "Proyectos"); fold("p2", "p1", "PRY01"); fold("p3", "p1", "PRY02"); fold("p4", null, "General");
+    const P1 = "p2";
+    const ing = mk(P1, "Ingeniería", { isFolder: true, version: "", modifiedBy: "Carlos Ruiz" });
+    const qa = mk(P1, "Calidad", { isFolder: true, version: "" });
+    mk(P1, "Contratos", { isFolder: true, version: "" });
     const planos = mk(ing.id, "Planos", { isFolder: true, version: "" });
-    mk(null, "Procedimiento general PR-001.pdf", { size: 482133, mimeType: "application/pdf", version: "3.0", status: "Aprobado", reviewer: "María López" });
-    mk(null, "Matriz de riesgos.xlsx", { size: 88211, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", version: "1.4", status: "En revisión", reviewer: "Carlos Ruiz" });
+    mk(P1, "Procedimiento general PR-001.pdf", { size: 482133, mimeType: "application/pdf", version: "3.0", status: "Aprobado", reviewer: "María López" });
+    mk(P1, "Matriz de riesgos.xlsx", { size: 88211, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", version: "1.4", status: "En revisión", reviewer: "Carlos Ruiz" });
     mk(ing.id, "Memoria de cálculo MC-104.pdf", { size: 2311200, mimeType: "application/pdf", version: "2.1", status: "En revisión", reviewer: "María López" });
     mk(ing.id, "Especificación técnica ET-22.docx", { size: 145002, mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", version: "0.3", status: "Borrador", reviewer: "" });
     mk(planos.id, "P-001 Planta general.pdf", { size: 5120333, mimeType: "application/pdf", version: "4.0", status: "Aprobado", reviewer: "Jorge Díaz" });
-    mk(planos.id, "P-002 Cortes.pdf", { size: 3220111, mimeType: "application/pdf", version: "1.0", status: "Rechazado", reviewer: "Jorge Díaz" });
+    mk(planos.id, "P-002 Cortes.pdf", { size: 3220111, mimeType: "application/pdf", version: "1.0", status: "Obsoleto", reviewer: "Jorge Díaz" });
     mk(qa.id, "Plan de calidad PC-01.pdf", { size: 901233, mimeType: "application/pdf", version: "2.0", status: "Aprobado", reviewer: "Ana Pérez" });
+    mk("p3", "Estudio de cargas EC-01.pdf", { size: 733001, mimeType: "application/pdf", version: "1.0", status: "En revisión", reviewer: "Jorge Díaz" });
+    mk("p3", "Diagrama unilineal DU-01.pdf", { size: 1290001, mimeType: "application/pdf", version: "0.2", status: "Borrador", reviewer: "" });
+    mk("p4", "Política de calidad.pdf", { size: 210443, mimeType: "application/pdf", version: "5.0", status: "Aprobado", reviewer: "Ana Pérez" });
     this._n = () => "m" + ++n;
   }
-  async connect() {
-    return {
-      site: { displayName: "Documentación (demo)", webUrl: "#" },
-      drive: { name: "Documentos", webUrl: "#" },
-    };
+  async connect(project = null) {
+    await new Promise((r) => setTimeout(r, 60));
+    this.rootId = null;
+    const folder = (project?.carpeta || "").replace(/^\/+|\/+$/g, "");
+    if (folder) {
+      let cur = null;
+      for (const part of folder.split("/")) {
+        const next = this.items.find((i) => i.parent === cur && i.isFolder && i.name.toLowerCase() === part.toLowerCase());
+        if (!next) throw new Error(`No existe la carpeta "${folder}" en la biblioteca "Documentos". Créala en SharePoint o corrige /config/proyectos.js.`);
+        cur = next.id;
+      }
+      this.rootId = cur;
+    }
+    return { site: { displayName: "Documentación (demo)", webUrl: "#" }, drive: { name: "Documentos", webUrl: "#" }, folder };
+  }
+  _inRoot(it) {
+    if (!this.rootId) return true;
+    for (let p = it.parent; p; p = this.items.find((i) => i.id === p)?.parent) if (p === this.rootId) return true;
+    return false;
   }
   _count(id) { return this.items.filter((i) => i.parent === id).length; }
   async listChildren(folderId) {
     await new Promise((r) => setTimeout(r, 150));
-    return this.items.filter((i) => i.parent === (folderId || null)).map((i) => this._pub(i));
+    return this.items.filter((i) => i.parent === (folderId || this.rootId || null)).map((i) => this._pub(i));
   }
   async createFolder(parentId, name) {
-    const it = { id: this._n(), parent: parentId || null, name, isFolder: true, size: 0, mimeType: "",
+    const it = { id: this._n(), parent: parentId || this.rootId || null, name, isFolder: true, size: 0, mimeType: "",
       webUrl: "#", modified: new Date().toISOString(), modifiedBy: "Usuario Demo", version: "", status: "", reviewer: "" };
     this.items.push(it);
     return it;
   }
   async upload(parentId, file, onProgress = () => {}) {
     for (let p = 0.25; p <= 1; p += 0.25) { await new Promise((r) => setTimeout(r, 120)); onProgress(p); }
-    const it = { id: this._n(), parent: parentId || null, name: file.name, isFolder: false, size: file.size,
+    const it = { id: this._n(), parent: parentId || this.rootId || null, name: file.name, isFolder: false, size: file.size,
       mimeType: file.type, webUrl: "#", modified: new Date().toISOString(), modifiedBy: "Usuario Demo",
       version: "1.0", status: "Borrador", reviewer: "", _blob: file };
     this.items.push(it);
@@ -342,13 +398,13 @@ export class MockLibrary {
   }
   _pathOf(it) {
     const parts = [];
-    for (let p = this.items.find((i) => i.id === it.parent); p; p = this.items.find((i) => i.id === p.parent)) parts.unshift(p.name);
+    for (let p = this.items.find((i) => i.id === it.parent); p && p.id !== this.rootId; p = this.items.find((i) => i.id === p.parent)) parts.unshift(p.name);
     return parts.join("/");
   }
   async search(text) {
     await new Promise((r) => setTimeout(r, 150));
     const q = text.toLowerCase();
-    return this.items.filter((i) => [i.name, i.status, i.reviewer].some((v) => String(v).toLowerCase().includes(q)))
+    return this.items.filter((i) => this._inRoot(i) && [i.name, i.status, i.reviewer].some((v) => String(v).toLowerCase().includes(q)))
       .map((i) => ({ ...this._pub(i), parentPath: this._pathOf(i) }));
   }
   async commentCounts(ids) {
@@ -372,7 +428,7 @@ export class MockLibrary {
         Codigo: `ABS-PRY01-${["MEC", "ELE", "CIV"][n % 3]}-${ext === "pdf" ? "PL" : "DOC"}-${String(n).padStart(4, "0")}`,
         Title: it.name.replace(/\.[^.]+$/, ""), Revision: it.status === "Aprobado" ? String(Math.max(0, Math.floor(Number(it.version)) - 1)) : "A",
         Proyecto: "PRY01", Disciplina: ["Mecánica", "Eléctrica", "Civil"][n % 3], TipoDocumento: tipos[ext] || "Informe",
-        MotivoRevision: "", Aprobador: it.status === "Aprobado" ? { LookupValue: "Jorge Díaz" } : null,
+        MotivoRevision: "", Aprobador: it.status === "Aprobado" ? "jorge.diaz@abscontrol.cl" : "", Revisor: it.reviewer,
         FechaAprobacion: it.status === "Aprobado" ? it.modified : null,
       };
     }

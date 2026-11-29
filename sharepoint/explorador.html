@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="styles.css">
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa sharepoint/config.js')"></script>
+  <!-- Proyectos y su carpeta raíz, compartido con el control documental: define window.ABSOLUTE_PROYECTOS -->
+  <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
 </head>
 <body>
   <header class="topbar">
@@ -16,6 +18,10 @@
         <div class="title">Biblioteca de documentos</div>
         <div class="subtitle" id="siteName">Conectando…</div>
       </div>
+    </div>
+    <div class="project-pick">
+      <label for="projectSelect" class="sr">Proyecto</label>
+      <select id="projectSelect" hidden></select>
     </div>
     <div class="user">
       <span id="userName"></span>

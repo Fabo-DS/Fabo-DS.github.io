@@ -26,6 +26,9 @@ button, input, select { font: inherit; color: inherit; }
 .logo { font-size: 22px; color: var(--accent); }
 .title { font-weight: 600; font-size: 16px; }
 .subtitle { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-pick { flex: 0 1 auto; min-width: 0; margin-left: auto; }
+.project-pick select { max-width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface); font-weight: 600; }
 .user { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 
 main { max-width: 1200px; margin: 0 auto; padding: 16px 20px 80px; }
@@ -156,6 +159,9 @@ table.files { width: 100%; border-collapse: collapse; }
   .files td.c-actions { grid-column: 1 / -1; }
   .actions { justify-content: flex-start; }
   .user #userName { display: none; }
+  .topbar { flex-wrap: wrap; }
+  .project-pick { order: 3; flex-basis: 100%; margin-left: 0; }
+  .project-pick select { width: 100%; }
   .lbl { display: none; }
   .preview-body { flex-direction: column; }
   .versions { width: auto; border-left: 0; border-top: 1px solid var(--line); max-height: 45%; }

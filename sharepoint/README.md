@@ -1,10 +1,26 @@
-# Explorador de biblioteca SharePoint (v4)
+# Explorador de biblioteca SharePoint (v5)
 
 Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de documentos de SharePoint con Microsoft Graph.
 
 **Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint, **búsqueda en toda la biblioteca** (Enter en el buscador; Esc vuelve), **vista previa rápida** (clic en el nombre; Office, PDF e imágenes vía `driveItem: preview`), **panel de propiedades** (Código, Título, Proyecto, Disciplina, Tipo, Motivo editables; Revisión, Aprobador y Fecha de aprobación de solo lectura), botón **Enviar a revisión** (Borrador → En revisión, que dispara Power Automate), **renombrar** y **eliminar** (a la papelera del sitio), **historial de versiones** (botón 🕘 en la vista previa; descarga de versiones anteriores), **contador de comentarios 💬** por PDF y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
 
 **Demo sin tenant:** `explorador.html?demo=1` usa datos simulados en memoria.
+
+## Carpeta por proyecto
+
+Arriba a la derecha se elige el proyecto. Cada proyecto apunta a una carpeta raíz de SharePoint y el explorador sólo muestra esa carpeta y sus subcarpetas; la búsqueda, la subida y las carpetas nuevas quedan dentro de ella. El proyecto elegido se guarda en la URL (`?proyecto=PRY01`) y en el navegador. "Toda la biblioteca" se puede ocultar con `allowWholeLibrary: false`.
+
+Los proyectos se definen en **`/config/proyectos.js`** (compartido con el control documental):
+
+```js
+window.ABSOLUTE_PROYECTOS = [
+  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01" },
+  // sitio y biblioteca son opcionales, por si un proyecto vive en otro sitio:
+  { codigo: "PRY03", nombre: "Otro", carpeta: "Documentos PRY03", sitio: "/sites/PRY03", biblioteca: "Documentos" },
+];
+```
+
+Si la carpeta no existe, el explorador lo dice en vez de mostrar otra cosa.
 
 ## Puesta en marcha
 
@@ -40,7 +56,7 @@ Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), con
 
 ## Limitaciones conocidas
 
-- Revisor y Aprobador (columnas de persona) se muestran pero no se editan desde la web todavía.
+- Revisor y Aprobador son columnas de texto con correos separados por `;` (acordado con el control documental), editables en el panel.
 - Renombrar y eliminar sólo para archivos, no para carpetas.
 
 - Al abrir una carpeta desde resultados de búsqueda, la ruta muestra `…/Carpeta` (Graph no da los ids de las carpetas padre sin llamadas extra).

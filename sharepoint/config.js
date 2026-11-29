@@ -11,6 +11,12 @@ export const CONFIG = {
   sitePath: "",                                     // [SUPUESTO] "" = sitio raíz; p. ej. "/sites/Documentacion"
   libraryName: "Documentos",                        // [SUPUESTO] nombre visible de la biblioteca
 
+  // Proyectos: normalmente vienen de /config/proyectos.js (window.ABSOLUTE_PROYECTOS),
+  // compartido con el control documental. Esta lista es sólo respaldo.
+  projects: [],
+  // Mostrar también la opción "Toda la biblioteca" en el selector de proyecto.
+  allowWholeLibrary: true,
+
   // Permisos delegados de Microsoft Graph.
   scopes: ["Files.ReadWrite.All", "Sites.ReadWrite.All"],
 
@@ -19,7 +25,7 @@ export const CONFIG = {
   columns: {
     version: "_UIVersionString", // columna estándar de SharePoint
     status: "Estado",            // [SUPUESTO] columna de opción
-    reviewer: "Revisor",         // [SUPUESTO] columna de persona
+    reviewer: "Revisor",         // texto: correos separados por ";" (acordado con el flujo)
   },
 
   // Propiedades del panel, según el diseño de control documental.
@@ -32,8 +38,9 @@ export const CONFIG = {
     { key: "Proyecto", label: "Proyecto", editable: true },
     { key: "Disciplina", label: "Disciplina", editable: true },
     { key: "TipoDocumento", label: "Tipo de documento", editable: true },
+    { key: "Revisor", label: "Revisores (correos separados por ;)", editable: true },
     { key: "MotivoRevision", label: "Motivo de la revisión", editable: true, multiline: true },
-    { key: "Aprobador", label: "Aprobador", editable: false, person: true },
+    { key: "Aprobador", label: "Aprobador (correo)", editable: true },
     { key: "FechaAprobacion", label: "Fecha de aprobación", editable: false, date: true },
   ],
   codeColumn: "Codigo", // se muestra junto al nombre del archivo
