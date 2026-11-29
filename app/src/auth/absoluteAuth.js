@@ -1,0 +1,37 @@
+import { InteractionRequiredAuthError } from "@azure/msal-browser";
+import { loginRequest } from "./config.js";
+
+/**
+ * API pública de autenticación compartida con otros módulos del sitio.
+ * Contrato acordado con el explorador de SharePoint:
+ *   window.AbsoluteAuth.getAccount()      -> cuenta o null
+ *   window.AbsoluteAuth.login()           -> Promise
+ *   window.AbsoluteAuth.logout()          -> Promise
+ *   window.AbsoluteAuth.getToken(scopes)  -> Promise<string> (silencioso; si falla, interactivo)
+ */
+export function createAbsoluteAuth(msal) {
+  const getAccount = () => msal.getActiveAccount() || msal.getAllAccounts()[0] || null;
+
+  return {
+    getAccount,
+    login: () => msal.loginRedirect(loginRequest),
+    logout: () => msal.logoutRedirect({ account: getAccount() }),
+    async getToken(scopes = loginRequest.scopes) {
+      const account = getAccount();
+      if (!account) {
+        await msal.loginRedirect({ scopes });
+        return new Promise(() => {}); // la página navega a Microsoft
+      }
+      try {
+        const result = await msal.acquireTokenSilent({ scopes, account });
+        return result.accessToken;
+      } catch (error) {
+        if (error instanceof InteractionRequiredAuthError) {
+          await msal.acquireTokenRedirect({ scopes, account });
+          return new Promise(() => {});
+        }
+        throw error;
+      }
+    },
+  };
+}

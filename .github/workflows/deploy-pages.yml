@@ -1,0 +1,58 @@
+# Publica el sitio en GitHub Pages:
+#  - todo lo de la raíz del repo (demos VR, /config, /sharepoint, ...) tal cual
+#  - la SPA de /app compilada en /plataforma/
+# Requisito (una sola vez): Settings > Pages > Build and deployment > Source = "GitHub Actions".
+name: Desplegar en GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Compilar la plataforma (Vite)
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Armar el sitio
+        run: |
+          mkdir -p _site
+          tar --exclude=./.git --exclude=./.github --exclude=./app --exclude=./_site -cf - . | tar -xf - -C _site
+          mkdir -p _site/plataforma
+          cp -r app/dist/. _site/plataforma/
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
