@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa sharepoint/config.js')"></script>
   <!-- Proyectos y su carpeta raíz, compartido con el control documental: define window.ABSOLUTE_PROYECTOS -->
   <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
+  <!-- Usuarios y roles (Visita, Ingeniero, Jefe de proyecto, Administrador): define window.ABSOLUTE_ROLES -->
+  <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
 </head>
 <body>
   <header class="topbar">
@@ -22,10 +24,16 @@
     <div class="project-pick">
       <label for="projectSelect" class="sr">Proyecto</label>
       <select id="projectSelect" hidden></select>
-      <button id="btnProjects" class="btn ghost" title="Agregar o editar proyectos">⚙<span class="lbl"> Proyectos</span></button>
+      <button id="btnProjects" class="btn ghost" title="Agregar o editar proyectos" hidden>⚙<span class="lbl"> Proyectos</span></button>
+      <button id="btnUsers" class="btn ghost" title="Usuarios, roles y proyectos asignados" hidden>👥<span class="lbl"> Usuarios</span></button>
+      <button id="btnRequests" class="btn ghost" title="Solicitudes de borrado" hidden>🗑<span class="lbl"> Solicitudes</span><span id="reqCount" class="count" hidden></span></button>
     </div>
     <div class="user">
+      <label id="actAsWrap" class="act-as" hidden title="Actuar como (demo)">Demo:
+        <select id="actAs" aria-label="Actuar como (demo)"></select>
+      </label>
       <span id="userName"></span>
+      <span id="userRole" class="role-badge" hidden></span>
       <button id="btnLogin" class="btn" hidden>Iniciar sesión</button>
       <button id="btnLogout" class="btn ghost" hidden>Salir</button>
     </div>
@@ -45,8 +53,8 @@
         <option value="">Todos los estados</option>
       </select>
       <span class="spacer"></span>
-      <button id="btnNewFolder" class="btn ghost">＋ Carpeta</button>
-      <label class="btn primary" for="fileInput">⇪ Subir</label>
+      <button id="btnNewFolder" class="btn ghost" hidden>＋ Carpeta</button>
+      <label id="btnUpload" class="btn primary" for="fileInput" hidden>⇪ Subir</label>
       <input id="fileInput" type="file" multiple hidden>
     </div>
 
@@ -100,8 +108,8 @@
         <div id="propsStatus" class="props-status"></div>
         <form id="propsForm" class="props-form"></form>
         <div class="props-foot">
-          <button id="propsRename" class="btn ghost" type="button">✎ Renombrar</button>
-          <button id="propsDelete" class="btn ghost danger" type="button">🗑 Eliminar</button>
+          <button id="propsRename" class="btn ghost" type="button" hidden>✎ Renombrar</button>
+          <button id="propsDelete" class="btn ghost danger" type="button" hidden>🗑 Eliminar</button>
         </div>
       </aside>
       <aside id="versionsPanel" class="versions" hidden>
@@ -136,6 +144,50 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=6"></script>
+  <dialog id="usersDlg" class="projects" aria-labelledby="usersTitle">
+    <div class="preview-head">
+      <div class="preview-title" id="usersTitle">Usuarios y roles</div>
+      <button id="usersClose" class="btn" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="proj-body">
+      <div id="usersNote" class="banner" hidden></div>
+      <ul id="rolesHelp" class="roles-help"></ul>
+      <ul id="userRows" class="proj-list"></ul>
+      <form id="userForm" class="props-form proj-form" autocomplete="off">
+        <div class="versions-head" id="userFormTitle">Agregar usuario</div>
+        <input type="hidden" name="id">
+        <label>Nombre<input name="nombre" required placeholder="Ana Pérez"></label>
+        <label>Correo de Microsoft 365<input name="correo" type="email" required placeholder="ana.perez@abscontrol.cl"></label>
+        <label>Rol<select name="rol" required></select></label>
+        <fieldset id="userProjects" class="proj-checks">
+          <legend>Proyectos asignados</legend>
+          <div id="userProjectsList"></div>
+        </fieldset>
+        <div class="row-actions">
+          <button class="btn primary" type="submit">Guardar</button>
+          <button id="userCancel" class="btn ghost" type="button" hidden>Cancelar</button>
+          <span id="userMsg" class="muted"></span>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="requestsDlg" class="projects" aria-labelledby="reqTitle">
+    <div class="preview-head">
+      <div class="preview-title" id="reqTitle">Solicitudes de borrado</div>
+      <button id="reqClose" class="btn" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="proj-body">
+      <div id="reqNote" class="banner" hidden></div>
+      <div class="versions-head">Pendientes de aprobación</div>
+      <ul id="reqPending" class="proj-list"></ul>
+      <details>
+        <summary class="muted">Resueltas recientemente</summary>
+        <ul id="reqDone" class="proj-list"></ul>
+      </details>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>

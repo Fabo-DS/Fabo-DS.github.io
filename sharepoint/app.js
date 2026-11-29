@@ -2,6 +2,10 @@ import { CONFIG } from "./config.js";
 import { getAuth, demoAuth } from "./auth.js";
 import { GraphLibrary, MockLibrary } from "./graph.js";
 import { ProjectRegistry, MockProjectRegistry } from "./proyectos.js";
+import {
+  ROLES, ROLE_LIST, ROLE_INFO, REQUEST, RoleRegistry, MockRoleRegistry, DEMO_USERS,
+  permissions, visibleProjects, canResolveRequest, sameCode,
+} from "./roles.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -16,7 +20,16 @@ const state = {
   comments: new Map(), // itemId -> nº de comentarios en el visor PDF
   projects: [],        // [{codigo, nombre, carpeta, sitio?, biblioteca?}]
   project: null,       // proyecto activo (null = toda la biblioteca)
+  allProjects: [],     // todos los proyectos (los ve el administrador)
+  roles: null,         // RoleRegistry
+  me: null,            // { email, name, role, projects[] }
+  users: [],
+  requests: [],        // solicitudes de borrado
 };
+
+// Lo que puede hacer el usuario en el proyecto activo.
+const can = () => permissions(state.me, state.project);
+const pendingFor = (itemId) => state.requests.find((r) => r.estado === REQUEST.PENDING && r.itemId === itemId);
 
 // ---------- utilidades ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -63,6 +76,9 @@ const DEMO_PROJECTS = [
   { codigo: "GEN", nombre: "General / corporativo", carpeta: "General" },
 ];
 
+// "Toda la biblioteca" sólo para administradores.
+const wholeLibraryAllowed = () => permissions(state.me, null).wholeLibrary && (CONFIG.allowWholeLibrary || !state.projects.length);
+
 function savedProjectCode() {
   const q = new URLSearchParams(location.search).get("proyecto");
   if (q) return q;
@@ -71,10 +87,10 @@ function savedProjectCode() {
 function renderProjectSelect() {
   const sel = $("projectSelect");
   const opts = state.projects.map((p) => `<option value="${esc(p.codigo)}">${esc(projLabel(p))}</option>`);
-  if (CONFIG.allowWholeLibrary || !state.projects.length) opts.push(`<option value="${ALL}">Toda la biblioteca</option>`);
+  if (wholeLibraryAllowed()) opts.push(`<option value="${ALL}">Toda la biblioteca</option>`);
   sel.innerHTML = opts.join("");
   sel.value = state.project?.codigo || ALL;
-  sel.hidden = state.projects.length === 0 && !CONFIG.allowWholeLibrary;
+  sel.hidden = opts.length === 0;
 }
 // Conecta con el sitio/biblioteca/carpeta del proyecto activo.
 async function connectProject() {
@@ -92,6 +108,8 @@ async function switchProject(code) {
   u.hash = "";
   history.replaceState(null, "", u);
   state.path = []; state.query = ""; $("search").value = ""; $("statusFilter").value = "";
+  applyPermissions();
+  if (!state.project && !wholeLibraryAllowed()) { noProjects(); return; }
   if (!DEMO) state.lib = new GraphLibrary(state.auth); // cachés por sitio
   try {
     await connectProject();
@@ -125,7 +143,7 @@ function renderProjectsDlg() {
   } else { note.hidden = true; }
   const canEdit = reg.status === "ok";
   $("projForm").querySelectorAll("input,button").forEach((el) => { el.disabled = !canEdit; });
-  $("projRows").innerHTML = state.projects.length ? state.projects.map((p) => `<li>
+  $("projRows").innerHTML = state.allProjects.length ? state.allProjects.map((p) => `<li>
       <div class="pinfo"><b>${esc(projLabel(p))}</b> <span class="code">${esc(p.codigo)}</span>
         <div class="muted purl">${esc(p.url || [p.sitio, p.biblioteca, p.carpeta].filter(Boolean).join(" / "))}</div></div>
       ${p.origen === "lista" ? `<div class="pact">
@@ -151,7 +169,7 @@ async function saveProjectForm(e) {
   const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value };
   msg.className = "muted"; msg.textContent = "Comprobando la carpeta…";
   try {
-    const saved = await state.registry.save(data, state.projects.filter((p) => p.origen === "lista"));
+    const saved = await state.registry.save(data, state.allProjects.filter((p) => p.origen === "lista"));
     await reloadProjects(saved.codigo);
     renderProjectsDlg(); resetProjectForm();
     msg.textContent = `✓ Guardado: ${saved.nombre}`;
@@ -169,9 +187,9 @@ async function projectsDlgClick(e) {
     return;
   }
   const edit = t.closest("[data-pedit]"), del = t.closest("[data-pdel]");
-  if (edit) resetProjectForm(state.projects.find((p) => p.id === edit.dataset.pedit));
+  if (edit) resetProjectForm(state.allProjects.find((p) => p.id === edit.dataset.pedit));
   if (del) {
-    const p = state.projects.find((x) => x.id === del.dataset.pdel);
+    const p = state.allProjects.find((x) => x.id === del.dataset.pdel);
     if (!confirm(`¿Quitar el proyecto "${p.nombre}" de la plataforma?\nLa carpeta y sus documentos en SharePoint no se tocan.`)) return;
     try {
       await state.registry.remove(p.id);
@@ -183,7 +201,8 @@ async function projectsDlgClick(e) {
 
 // Relee los proyectos. selectCode: undefined = quedarse en el actual; null = el primero; código = ese.
 async function reloadProjects(selectCode) {
-  state.projects = await state.registry.load();
+  state.allProjects = await state.registry.load();
+  state.projects = visibleProjects(state.me, state.allProjects);
   if (selectCode !== undefined) {
     renderProjectSelect();
     return switchProject(selectCode ?? (state.projects[0]?.codigo || ALL));
@@ -242,6 +261,8 @@ function renderRows() {
       ? `<a class="cmt" href="${esc(vurl)}" title="${n} comentario(s) en el visor">💬 ${n}</a>`
       : `<span class="cmt" title="${n} comentario(s) en el visor">💬 ${n}</span>`) : "";
     const code = it.code ? `<span class="code">${esc(it.code)}</span>` : "";
+    const pend = !it.isFolder && pendingFor(it.id)
+      ? `<span class="badge rej pend" title="Solicitado por ${esc(pendingFor(it.id).solicitanteNombre)}">🕒 Borrado pendiente</span>` : "";
     const path = state.query ? `<div class="path muted">${esc(it.parentPath ? "/" + it.parentPath : "/")}</div>` : "";
     const viewer = isPdf && vurl
       ? `<a class="icon-btn" title="Abrir en visor con comentarios" href="${esc(vurl)}">✎ Comentar</a>` : "";
@@ -251,7 +272,7 @@ function renderRows() {
         <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓<span class="lbl"> Descargar</span></button>
         ${it.webUrl && it.webUrl !== "#" ? `<a class="icon-btn" href="${esc(it.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}`;
     return `<tr>
-      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${path}</div></div></td>
+      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${pend}${path}</div></div></td>
       <td class="c-meta c-version">${esc(it.version) || (it.isFolder ? "" : "—")}</td>
       <td class="c-meta">${it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : ""}</td>
       <td class="c-meta">${esc(it.reviewer)}</td>
@@ -389,7 +410,9 @@ async function renderProps() {
   const it = state.items.find((i) => i.id === state.previewId);
   if (!it) return;
   const form = $("propsForm"), f = it.fields || {};
-  const canSubmit = it.status === CONFIG.workflow.draft || !it.status;
+  const perm = can();
+  const canSubmit = perm.submitReview && (it.status === CONFIG.workflow.draft || !it.status);
+  applyItemActions(it);
   $("propsStatus").innerHTML =
     (it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : '<span class="muted">Sin estado</span>') +
     (it.reviewer ? `<span class="muted">Revisor: ${esc(it.reviewer)}</span>` : "") +
@@ -404,7 +427,7 @@ async function renderProps() {
     if (p.person) v = await state.lib.personName(f, p.key);
     if (p.date) v = v ? fmtDate(v) : "";
     const def = defs.get(p.key);
-    const ro = !p.editable || def?.readOnly || p.person || p.date;
+    const ro = !perm.editProps || !p.editable || def?.readOnly || p.person || p.date;
     const dis = ro ? " disabled" : "";
     let input;
     if (def?.choices && !ro) {
@@ -417,12 +440,14 @@ async function renderProps() {
     }
     return `<label>${esc(p.label)}${ro ? " · automático" : ""}${input}</label>`;
   }));
-  form.innerHTML = rows.join("") +
-    '<div class="row-actions"><button class="btn primary" type="submit">Guardar</button><span id="propsMsg" class="muted"></span></div>';
+  form.innerHTML = rows.join("") + (perm.editProps
+    ? '<div class="row-actions"><button class="btn primary" type="submit">Guardar</button><span id="propsMsg" class="muted"></span></div>'
+    : '<div class="note muted">Tu rol sólo permite ver este documento.</div>');
 }
 
 async function saveProps(e) {
   e.preventDefault();
+  if (!can().editProps) return;
   const it = state.items.find((i) => i.id === state.previewId);
   const patch = {};
   for (const el of $("propsForm").querySelectorAll("[name]:not([disabled])")) {
@@ -451,6 +476,7 @@ async function submitForReview() {
 }
 
 async function renameItem() {
+  if (!can().rename) return;
   const it = state.items.find((i) => i.id === state.previewId);
   const name = prompt("Nuevo nombre:", it.name)?.trim();
   if (!name || name === it.name) return;
@@ -463,12 +489,248 @@ async function renameItem() {
 
 async function deleteItem() {
   const it = state.items.find((i) => i.id === state.previewId);
+  const mode = can().delete;
+  if (!mode || pendingFor(it.id)) return;
+  if (mode === "request") return requestDeletion(it);
   if (!confirm(`¿Eliminar "${it.name}"?\nIrá a la papelera de reciclaje del sitio de SharePoint, desde donde se puede restaurar.`)) return;
   try {
     await state.lib.remove(it.id);
     $("preview").close();
     load();
   } catch (err) { alert("No se pudo eliminar: " + err.message); }
+}
+
+// Ingeniero: el borrado queda pendiente hasta que el jefe de proyecto lo apruebe.
+async function requestDeletion(it) {
+  const motivo = prompt(`Solicitar el borrado de "${it.name}".\nEl jefe de proyecto debe aprobarlo; mientras tanto el archivo sigue disponible.\n\nMotivo:`);
+  if (motivo === null) return;
+  try {
+    const ruta = [rootLabel(), ...state.path.map((p) => p.name)].join(" / ");
+    await state.roles.createRequest({
+      nombre: it.name, proyecto: state.project?.codigo || "", driveId: state.lib.drive?.id || "demo",
+      itemId: it.id, ruta, webUrl: it.webUrl && it.webUrl !== "#" ? it.webUrl : "", motivo: motivo.trim(),
+    }, state.me);
+    await loadRequests();
+    renderRows(); applyItemActions(it);
+    toast("Solicitud enviada al jefe de proyecto.");
+  } catch (err) { alert("No se pudo enviar la solicitud: " + err.message); }
+}
+
+// Botones Renombrar / Eliminar del panel de propiedades según el rol.
+function applyItemActions(it) {
+  const perm = can(), pend = pendingFor(it.id), del = $("propsDelete");
+  $("propsRename").hidden = !perm.rename;
+  del.hidden = !perm.delete;
+  del.disabled = !!pend;
+  del.textContent = pend ? "🕒 Borrado solicitado" : perm.delete === "request" ? "🗑 Solicitar borrado" : "🗑 Eliminar";
+  del.title = pend ? `Pendiente de aprobación (lo pidió ${pend.solicitanteNombre})` : "";
+}
+
+let toastTimer;
+function toast(msg) {
+  let t = document.querySelector(".toast");
+  if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  const host = document.querySelector("dialog[open]") || document.body;
+  if (t.parentNode !== host) host.appendChild(t);
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 3500);
+}
+
+// ---------- roles y permisos ----------
+// Muestra u oculta los botones según lo que puede hacer el usuario en el proyecto activo.
+function applyPermissions() {
+  const perm = can(), all = permissions(state.me, null);
+  $("btnUpload").hidden = !perm.upload;
+  $("btnNewFolder").hidden = !perm.createFolder;
+  $("btnProjects").hidden = !all.manageProjects;
+  $("btnUsers").hidden = !all.manageUsers;
+  $("btnRequests").hidden = !all.approveDeletes;
+  $("dropZone").classList.toggle("no-drop", !perm.upload);
+  const rb = $("userRole");
+  rb.hidden = !state.me;
+  if (state.me) {
+    rb.textContent = state.me.provisional ? "Administrador (inicial)" : state.me.role;
+    rb.dataset.role = state.me.role;
+    rb.title = ROLE_INFO[state.me.role] || "";
+  }
+}
+
+function noProjects() {
+  state.items = []; renderBreadcrumb(); renderRows();
+  $("siteName").textContent = "Sin proyectos asignados";
+  $("empty").hidden = true;
+  banner(`Tu usuario (${state.me.email}) tiene el rol ${state.me.role} y todavía no tiene proyectos asignados. Pídele al administrador de la plataforma que te asigne uno.`, true);
+}
+
+async function loadRequests() {
+  state.requests = await state.roles.loadRequests();
+  const mine = state.requests.filter((r) => canResolveRequest(state.me, r));
+  const c = $("reqCount");
+  c.hidden = !mine.length; c.textContent = mine.length;
+  if ($("requestsDlg").open) renderRequests();
+}
+
+// ---------- solicitudes de borrado (jefe de proyecto y administrador) ----------
+function openRequests() {
+  $("requestsDlg").showModal();
+  renderRequests();
+  loadRequests();
+}
+
+function renderRequests() {
+  const note = $("reqNote"), reg = state.roles;
+  note.hidden = reg.requestsReady;
+  if (!reg.requestsReady) note.textContent = reg.requests.status === "missing"
+    ? `Falta la lista "${reg.requests.name}". Un administrador puede crearla desde 👥 Usuarios.`
+    : "No se pudieron leer las solicitudes: " + (reg.requests.error || "error desconocido");
+  const projName = (c) => { const p = state.allProjects.find((x) => sameCode(x.codigo, c)); return p ? projLabel(p) : c || "—"; };
+  const row = (r, actions) => `<li>
+      <div class="pinfo"><b>${esc(r.nombre)}</b> <span class="code">${esc(projName(r.proyecto))}</span>
+        <div class="muted">${esc(r.solicitanteNombre)} · ${fmtDate(r.creado)}${r.motivo ? ` · “${esc(r.motivo)}”` : ""}</div>
+        ${r.ruta ? `<div class="muted purl">${esc(r.ruta)}</div>` : ""}
+        ${r.estado !== REQUEST.PENDING ? `<div class="muted"><span class="badge ${r.estado === REQUEST.APPROVED ? "ok" : "draft"}">${esc(r.estado)}</span> ${esc(r.resueltoPor)} · ${fmtDate(r.fechaResolucion)}${r.comentario ? ` · “${esc(r.comentario)}”` : ""}</div>` : ""}</div>
+      ${actions}
+    </li>`;
+  const pending = state.requests.filter((r) => r.estado === REQUEST.PENDING && canResolveRequest(state.me, r));
+  $("reqPending").innerHTML = pending.length ? pending.map((r) => row(r, `<div class="pact">
+      ${r.webUrl ? `<a class="icon-btn" href="${esc(r.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}
+      <button class="btn primary" data-approve="${esc(r.id)}" type="button">Aprobar y borrar</button>
+      <button class="btn ghost" data-reject="${esc(r.id)}" type="button">Rechazar</button></div>`)).join("")
+    : '<li class="muted">No hay solicitudes pendientes en tus proyectos.</li>';
+  const done = state.requests.filter((r) => r.estado !== REQUEST.PENDING && (permissions(state.me, null).manageUsers || state.me.projects.some((c) => sameCode(c, r.proyecto)))).slice(0, 30);
+  $("reqDone").innerHTML = done.length ? done.map((r) => row(r, "")).join("") : '<li class="muted">Nada todavía.</li>';
+}
+
+async function requestsClick(e) {
+  const a = e.target.closest("[data-approve]"), r = e.target.closest("[data-reject]");
+  if (!a && !r) return;
+  const req = state.requests.find((x) => x.id === (a || r).dataset[a ? "approve" : "reject"]);
+  let comentario = "";
+  if (a && !confirm(`¿Aprobar y borrar "${req.nombre}"?\nIrá a la papelera de reciclaje del sitio, desde donde se puede restaurar.`)) return;
+  if (r) { comentario = prompt(`Rechazar el borrado de "${req.nombre}". Comentario para ${req.solicitanteNombre}:`); if (comentario === null) return; }
+  (a || r).disabled = true;
+  try {
+    await state.roles.resolveRequest(req, !!a, state.me, comentario, deleteDriveItem);
+    await loadRequests();
+    if (a) { toast(`"${req.nombre}" borrado.`); load(); } else { toast("Solicitud rechazada."); renderRows(); }
+  } catch (err) { (a || r).disabled = false; alert("No se pudo resolver la solicitud: " + err.message); }
+}
+
+// Borra un archivo por sus ids de Graph (puede ser de otro proyecto o biblioteca).
+function deleteDriveItem(driveId, itemId) {
+  if (DEMO) return state.lib.remove(itemId);
+  return state.regLib.api(`/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+}
+
+// ---------- usuarios (administrador) ----------
+function openUsers() {
+  $("usersDlg").showModal();
+  $("rolesHelp").innerHTML = ROLE_LIST.map((r) => `<li><b>${esc(r)}</b>: ${esc(ROLE_INFO[r])}</li>`).join("");
+  $("userForm").elements.rol.innerHTML = ROLE_LIST.map((r) => `<option>${esc(r)}</option>`).join("");
+  renderUsers(); resetUserForm();
+}
+
+function renderUsers() {
+  const reg = state.roles, note = $("usersNote");
+  const missing = [reg.users, reg.requests].filter((l) => l.status === "missing").map((l) => `<b>${esc(l.name)}</b>`);
+  let html = "";
+  if (missing.length) {
+    html += `Falta crear ${missing.join(" y ")} en ${esc(reg.location)}.
+      <button id="usersCreateLists" class="btn primary" type="button">Crear listas</button>
+      <div class="muted">Hace falta ser propietario del sitio.</div>`;
+  } else if (reg.users.status === "error") {
+    html += "No se pudo leer la lista de usuarios: " + esc(reg.users.error || "error desconocido");
+  }
+  if (state.me.provisional) {
+    html += `<div>Todavía no hay administradores registrados, por eso entras como administrador provisional.
+      ${reg.ready ? `<button id="usersSelfAdmin" class="btn primary" type="button">Registrarme como administrador</button>` : "Crea las listas y regístrate."}</div>`;
+  }
+  note.hidden = !html; note.innerHTML = html;
+  $("userForm").querySelectorAll("input,select,button").forEach((el) => { el.disabled = !reg.ready; });
+  const projName = (c) => { const p = state.allProjects.find((x) => sameCode(x.codigo, c)); return p ? p.nombre : c; };
+  $("userRows").innerHTML = state.users.length ? [...state.users].sort((a, b) => ROLE_LIST.indexOf(b.rol) - ROLE_LIST.indexOf(a.rol) || a.nombre.localeCompare(b.nombre, "es")).map((u) => `<li>
+      <div class="pinfo"><b>${esc(u.nombre)}</b> <span class="role-badge" data-role="${esc(u.rol)}">${esc(u.rol)}</span>
+        <div class="muted purl">${esc(u.correo)}</div>
+        <div class="muted">${u.rol === ROLES.ADMIN ? "Todos los proyectos" : u.proyectos.length ? esc(u.proyectos.map(projName).join(", ")) : "Sin proyectos asignados"}</div></div>
+      <div class="pact">
+        <button class="icon-btn" data-uedit="${esc(u.id)}" type="button">✎ Editar</button>
+        <button class="icon-btn" data-udel="${esc(u.id)}" type="button">Quitar</button></div>
+    </li>`).join("") : '<li class="muted">Todavía no hay usuarios registrados. Quien no está en la lista entra como Visita sin proyectos.</li>';
+}
+
+function renderUserProjects(selected = []) {
+  const rol = $("userForm").elements.rol.value;
+  $("userProjects").hidden = rol === ROLES.ADMIN;
+  $("userProjects").querySelector("legend").textContent = rol === ROLES.JEFE ? "Proyectos que lleva" : "Proyectos asignados";
+  $("userProjectsList").innerHTML = state.allProjects.length ? state.allProjects.map((p) => `<label class="check">
+      <input type="checkbox" name="proyectos" value="${esc(p.codigo)}"${selected.some((c) => sameCode(c, p.codigo)) ? " checked" : ""}> ${esc(projLabel(p))}</label>`).join("")
+    : '<span class="muted">No hay proyectos. Créalos con ⚙ Proyectos.</span>';
+}
+
+function resetUserForm(u = null) {
+  const f = $("userForm");
+  f.reset();
+  f.elements.id.value = u?.id || "";
+  if (u) { f.elements.nombre.value = u.nombre; f.elements.correo.value = u.correo; f.elements.rol.value = u.rol; }
+  else f.elements.rol.value = ROLES.INGENIERO;
+  renderUserProjects(u?.proyectos || []);
+  $("userFormTitle").textContent = u ? `Editar ${u.nombre}` : "Agregar usuario";
+  $("userCancel").hidden = !u;
+  $("userMsg").textContent = ""; $("userMsg").className = "muted";
+}
+
+async function saveUserForm(e) {
+  e.preventDefault();
+  const f = e.target, msg = $("userMsg");
+  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, correo: f.elements.correo.value, rol: f.elements.rol.value,
+    proyectos: [...f.querySelectorAll("input[name=proyectos]:checked")].map((i) => i.value) };
+  msg.className = "muted"; msg.textContent = "Guardando…";
+  try {
+    const saved = await state.roles.saveUser(data, state.users);
+    await refreshMe();
+    renderUsers(); resetUserForm();
+    $("userMsg").textContent = `✓ Guardado: ${saved.nombre} (${saved.rol})`;
+  } catch (err) { msg.className = "err"; msg.textContent = "✗ " + err.message; }
+}
+
+async function usersDlgClick(e) {
+  const t = e.target;
+  if (t.id === "usersCreateLists") {
+    t.disabled = true; t.textContent = "Creando…";
+    try { await state.roles.createLists(); await refreshMe(); renderUsers(); resetUserForm(); }
+    catch (err) { $("usersNote").insertAdjacentHTML("beforeend", `<div class="err">✗ ${esc(err.message)}</div>`); t.disabled = false; t.textContent = "Crear listas"; }
+    return;
+  }
+  if (t.id === "usersSelfAdmin") {
+    t.disabled = true;
+    try {
+      await state.roles.saveUser({ nombre: state.me.name, correo: state.me.email, rol: ROLES.ADMIN }, state.users);
+      await refreshMe(); renderUsers(); toast("Quedaste registrado como administrador.");
+    } catch (err) { t.disabled = false; $("usersNote").insertAdjacentHTML("beforeend", `<div class="err">✗ ${esc(err.message)}</div>`); }
+    return;
+  }
+  const edit = t.closest("[data-uedit]"), del = t.closest("[data-udel]");
+  if (edit) resetUserForm(state.users.find((u) => u.id === edit.dataset.uedit));
+  if (del) {
+    const u = state.users.find((x) => x.id === del.dataset.udel);
+    if (!confirm(`¿Quitar a ${u.nombre} (${u.correo}) de la plataforma?\nVolverá a entrar como Visita sin proyectos.`)) return;
+    try { await state.roles.removeUser(u.id, state.users); await refreshMe(); renderUsers(); resetUserForm(); }
+    catch (err) { $("userMsg").className = "err"; $("userMsg").textContent = "✗ " + err.message; }
+  }
+}
+
+// Vuelve a leer usuarios y recalcula el rol propio (p. ej. si el admin se cambió a sí mismo).
+async function refreshMe() {
+  const acc = state.account;
+  const { user, users } = await state.roles.whoAmI(acc);
+  state.me = user; state.users = users;
+  state.projects = visibleProjects(state.me, state.allProjects);
+  if (state.project && !state.projects.some((p) => p.codigo === state.project.codigo)) {
+    renderProjectSelect();
+    return switchProject(state.projects[0]?.codigo || ALL);
+  }
+  renderProjectSelect(); applyPermissions(); renderRows();
+  loadRequests().then(renderRows).catch(() => {});
 }
 
 // Recarga la carpeta (o búsqueda) y el panel abierto sin cerrar la vista previa.
@@ -533,6 +795,7 @@ function clearSearch() {
 
 async function uploadFiles(files) {
   if (!files.length) return;
+  if (!can().upload) { banner("Tu rol no permite subir archivos en este proyecto.", true); return; }
   const box = $("uploads"), list = $("uploadList");
   box.hidden = false;
   const folder = currentFolderId();
@@ -553,6 +816,7 @@ async function uploadFiles(files) {
 }
 
 async function newFolder() {
+  if (!can().createFolder) return;
   const name = prompt("Nombre de la nueva carpeta:");
   if (!name?.trim()) return;
   try { await state.lib.createFolder(currentFolderId(), name.trim()); load(); }
@@ -608,7 +872,7 @@ function wire() {
 
   const dz = $("dropZone");
   let depth = 0;
-  dz.addEventListener("dragenter", (e) => { e.preventDefault(); depth++; dz.classList.add("dragging"); });
+  dz.addEventListener("dragenter", (e) => { e.preventDefault(); if (!can().upload) return; depth++; dz.classList.add("dragging"); });
   dz.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; dz.classList.remove("dragging"); } });
   dz.addEventListener("dragover", (e) => e.preventDefault());
   dz.addEventListener("drop", (e) => {
@@ -649,22 +913,43 @@ async function main() {
   state.lib = DEMO ? new MockLibrary() : new GraphLibrary(state.auth);
   if (DEMO) {
     state.registry = new MockProjectRegistry(state.lib, DEMO_PROJECTS);
+    state.roles = new MockRoleRegistry(DEMO_USERS);
   } else {
-    const regLib = new GraphLibrary(state.auth); // sólo para llamadas del registro
-    state.registry = new ProjectRegistry((u, o) => regLib.api(u, o));
+    state.regLib = new GraphLibrary(state.auth); // sólo para llamadas de las listas
+    const api = (u, o) => state.regLib.api(u, o);
+    state.registry = new ProjectRegistry(api);
+    state.roles = new RoleRegistry(api);
   }
   $("siteName").textContent = "Cargando proyectos…";
-  state.projects = await state.registry.load();
+  // En demo, ?como=<correo> elige el usuario simulado (por defecto el administrador).
+  const demoUser = DEMO && (DEMO_USERS.find((u) => u.correo === new URLSearchParams(location.search).get("como")) || DEMO_USERS[0]);
+  state.account = DEMO ? { email: demoUser.correo, name: demoUser.nombre } : { email: acc.username, name: acc.name };
+  const [projects, who] = await Promise.all([state.registry.load(), state.roles.whoAmI(state.account)]);
+  state.allProjects = projects; state.me = who.user; state.users = who.users;
+  state.projects = visibleProjects(state.me, state.allProjects);
+  if (DEMO) setupActAs();
   const saved = savedProjectCode();
-  state.project = saved === ALL && (CONFIG.allowWholeLibrary || !state.projects.length) ? null
+  state.project = saved === ALL && wholeLibraryAllowed() ? null
     : state.projects.find((p) => p.codigo === saved) || state.projects[0] || null;
   renderProjectSelect();
+  applyPermissions();
+  loadRequests().then(() => renderRows());
+  $("btnUsers").addEventListener("click", openUsers);
+  $("usersClose").addEventListener("click", () => $("usersDlg").close());
+  $("userForm").addEventListener("submit", saveUserForm);
+  $("userForm").elements.rol.addEventListener("change", () => renderUserProjects([...$("userForm").querySelectorAll("input[name=proyectos]:checked")].map((i) => i.value)));
+  $("userCancel").addEventListener("click", () => resetUserForm());
+  $("usersDlg").addEventListener("click", usersDlgClick);
+  $("btnRequests").addEventListener("click", openRequests);
+  $("reqClose").addEventListener("click", () => $("requestsDlg").close());
+  $("requestsDlg").addEventListener("click", requestsClick);
   $("projectSelect").addEventListener("change", (e) => switchProject(e.target.value));
   $("btnProjects").addEventListener("click", openProjects);
   $("projClose").addEventListener("click", () => $("projectsDlg").close());
   $("projForm").addEventListener("submit", saveProjectForm);
   $("projCancel").addEventListener("click", () => resetProjectForm());
   $("projectsDlg").addEventListener("click", projectsDlgClick);
+  if (!state.project && !wholeLibraryAllowed()) { noProjects(); return; }
   try {
     await connectProject();
   } catch (e) {
@@ -675,6 +960,28 @@ async function main() {
   }
   state.path = restorePathFromHash();
   load();
+  // Enlace directo desde el portal: ?usuarios=1 abre la administración de usuarios.
+  if (new URLSearchParams(location.search).has("usuarios") && permissions(state.me, null).manageUsers) openUsers();
+}
+
+// Modo demo: cambiar de usuario para ver cada rol.
+function setupActAs() {
+  const sel = $("actAs");
+  sel.innerHTML = DEMO_USERS.map((u) => `<option value="${esc(u.correo)}">${esc(u.nombre)} (${esc(u.rol)})</option>`).join("");
+  $("actAsWrap").hidden = false;
+  sel.value = state.account.email;
+  $("userName").textContent = "";
+  sel.addEventListener("change", async () => {
+    const u = state.users.find((x) => x.correo === sel.value) || DEMO_USERS.find((x) => x.correo === sel.value);
+    state.account = { email: u.correo, name: u.nombre };
+    if ($("preview").open) $("preview").close();
+    await refreshMe();
+    if (!state.project) {
+      if (state.projects.length) return switchProject(state.projects[0].codigo);
+      if (!wholeLibraryAllowed()) return noProjects();
+    }
+    load();
+  });
 }
 
 main();
