@@ -4,13 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa sharepoint/config.js')"></script>
   <!-- Proyectos y su carpeta raíz, compartido con el control documental: define window.ABSOLUTE_PROYECTOS -->
   <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
   <!-- Usuarios y roles (Visita, Ingeniero, Jefe de proyecto, Administrador): define window.ABSOLUTE_ROLES -->
   <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
+  <!-- Logo de la empresa y botón Inicio (página principal), compartido por todos los módulos -->
+  <script src="/config/marca.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -188,6 +190,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>

@@ -39,6 +39,7 @@ body { margin: 0; background: var(--fondo); }
   width: 36px; height: 36px; border-radius: 8px; background: var(--azul); color: #fff;
   display: grid; place-items: center; font-weight: 700;
 }
+.logo-img { background: #fff; padding: 3px; object-fit: contain; box-sizing: border-box; }
 .sesion { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .usuario { color: var(--gris); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
 .contenido { flex: 1; width: 100%; max-width: 1040px; margin: 0 auto; padding: 24px 16px; }

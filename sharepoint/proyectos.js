@@ -184,10 +184,15 @@ export class MockProjectRegistry {
     this.lib = mockLib; this.status = "ok"; this.location = "Demo › Proyectos";
     let n = 0;
     this._id = () => "r" + ++n;
-    this.items = initial.map((p) => ({ id: this._id(), origen: "lista", codigo: p.codigo, nombre: p.nombre,
+    // Un proyecto con archivo: true simula uno de /config/proyectos.js (sólo lectura).
+    this.items = initial.filter((p) => !p.archivo).map((p) => ({ id: this._id(), origen: "lista", codigo: p.codigo, nombre: p.nombre,
       url: `https://demo.sharepoint.com/sites/Demo/Documentos/${p.carpeta}`, carpeta: p.carpeta }));
+    this.fileItems = initial.filter((p) => p.archivo).map((p) => ({ origen: "archivo", codigo: p.codigo, nombre: p.nombre, carpeta: p.carpeta }));
   }
-  async load() { return [...this.items]; }
+  async load() {
+    const codes = new Set(this.items.map((p) => p.codigo.toLowerCase()));
+    return [...this.items, ...this.fileItems.filter((p) => !codes.has(p.codigo.toLowerCase()))];
+  }
   async createList() { this.status = "ok"; }
   async resolveFolder(input) {
     const url = folderUrlFromInput(input);

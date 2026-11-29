@@ -345,7 +345,7 @@ function Encabezado() {
   return (
     <header className="encabezado">
       <div className="marca">
-        <span className="logo" aria-hidden="true">A</span>
+        <LogoMarca />
         <span>
           <strong>Absolute</strong>
           <small>Plataforma documental</small>
@@ -504,4 +504,12 @@ function MicrosoftLogo() {
       <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
     </svg>
   );
+}
+
+// Logo de la empresa desde /config/marca.js; si no carga, la "A" de siempre.
+function LogoMarca() {
+  const marca = typeof window !== "undefined" ? window.ABSOLUTE_MARCA : null;
+  const [fallo, setFallo] = useState(!marca?.logo);
+  if (fallo) return <span className="logo" aria-hidden="true">A</span>;
+  return <img className="logo logo-img" src={marca.logo} alt={marca.nombre || "Absolute"} width="36" height="36" onError={() => setFallo(true)} />;
 }

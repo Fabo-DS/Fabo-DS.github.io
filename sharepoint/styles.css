@@ -214,3 +214,8 @@ details summary { cursor: pointer; padding: 10px 0; }
   .act-as select { max-width: 46vw; }
   .proj-list .pact { flex-wrap: wrap; }
 }
+
+/* Cabecera con muchos botones (Inicio, Proyectos, Usuarios, Solicitudes, usuario):
+   en pantallas medianas se muestran sólo los iconos y, si aún no cabe, pasa a dos filas. */
+.topbar { flex-wrap: wrap; row-gap: 8px; }
+@media (max-width: 1600px) { .project-pick .lbl { display: none; } }

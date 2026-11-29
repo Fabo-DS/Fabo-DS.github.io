@@ -73,7 +73,7 @@ const rootLabel = () => state.project ? projLabel(state.project) : (state.libNam
 const DEMO_PROJECTS = [
   { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01" },
   { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02" },
-  { codigo: "GEN", nombre: "General / corporativo", carpeta: "General" },
+  { codigo: "GEN", nombre: "General / corporativo", carpeta: "General", archivo: true }, // simula /config/proyectos.js
 ];
 
 // "Toda la biblioteca" sólo para administradores.
@@ -147,18 +147,26 @@ function renderProjectsDlg() {
       <div class="pinfo"><b>${esc(projLabel(p))}</b> <span class="code">${esc(p.codigo)}</span>
         <div class="muted purl">${esc(p.url || [p.sitio, p.biblioteca, p.carpeta].filter(Boolean).join(" / "))}</div></div>
       ${p.origen === "lista" ? `<div class="pact">
-        <button class="icon-btn" data-pedit="${esc(p.id)}" type="button">✎ Editar</button>
-        <button class="icon-btn" data-pdel="${esc(p.id)}" type="button">Quitar</button></div>`
-        : '<span class="muted pfile">archivo de configuración</span>'}
+        <button class="icon-btn" data-pfolder="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>📁 Cambiar carpeta</button>
+        <button class="icon-btn" data-pedit="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>✎ Editar</button>
+        <button class="icon-btn" data-pdel="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>Quitar</button></div>`
+        : `<div class="pact"><span class="muted pfile">archivo de configuración</span>
+        <button class="icon-btn" data-pfilefolder="${esc(p.codigo)}" type="button" ${canEdit ? "" : "disabled"}
+          title="Guarda el proyecto en la lista con la carpeta nueva; reemplaza al del archivo">📁 Cambiar carpeta</button></div>`}
     </li>`).join("") : '<li class="muted">Todavía no hay proyectos.</li>';
 }
 
-function resetProjectForm(p = null) {
+// p: proyecto a editar. focusFolder: abre el formulario con el campo de carpeta listo para pegar la nueva URL.
+function resetProjectForm(p = null, focusFolder = false) {
   const f = $("projForm");
   f.reset();
   f.elements.id.value = p?.id || "";
-  if (p) { f.elements.nombre.value = p.nombre; f.elements.codigo.value = p.codigo; f.elements.url.value = p.url; }
-  $("projFormTitle").textContent = p ? `Editar ${p.nombre}` : "Agregar proyecto";
+  if (p) { f.elements.nombre.value = p.nombre; f.elements.codigo.value = p.codigo; f.elements.url.value = p.url || ""; }
+  $("projFormTitle").textContent = !p ? "Agregar proyecto" : focusFolder ? `Cambiar carpeta de ${p.nombre}` : `Editar ${p.nombre}`;
+  if (focusFolder) {
+    f.scrollIntoView({ block: "nearest" });
+    f.elements.url.focus(); f.elements.url.select();
+  }
   $("projCancel").hidden = !p;
   $("projMsg").textContent = ""; $("projMsg").className = "muted";
 }
@@ -187,7 +195,14 @@ async function projectsDlgClick(e) {
     return;
   }
   const edit = t.closest("[data-pedit]"), del = t.closest("[data-pdel]");
+  const folder = t.closest("[data-pfolder]"), fileFolder = t.closest("[data-pfilefolder]");
   if (edit) resetProjectForm(state.allProjects.find((p) => p.id === edit.dataset.pedit));
+  if (folder) resetProjectForm(state.allProjects.find((p) => p.id === folder.dataset.pfolder), true);
+  if (fileFolder) {
+    // Proyecto del archivo de configuración: se guarda en la lista con el mismo código (la lista gana).
+    const p = state.allProjects.find((x) => x.origen !== "lista" && x.codigo === fileFolder.dataset.pfilefolder);
+    if (p) resetProjectForm({ nombre: p.nombre, codigo: p.codigo, url: "" }, true);
+  }
   if (del) {
     const p = state.allProjects.find((x) => x.id === del.dataset.pdel);
     if (!confirm(`¿Quitar el proyecto "${p.nombre}" de la plataforma?\nLa carpeta y sus documentos en SharePoint no se tocan.`)) return;

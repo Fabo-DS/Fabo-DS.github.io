@@ -25,6 +25,10 @@ Los proyectos se guardan en la lista de SharePoint **`Proyectos`** del sitio `/s
 
 Si la lista no existe, el diálogo ofrece **Crear lista** (requiere ser propietario del sitio). También se puede crear a mano en SharePoint con esas columnas de texto. Para agregar proyectos el usuario necesita permiso de edición en la lista. El módulo `sharepoint/proyectos.js` (`ProjectRegistry`) no depende del explorador y lo puede importar el control documental.
 
+### Cambiar la carpeta de un proyecto
+
+En ⚙ Proyectos, **📁 Cambiar carpeta** abre el formulario con el campo de la URL listo para pegar la carpeta nueva; al guardar se comprueba y el explorador pasa a mostrar esa carpeta. En un proyecto que viene de `/config/proyectos.js` el botón lo guarda en la lista con el mismo código, y desde ahí reemplaza al del archivo.
+
 ### Respaldo en archivo
 
 Además de la lista, se leen los proyectos de **`/config/proyectos.js`**, que aparecen como de sólo lectura (si un código está en ambos, gana la lista):
@@ -117,3 +121,7 @@ Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), con
 - La búsqueda devuelve como máximo 50 resultados.
 - Descargar una versión anterior usa `versions/{id}/content`, que redirige a SharePoint. [SUPUESTO] que esa redirección acepta CORS desde el navegador; si no, habrá que abrirla en SharePoint.
 - La vista previa de Graph caduca a los pocos minutos; se vuelve a pedir en cada apertura.
+
+## Logo y botón Inicio
+
+`/config/marca.js` (compartido por el explorador, el control documental, el visor PDF y el portal) define `window.ABSOLUTE_MARCA = { nombre, logo, inicio }` y pone en la cabecera de cada módulo el logo de la empresa y un botón **⌂ Inicio** que lleva a `/plataforma/`. El logo por ahora se toma del sitio público abscontrol.cl; para usar un archivo propio, súbelo a `/config/` y cambia `logo`. Si el logo no carga, se muestra "ABS".
