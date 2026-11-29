@@ -1,6 +1,7 @@
 import { CONFIG } from "./config.js";
 import { getAuth, demoAuth } from "./auth.js";
 import { GraphLibrary, MockLibrary } from "./graph.js";
+import { ProjectRegistry, MockProjectRegistry } from "./proyectos.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -61,10 +62,7 @@ const DEMO_PROJECTS = [
   { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02" },
   { codigo: "GEN", nombre: "General / corporativo", carpeta: "General" },
 ];
-function readProjects() {
-  const list = DEMO ? DEMO_PROJECTS : Array.isArray(window.ABSOLUTE_PROYECTOS) ? window.ABSOLUTE_PROYECTOS : CONFIG.projects;
-  return (list || []).filter((p) => p && p.codigo && p.carpeta);
-}
+
 function savedProjectCode() {
   const q = new URLSearchParams(location.search).get("proyecto");
   if (q) return q;
@@ -76,7 +74,7 @@ function renderProjectSelect() {
   if (CONFIG.allowWholeLibrary || !state.projects.length) opts.push(`<option value="${ALL}">Toda la biblioteca</option>`);
   sel.innerHTML = opts.join("");
   sel.value = state.project?.codigo || ALL;
-  sel.hidden = state.projects.length === 0;
+  sel.hidden = state.projects.length === 0 && !CONFIG.allowWholeLibrary;
 }
 // Conecta con el sitio/biblioteca/carpeta del proyecto activo.
 async function connectProject() {
@@ -87,6 +85,7 @@ async function connectProject() {
 }
 async function switchProject(code) {
   state.project = state.projects.find((p) => p.codigo === code) || null;
+  $("projectSelect").value = state.project?.codigo || ALL;
   try { localStorage.setItem("explorador.proyecto", state.project?.codigo || ALL); } catch { /* sin almacenamiento */ }
   const u = new URL(location.href);
   u.searchParams.set("proyecto", state.project?.codigo || ALL);
@@ -103,6 +102,94 @@ async function switchProject(code) {
     return;
   }
   load();
+}
+
+// ---------- gestionar proyectos ----------
+function openProjects() {
+  $("projectsDlg").showModal();
+  renderProjectsDlg();
+  resetProjectForm();
+}
+
+function renderProjectsDlg() {
+  const reg = state.registry;
+  const note = $("projNote");
+  if (reg.status === "missing") {
+    note.hidden = false;
+    note.innerHTML = `La lista <b>${esc(reg.listName)}</b> todavía no existe en ${esc(reg.hostname + reg.sitePath)}.
+      <button id="projCreateList" class="btn primary" type="button">Crear lista</button>
+      <div class="muted">Hace falta ser propietario del sitio. También puedes crearla a mano (ver README).</div>`;
+  } else if (reg.status === "error") {
+    note.hidden = false;
+    note.textContent = "No se pudo leer la lista de proyectos: " + (reg.error || "error desconocido");
+  } else { note.hidden = true; }
+  const canEdit = reg.status === "ok";
+  $("projForm").querySelectorAll("input,button").forEach((el) => { el.disabled = !canEdit; });
+  $("projRows").innerHTML = state.projects.length ? state.projects.map((p) => `<li>
+      <div class="pinfo"><b>${esc(projLabel(p))}</b> <span class="code">${esc(p.codigo)}</span>
+        <div class="muted purl">${esc(p.url || [p.sitio, p.biblioteca, p.carpeta].filter(Boolean).join(" / "))}</div></div>
+      ${p.origen === "lista" ? `<div class="pact">
+        <button class="icon-btn" data-pedit="${esc(p.id)}" type="button">✎ Editar</button>
+        <button class="icon-btn" data-pdel="${esc(p.id)}" type="button">Quitar</button></div>`
+        : '<span class="muted pfile">archivo de configuración</span>'}
+    </li>`).join("") : '<li class="muted">Todavía no hay proyectos.</li>';
+}
+
+function resetProjectForm(p = null) {
+  const f = $("projForm");
+  f.reset();
+  f.elements.id.value = p?.id || "";
+  if (p) { f.elements.nombre.value = p.nombre; f.elements.codigo.value = p.codigo; f.elements.url.value = p.url; }
+  $("projFormTitle").textContent = p ? `Editar ${p.nombre}` : "Agregar proyecto";
+  $("projCancel").hidden = !p;
+  $("projMsg").textContent = ""; $("projMsg").className = "muted";
+}
+
+async function saveProjectForm(e) {
+  e.preventDefault();
+  const f = e.target, msg = $("projMsg");
+  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value };
+  msg.className = "muted"; msg.textContent = "Comprobando la carpeta…";
+  try {
+    const saved = await state.registry.save(data, state.projects.filter((p) => p.origen === "lista"));
+    await reloadProjects(saved.codigo);
+    renderProjectsDlg(); resetProjectForm();
+    msg.textContent = `✓ Guardado: ${saved.nombre}`;
+  } catch (err) {
+    msg.className = "err"; msg.textContent = "✗ " + err.message;
+  }
+}
+
+async function projectsDlgClick(e) {
+  const t = e.target;
+  if (t.id === "projCreateList") {
+    t.disabled = true; t.textContent = "Creando…";
+    try { await state.registry.createList(); await reloadProjects(); renderProjectsDlg(); resetProjectForm(); }
+    catch (err) { $("projNote").insertAdjacentHTML("beforeend", `<div class="err">✗ ${esc(err.message)}</div>`); t.disabled = false; t.textContent = "Crear lista"; }
+    return;
+  }
+  const edit = t.closest("[data-pedit]"), del = t.closest("[data-pdel]");
+  if (edit) resetProjectForm(state.projects.find((p) => p.id === edit.dataset.pedit));
+  if (del) {
+    const p = state.projects.find((x) => x.id === del.dataset.pdel);
+    if (!confirm(`¿Quitar el proyecto "${p.nombre}" de la plataforma?\nLa carpeta y sus documentos en SharePoint no se tocan.`)) return;
+    try {
+      await state.registry.remove(p.id);
+      await reloadProjects(state.project?.codigo === p.codigo ? null : undefined);
+      renderProjectsDlg(); resetProjectForm();
+    } catch (err) { $("projMsg").className = "err"; $("projMsg").textContent = "✗ " + err.message; }
+  }
+}
+
+// Relee los proyectos. selectCode: undefined = quedarse en el actual; null = el primero; código = ese.
+async function reloadProjects(selectCode) {
+  state.projects = await state.registry.load();
+  if (selectCode !== undefined) {
+    renderProjectSelect();
+    return switchProject(selectCode ?? (state.projects[0]?.codigo || ALL));
+  }
+  if (state.project) state.project = state.projects.find((p) => p.codigo === state.project.codigo) || state.project;
+  renderProjectSelect();
 }
 
 // ---------- render ----------
@@ -560,12 +647,24 @@ async function main() {
   $("btnLogout").hidden = DEMO;
 
   state.lib = DEMO ? new MockLibrary() : new GraphLibrary(state.auth);
-  state.projects = readProjects();
+  if (DEMO) {
+    state.registry = new MockProjectRegistry(state.lib, DEMO_PROJECTS);
+  } else {
+    const regLib = new GraphLibrary(state.auth); // sólo para llamadas del registro
+    state.registry = new ProjectRegistry((u, o) => regLib.api(u, o));
+  }
+  $("siteName").textContent = "Cargando proyectos…";
+  state.projects = await state.registry.load();
   const saved = savedProjectCode();
   state.project = saved === ALL && (CONFIG.allowWholeLibrary || !state.projects.length) ? null
     : state.projects.find((p) => p.codigo === saved) || state.projects[0] || null;
   renderProjectSelect();
   $("projectSelect").addEventListener("change", (e) => switchProject(e.target.value));
+  $("btnProjects").addEventListener("click", openProjects);
+  $("projClose").addEventListener("click", () => $("projectsDlg").close());
+  $("projForm").addEventListener("submit", saveProjectForm);
+  $("projCancel").addEventListener("click", () => resetProjectForm());
+  $("projectsDlg").addEventListener("click", projectsDlgClick);
   try {
     await connectProject();
   } catch (e) {

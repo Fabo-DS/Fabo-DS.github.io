@@ -35,9 +35,36 @@ export class GraphLibrary {
     return body;
   }
 
+  // Llamada genérica a Graph (la usa el registro de proyectos).
+  api(url, opts) { return this._fetch(url, opts); }
+
+  // Proyecto guardado en la lista: ya trae los ids de biblioteca y carpeta.
+  async _connectByIds(project) {
+    this.drive = await this._fetch(`/drives/${project.driveId}?$select=id,name,webUrl`);
+    try {
+      this.list = await this._fetch(`/drives/${this.drive.id}/list?$select=id,displayName,parentReference`);
+    } catch { this.list = null; }
+    const siteId = project.siteId || this.list?.parentReference?.siteId;
+    this.site = siteId ? await this._fetch(`/sites/${siteId}?$select=id,displayName,webUrl`) : { id: null, displayName: "" };
+    let it;
+    try {
+      it = await this._fetch(`/drives/${this.drive.id}/items/${project.itemId}?$select=id,name,folder,parentReference`);
+    } catch (e) {
+      if (e.status === 404) throw new Error(`La carpeta del proyecto "${project.nombre}" ya no existe o fue movida. Edita el proyecto y pega su URL nueva.`);
+      throw e;
+    }
+    const parent = (it.parentReference?.path || "").replace(/^.*?root:\/?/, "");
+    let folder = parent ? `${parent}/${it.name}` : it.name;
+    try { folder = decodeURIComponent(folder); } catch { /* ya decodificada */ }
+    this.rootId = it.id; this.rootPath = folder;
+    return { site: this.site, drive: this.drive, folder };
+  }
+
   // Resuelve sitio -> biblioteca (drive) -> lista asociada -> carpeta raíz del proyecto.
-  // project = { sitio?, biblioteca?, carpeta? } (null = toda la biblioteca).
+  // project = { driveId, itemId, siteId? } (lista de proyectos) o
+  //           { sitio?, biblioteca?, carpeta? } (archivo /config/proyectos.js); null = toda la biblioteca.
   async connect(project = null) {
+    if (project?.driveId && project?.itemId) return this._connectByIds(project);
     const sitePath = (project?.sitio || CONFIG.sitePath || "").replace(/\/+$/, "");
     const libraryName = project?.biblioteca || CONFIG.libraryName;
     const siteRef = sitePath ? `${CONFIG.siteHostname}:${sitePath}` : CONFIG.siteHostname;
@@ -376,6 +403,15 @@ export class MockLibrary {
       this.rootId = cur;
     }
     return { site: { displayName: "Documentación (demo)", webUrl: "#" }, drive: { name: "Documentos", webUrl: "#" }, folder };
+  }
+  // Carpeta simulada cuya ruta completa termina igual que `path` (para "pegar la URL").
+  folderBySuffix(path) {
+    const clean = path.replace(/\/+$/, "").toLowerCase();
+    const full = (it) => { const parts = [it.name]; for (let p = this.items.find((i) => i.id === it.parent); p; p = this.items.find((i) => i.id === p.parent)) parts.unshift(p.name); return parts.join("/"); };
+    const hits = this.items.filter((i) => i.isFolder).map((i) => ({ ...i, path: full(i) }))
+      .filter((i) => clean.endsWith("/" + i.path.toLowerCase()))
+      .sort((a, b) => b.path.length - a.path.length);
+    return hits[0] || null;
   }
   _inRoot(it) {
     if (!this.rootId) return true;

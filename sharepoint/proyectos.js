@@ -1,0 +1,210 @@
+// Registro compartido de proyectos de la plataforma documental.
+//
+// Cada proyecto es una carpeta de SharePoint (en cualquier sitio y biblioteca del tenant).
+// Los proyectos se guardan en una lista de SharePoint ("Proyectos") para poder agregarlos,
+// editarlos y quitarlos desde la propia plataforma. Además se leen los de /config/proyectos.js
+// (window.ABSOLUTE_PROYECTOS), que quedan como respaldo de sólo lectura.
+//
+// Este módulo no depende del explorador: recibe una función graph(url, opts) que llama a
+// Microsoft Graph y devuelve el JSON (o lanza un error con .status). El control documental
+// puede importarlo igual:  import { ProjectRegistry } from "/sharepoint/proyectos.js";
+//
+// Columnas de la lista (nombres internos):
+//   Title       Nombre del proyecto
+//   Codigo      Código corto (único)
+//   CarpetaUrl  URL de la carpeta tal como se copia desde SharePoint
+//   SitioId, BibliotecaId, CarpetaId   ids de Graph resueltos al guardar (no se editan a mano)
+
+export const REGISTRY_DEFAULTS = {
+  hostname: "abscontrolcl.sharepoint.com",
+  site: "/sites/Tovaku", // [SUPUESTO] sitio donde vive la lista "Proyectos"
+  list: "Proyectos",
+};
+
+const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId"];
+
+// "u!" + base64url de la URL: formato del endpoint /shares de Graph.
+function shareId(url) {
+  const b64 = btoa(unescape(encodeURIComponent(url)));
+  return "u!" + b64.replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
+}
+
+// Convierte la URL que el usuario copia del navegador en la URL directa de la carpeta.
+// Acepta: .../Forms/AllItems.aspx?id=/sites/X/Lib/Carpeta  (vista de biblioteca)
+//         .../Forms/AllItems.aspx?RootFolder=...            (formato antiguo)
+//         https://host/sites/X/Lib/Carpeta                  (URL directa)
+//         enlaces de uso compartido (https://host/:f:/s/...)
+export function folderUrlFromInput(input) {
+  const raw = String(input || "").trim();
+  let u;
+  try { u = new URL(raw); } catch { throw new Error("Pega una URL completa de SharePoint (empieza con https://)."); }
+  if (!/\.sharepoint\.com$/i.test(u.hostname)) throw new Error("La URL no es de SharePoint (*.sharepoint.com).");
+  const id = u.searchParams.get("id") || u.searchParams.get("RootFolder");
+  if (id && id.startsWith("/")) {
+    return `${u.origin}${id.split("/").map(encodeURIComponent).join("/")}`;
+  }
+  return `${u.origin}${u.pathname}`.replace(/\/Forms\/[^/]+\.aspx$/i, "");
+}
+
+// Normaliza un proyecto de cualquier origen al formato que usan las páginas.
+function fromListItem(it) {
+  const f = it.fields || {};
+  return {
+    id: it.id, origen: "lista",
+    codigo: f.Codigo || "", nombre: f.Title || f.Codigo || "", url: f.CarpetaUrl || "",
+    siteId: f.SitioId || "", driveId: f.BibliotecaId || "", itemId: f.CarpetaId || "",
+  };
+}
+function fromFile(p) {
+  return { origen: "archivo", codigo: p.codigo, nombre: p.nombre || p.codigo, carpeta: p.carpeta,
+    sitio: p.sitio || "", biblioteca: p.biblioteca || "" };
+}
+
+export class ProjectRegistry {
+  constructor(graph, opts = {}) {
+    const shared = (typeof window !== "undefined" && window.ABSOLUTE_PROYECTOS_LISTA) || {};
+    this.graph = graph;
+    this.hostname = opts.hostname || shared.hostname || REGISTRY_DEFAULTS.hostname;
+    this.sitePath = opts.site ?? shared.sitio ?? REGISTRY_DEFAULTS.site;
+    this.listName = opts.list || shared.lista || REGISTRY_DEFAULTS.list;
+    this.siteId = null; this.listId = null;
+    this.status = "unknown"; // "ok" | "missing" | "error"
+    this.error = null;
+  }
+
+  get location() { return `${this.hostname}${this.sitePath} › ${this.listName}`; }
+
+  async _site() {
+    if (!this.siteId) {
+      const ref = this.sitePath ? `${this.hostname}:${this.sitePath}` : this.hostname;
+      this.siteId = (await this.graph(`/sites/${ref}?$select=id`)).id;
+    }
+    return this.siteId;
+  }
+
+  async _list() {
+    if (this.listId) return this.listId;
+    const site = await this._site();
+    try {
+      this.listId = (await this.graph(`/sites/${site}/lists/${encodeURIComponent(this.listName)}?$select=id`)).id;
+      return this.listId;
+    } catch (e) {
+      if (e.status === 404) { this.status = "missing"; return null; }
+      throw e;
+    }
+  }
+
+  // Proyectos de la lista + los de /config/proyectos.js (si un código se repite, gana la lista).
+  async load() {
+    let fromList = [];
+    try {
+      const list = await this._list();
+      if (list) {
+        const site = await this._site();
+        let url = `/sites/${site}/lists/${list}/items?$expand=fields($select=Title,${COLS.join(",")})&$top=500`;
+        while (url) {
+          const page = await this.graph(url);
+          fromList.push(...(page.value || []).map(fromListItem));
+          url = page["@odata.nextLink"] || null;
+        }
+        this.status = "ok";
+      }
+    } catch (e) {
+      this.status = "error"; this.error = e.message;
+    }
+    const fileList = (typeof window !== "undefined" && Array.isArray(window.ABSOLUTE_PROYECTOS)) ? window.ABSOLUTE_PROYECTOS : [];
+    const codes = new Set(fromList.map((p) => p.codigo.toLowerCase()));
+    const fromFileList = fileList.filter((p) => p?.codigo && p?.carpeta && !codes.has(p.codigo.toLowerCase())).map(fromFile);
+    return [...fromList, ...fromFileList].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }
+
+  // Crea la lista con sus columnas. Necesita permiso para crear listas en el sitio
+  // (propietario del sitio; en Graph, Sites.Manage.All si la directiva del tenant lo exige).
+  async createList() {
+    const site = await this._site();
+    const r = await this.graph(`/sites/${site}/lists`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        displayName: this.listName,
+        list: { template: "genericList" },
+        columns: COLS.map((name) => ({ name, text: {} })),
+      }),
+    });
+    this.listId = r.id; this.status = "ok";
+    return r.id;
+  }
+
+  // Comprueba que la URL es una carpeta accesible y devuelve sus ids.
+  async resolveFolder(input) {
+    const url = folderUrlFromInput(input);
+    let item;
+    try {
+      item = await this.graph(`/shares/${shareId(url)}/driveItem?$select=id,name,folder,webUrl,parentReference`);
+    } catch (e) {
+      if (e.status === 404 || e.status === 403) throw new Error("No encontré esa carpeta o no tienes acceso. Ábrela en SharePoint y copia la URL desde la barra del navegador.");
+      throw e;
+    }
+    if (!item.folder) throw new Error(`"${item.name}" es un archivo, no una carpeta.`);
+    return { url, name: item.name, siteId: item.parentReference?.siteId || "", driveId: item.parentReference?.driveId, itemId: item.id };
+  }
+
+  // Guarda (crea o actualiza) un proyecto. data = { id?, codigo, nombre, url }.
+  async save(data, all = []) {
+    const codigo = String(data.codigo || "").trim(), nombre = String(data.nombre || "").trim();
+    if (!/^[A-Za-z0-9_-]{2,20}$/.test(codigo)) throw new Error("El código debe tener de 2 a 20 letras, números, guion o guion bajo, sin espacios.");
+    if (!nombre) throw new Error("Falta el nombre del proyecto.");
+    if (all.some((p) => p.id !== data.id && p.codigo.toLowerCase() === codigo.toLowerCase())) throw new Error(`Ya existe un proyecto con el código ${codigo}.`);
+    const folder = await this.resolveFolder(data.url);
+    const list = await this._list();
+    if (!list) throw new Error(`No existe la lista "${this.listName}" en ${this.hostname}${this.sitePath}.`);
+    const site = await this._site();
+    const fields = { Title: nombre, Codigo: codigo, CarpetaUrl: folder.url, SitioId: folder.siteId, BibliotecaId: folder.driveId, CarpetaId: folder.itemId };
+    if (data.id) {
+      await this.graph(`/sites/${site}/lists/${list}/items/${data.id}/fields`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
+      });
+      return { ...fromListItem({ id: data.id, fields }) };
+    }
+    const r = await this.graph(`/sites/${site}/lists/${list}/items`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields }),
+    });
+    return fromListItem({ id: r.id, fields });
+  }
+
+  // Quita el proyecto de la lista. La carpeta y sus documentos no se tocan.
+  async remove(id) {
+    const site = await this._site(), list = await this._list();
+    await this.graph(`/sites/${site}/lists/${list}/items/${id}`, { method: "DELETE" });
+  }
+}
+
+// Registro en memoria para el modo demo. resolveFolder busca la carpeta en la biblioteca simulada.
+export class MockProjectRegistry {
+  constructor(mockLib, initial) {
+    this.lib = mockLib; this.status = "ok"; this.location = "Demo › Proyectos";
+    let n = 0;
+    this._id = () => "r" + ++n;
+    this.items = initial.map((p) => ({ id: this._id(), origen: "lista", codigo: p.codigo, nombre: p.nombre,
+      url: `https://demo.sharepoint.com/sites/Demo/Documentos/${p.carpeta}`, carpeta: p.carpeta }));
+  }
+  async load() { return [...this.items]; }
+  async createList() { this.status = "ok"; }
+  async resolveFolder(input) {
+    const url = folderUrlFromInput(input);
+    const path = decodeURIComponent(new URL(url).pathname);
+    const folder = this.lib.folderBySuffix(path);
+    if (!folder) throw new Error("No encontré esa carpeta o no tienes acceso. Ábrela en SharePoint y copia la URL desde la barra del navegador.");
+    return { url, name: folder.name, carpeta: folder.path };
+  }
+  async save(data, all = []) {
+    const codigo = String(data.codigo || "").trim(), nombre = String(data.nombre || "").trim();
+    if (!/^[A-Za-z0-9_-]{2,20}$/.test(codigo)) throw new Error("El código debe tener de 2 a 20 letras, números, guion o guion bajo, sin espacios.");
+    if (!nombre) throw new Error("Falta el nombre del proyecto.");
+    if (all.some((p) => p.id !== data.id && p.codigo.toLowerCase() === codigo.toLowerCase())) throw new Error(`Ya existe un proyecto con el código ${codigo}.`);
+    const f = await this.resolveFolder(data.url);
+    const rec = { id: data.id || this._id(), origen: "lista", codigo, nombre, url: f.url, carpeta: f.carpeta };
+    this.items = this.items.filter((p) => p.id !== rec.id).concat(rec);
+    return rec;
+  }
+  async remove(id) { this.items = this.items.filter((p) => p.id !== id); }
+}
