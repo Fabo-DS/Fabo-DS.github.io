@@ -32,6 +32,7 @@ En **Authentication → Single-page application → Add URI** añade (todas tipo
 | `https://fabo-ds.github.io/plataforma/` | Plataforma publicada (ya añadida) |
 | `https://fabo-ds.github.io/sharepoint/explorador.html` | Explorador de biblioteca SharePoint |
 | `https://fabo-ds.github.io/visor-pdf/` | Visor PDF con comentarios |
+| `https://fabo-ds.github.io/control-documental/` | Control documental |
 | `http://localhost:5173/plataforma/` | Desarrollo local (`npm run dev`) |
 
 En la misma página:
