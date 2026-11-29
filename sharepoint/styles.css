@@ -333,3 +333,58 @@ main { max-width: 1680px; }
 .iso-folder { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 14px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .iso-folder .lose { color: var(--rej); }
 .iso-folder .gain { color: var(--ok); }
+
+/* ---------- Sin conexión: lo guardado en el equipo ---------- */
+.off-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.off-badge.ok { background: var(--ok-bg); color: var(--ok); }
+.off-badge.old { background: var(--rev-bg); color: var(--rev); }
+.icon-btn.off-btn.on { color: var(--ok); }
+.btn.off-folder.on { color: var(--ok); border-color: var(--ok); }
+.off-bar { display: grid; gap: 6px; padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; background: var(--accent-soft); font-size: 14px; }
+.off-bar.offline { background: var(--rev-bg); color: var(--rev); }
+.off-prog { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.off-prog progress { flex: 1 1 160px; height: 10px; }
+.files tbody tr.unavail { opacity: .45; }
+html.is-offline #btnUpload, html.is-offline #btnNewFolder, html.is-offline [data-nv] { display: none !important; }
+
+/* ---------- Tablet (Galaxy Tab S9 FE: 10,9", ~800×1280 vertical / 1280×800 horizontal) ---------- */
+/* Pantalla táctil: objetivos de 44 px, menú al mantener presionado y botón ⋮ en cada fila. */
+@media (pointer: coarse) {
+  .btn { min-height: 44px; padding-left: 14px; padding-right: 14px; }
+  .icon-btn { min-height: 40px; min-width: 40px; padding: 6px 10px; font-size: 15px; }
+  .files td { padding-top: 12px; padding-bottom: 12px; }
+  .files .name-cell button, .files .nm > button { min-height: 36px; font-size: 15px; text-align: left; }
+  .tree-row { min-height: 44px; }
+  .tree .tw { width: 34px; height: 34px; font-size: 15px; }
+  .breadcrumb button { min-height: 40px; padding: 0 6px; }
+  .toolbar input[type=search], .toolbar select { min-height: 44px; font-size: 16px; }
+  .files tbody tr[data-id] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .files tbody tr.pressing { background: var(--accent-soft); }
+  .name-cell { position: relative; padding-right: 44px; }
+  .more-btn { display: grid; place-items: center; position: absolute; right: -6px; top: 50%; transform: translateY(-50%);
+    width: 44px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 22px; border-radius: 50%; cursor: pointer; }
+  .more-btn:active { background: var(--accent-soft); }
+  .sheet { max-width: 620px; }
+  .sheet-acts button, .sheet-cancel { min-height: 52px; }
+}
+/* Tablet vertical: el árbol se abre encima (como en el celular) y la tabla deja sólo lo
+   esencial; las acciones quedan en el botón ⋮ o manteniendo presionada la fila. */
+@media (pointer: coarse) and (min-width: 721px) and (max-width: 1000px) {
+  .layout, .layout.tree-hidden { grid-template-columns: minmax(0, 1fr); }
+  .tree-resizer { display: none !important; }
+  .tree { display: none; }
+  .layout.tree-show .tree { display: block !important; position: fixed; z-index: 30; left: 0; top: 0; bottom: 0; width: min(60vw, 380px);
+    max-height: none; border-radius: 0 10px 10px 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding-top: 10px; }
+  .layout.tree-show .tree-backdrop { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(0,0,0,.35); }
+  .files th:nth-child(4), .files td:nth-child(4), .files th:nth-child(6), .files td:nth-child(6) { display: none; }
+  .files td.c-actions .actions > :not(.off-btn) { display: none; }
+  main { padding-left: 16px; padding-right: 16px; }
+}
+/* Tablet horizontal: árbol al costado, columnas principales y acciones con icono. */
+@media (pointer: coarse) and (min-width: 1001px) and (max-width: 1400px) {
+  .layout { --tree-w: 260px; }
+  .files th:nth-child(4), .files td:nth-child(4) { display: none; }
+  .actions .lbl { display: none; }
+}
+.icon-btn.off-btn { white-space: nowrap; }
+html.is-offline .off-btn:not(.on), html.is-offline #btnOffline:not(.on) { display: none !important; }

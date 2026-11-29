@@ -173,3 +173,24 @@ button.modulo:hover { border-color: var(--azul); }
 }
 .boton-tema:hover { background: var(--azul-claro); }
 .boton-tema:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+
+/* Documentos guardados para obra */
+.grupo-obra { margin-top: 12px; }
+.grupo-obra .ruta { font-size: 0.95rem; margin: 14px 0 6px; color: var(--gris); font-weight: 600; overflow-wrap: anywhere; }
+.documento button.abrir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: inherit;
+  background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; }
+.documento .tipo.otro { background: #4a5563; }
+
+/* Tablet (Galaxy Tab S9 FE y similares): objetivos táctiles grandes y dos columnas */
+@media (pointer: coarse) {
+  .boton { min-height: 44px; padding: 10px 16px; }
+  .pestana { min-height: 52px; font-size: 1rem; }
+  .documento { padding: 14px 16px; }
+  .documento .quitar { min-height: 40px; }
+}
+@media (pointer: coarse) and (min-width: 721px) {
+  .contenido { max-width: 1200px; padding: 24px; }
+  .lista-documentos { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  .modulos { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .navegacion { gap: 12px; }
+}

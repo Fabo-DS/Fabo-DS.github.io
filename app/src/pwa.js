@@ -8,6 +8,11 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 const CACHE_DOCUMENTOS = "absolute-documentos";
 const CACHE_GRAPH = "absolute-graph";
 const CACHE_VISOR = "visor-pdf-docs-v1"; // copia propia del visor PDF
+const CACHE_OFFLINE = "absolute-offline"; // "Guardar sin conexión" del explorador
+const INDICE_OFFLINE = "/__sin-conexion__/indice.json";
+
+// Módulo compartido con el explorador (vive fuera del bundle de Vite).
+export const sinConexion = () => import(/* @vite-ignore */ "/compartido/sin-conexion.js");
 const VISOR_URL = "/visor-pdf/";
 
 // ---------- Registro y actualizaciones ----------
@@ -171,6 +176,27 @@ async function buscarMetadatos(cache, claves, driveId, itemId) {
   }
 }
 
+/** Archivos guardados a propósito con "📥 Sin conexión" (índice del explorador). */
+export async function listarGuardadosParaObra() {
+  if (!("caches" in window)) return [];
+  try {
+    const r = await (await caches.open(CACHE_OFFLINE)).match(INDICE_OFFLINE);
+    if (!r) return [];
+    const ix = await r.json();
+    return Object.values(ix.archivos || {})
+      .sort((a, b) => (a.ruta || "").localeCompare(b.ruta || "", "es") || a.name.localeCompare(b.name, "es"))
+      .map((a) => ({
+        clave: `${a.driveId}:${a.itemId}`, driveId: a.driveId, itemId: a.itemId, nombre: a.name,
+        ruta: a.ruta || "", bytes: a.size, guardado: a.guardado, tipo: a.mimeType || "",
+        url: /\.pdf$/i.test(a.name) ? `${VISOR_URL}?drive=${encodeURIComponent(a.driveId)}&item=${encodeURIComponent(a.itemId)}` : null,
+      }));
+  } catch { return []; }
+}
+
+export function comentariosPorEnviar() {
+  try { return (JSON.parse(localStorage.getItem("visor.pendientes") || "[]") || []).length; } catch { return 0; }
+}
+
 export async function quitarDocumento(clave) {
   const docs = await caches.open(CACHE_DOCUMENTOS);
   await docs.delete(clave);
@@ -179,7 +205,7 @@ export async function quitarDocumento(clave) {
 /** Borra documentos y respuestas de Graph guardadas (al cerrar sesión). */
 export async function borrarDatosSinConexion() {
   if (!("caches" in window)) return;
-  await Promise.all([CACHE_DOCUMENTOS, CACHE_GRAPH, CACHE_VISOR].map((c) => caches.delete(c)));
+  await Promise.all([CACHE_DOCUMENTOS, CACHE_GRAPH, CACHE_VISOR, CACHE_OFFLINE].map((c) => caches.delete(c)));
 }
 
 export async function espacioUsado() {
@@ -194,13 +220,24 @@ export function pedirAlmacenamientoPersistente() {
 }
 
 export function useDocumentosGuardados() {
-  const [estado, setEstado] = useState({ cargando: true, lista: [] });
+  const [estado, setEstado] = useState({ cargando: true, lista: [], obra: [], pendientes: 0 });
   const recargar = () =>
-    listarDocumentosGuardados()
-      .then((lista) => setEstado({ cargando: false, lista }))
-      .catch(() => setEstado({ cargando: false, lista: [] }));
+    Promise.all([listarDocumentosGuardados(), listarGuardadosParaObra()])
+      .then(([lista, obra]) => {
+        // Lo guardado para obra no se repite en "abiertos recientemente".
+        const fijos = new Set(obra.map((o) => o.clave));
+        lista = lista.filter((d) => !fijos.has(`${d.driveId}:${d.itemId}`));
+        setEstado({ cargando: false, lista, obra, pendientes: comentariosPorEnviar() });
+      })
+      .catch(() => setEstado({ cargando: false, lista: [], obra: [], pendientes: comentariosPorEnviar() }));
   useEffect(() => {
     recargar();
+    let canal = null;
+    try { canal = new BroadcastChannel("absolute-sin-conexion"); canal.onmessage = recargar; } catch { /* sin soporte */ }
+    const alVolver = () => sinConexion().then((m) => m.sincronizarComentarios()).catch(() => {}).finally(recargar);
+    window.addEventListener("online", alVolver);
+    window.addEventListener("storage", recargar);
+    return () => { canal?.close(); window.removeEventListener("online", alVolver); window.removeEventListener("storage", recargar); };
   }, []);
   return { ...estado, recargar };
 }

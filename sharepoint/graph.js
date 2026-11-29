@@ -14,6 +14,13 @@ export class GraphError extends Error {
   }
 }
 
+// Error sin red y sin copia guardada en el equipo.
+function sinConexion(causa) {
+  const e = new Error("Sin conexión: esto no está guardado en el equipo");
+  e.offline = true; e.cause = causa;
+  return e;
+}
+
 export class GraphLibrary {
   constructor(auth) {
     this.auth = auth;
@@ -23,14 +30,43 @@ export class GraphLibrary {
     this._people = new Map();
   }
 
+  // Token para Graph. Sin red no se pide (MSAL intentaría renovarlo y fallaría o
+  // redirigiría al login): se devuelve null y la petición va sin token al service
+  // worker, que responde con la copia guardada en el equipo si la hay.
+  async _token() {
+    if (!navigator.onLine) return null;
+    try {
+      return await Promise.race([
+        this.auth.getToken(CONFIG.scopes),
+        new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("tiempo agotado al pedir el token"), { red: true })), 10000)),
+      ]);
+    } catch (e) {
+      if (!navigator.onLine || e.red || e instanceof TypeError || /network|red|conexi|fetch/i.test(`${e.errorCode || ""} ${e.message}`)) return null;
+      throw e;
+    }
+  }
+
   async _fetch(url, opts = {}) {
-    const token = await this.auth.getToken(CONFIG.scopes);
-    const res = await fetch(url.startsWith("http") ? url : GRAPH + url, {
-      ...opts,
-      headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) },
-    });
+    const full = url.startsWith("http") ? url : GRAPH + url;
+    const token = await this._token();
+    let res;
+    try {
+      res = await fetch(full, {
+        ...opts,
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers || {}) },
+      });
+    } catch (e) {
+      throw sinConexion(e);
+    }
+    this.sinConexion = res.headers.has("X-Absolute-Sin-Conexion");
+    if (!token && !res.ok) throw sinConexion();
     if (res.status === 204) return null;
-    const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+    const json = res.headers.get("content-type")?.includes("json");
+    // "Guardar sin conexión" registra aquí las respuestas que necesita conservar.
+    if (this.alResponder && res.ok && json && (!opts.method || opts.method === "GET")) {
+      await this.alResponder(full, res.clone());
+    }
+    const body = json ? await res.json() : null;
     if (!res.ok) throw new GraphError(res.status, body);
     return body;
   }
@@ -401,8 +437,12 @@ export class GraphLibrary {
   async fileBlob(itemId) { return this._blob(`/drives/${this.drive.id}/items/${itemId}/content`); }
 
   async _blob(path) {
-    const token = await this.auth.getToken(CONFIG.scopes);
-    const res = await fetch(`${GRAPH}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    const token = await this._token();
+    let res;
+    try {
+      res = await fetch(`${GRAPH}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    } catch (e) { throw sinConexion(e); }
+    if (!token && !res.ok) throw sinConexion();
     if (!res.ok) throw new GraphError(res.status, await res.json().catch(() => null));
     return res.blob();
   }
@@ -418,6 +458,7 @@ export class GraphLibrary {
 // Biblioteca simulada para ?demo=1 (sin tenant). Vive sólo en memoria.
 export class MockLibrary {
   constructor() {
+    this.demo = true; // "Guardar sin conexión" no pasa el PDF al visor en la demo
     const now = Date.now();
     const d = (days) => new Date(now - days * 864e5).toISOString();
     let n = 0;

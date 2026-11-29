@@ -17,6 +17,8 @@ const TOKEN_TIMEOUT_MS = 8000;
 // documento con sus comentarios, sin cabecera de navegación ni redirecciones de login.
 const EMBED = new URLSearchParams(location.search).has("embed");
 if (EMBED) document.documentElement.classList.add("embed");
+// trabajo=1: iframe oculto que guarda PDF y comentarios o envía la cola (ver startWorker).
+const WORKER = new URLSearchParams(location.search).has("trabajo") && window.parent !== window;
 const newId = () => crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 const safe = (fn, fallback = null) => { try { return fn(); } catch { return fallback; } };
 
@@ -73,6 +75,7 @@ const auth = {
   },
   // interactive=false nunca redirige: sirve para intentar y, si falla, usar la caché.
   async token(scopes = SCOPES, { interactive = !EMBED } = {}) {
+    if (WORKER) interactive = false;  // un iframe oculto nunca debe redirigir al login
     if (!navigator.onLine) { const e = new Error("Sin conexión"); e.offline = true; throw e; }
     if (window.AbsoluteAuth) {
       return withTimeout(window.AbsoluteAuth.getToken(scopes), TOKEN_TIMEOUT_MS, "No se pudo obtener el token");
@@ -311,6 +314,138 @@ class SharePointStore {
   }
 }
 
+// ---------- Comentarios sin conexión ----------
+// Sin red (o con la sesión caducada) los comentarios no se pierden: quedan en una cola
+// en el equipo (localStorage "visor.pendientes") y se envían a SharePoint, en el mismo
+// orden, cuando vuelve la señal. Mientras tanto se ven en el documento marcados como
+// "Por enviar". La cola la vacía este visor (abierto o en un iframe oculto del explorador).
+const OUTBOX_KEY = "visor.pendientes";
+const IDMAP_KEY = "visor.pendientes.ids";   // id local -> id real ya enviado
+const isLocalId = (id) => String(id).startsWith("local-");
+// Error de red o de sesión: se puede reintentar más tarde.
+const retryable = (e) => !!(e && (e.offline || e.noToken || e instanceof TypeError || !navigator.onLine ||
+  /token|network|fetch|conexi/i.test(e.message || "")));
+
+const outbox = {
+  read: () => safe(() => JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]"), []) || [],
+  write(a) { safe(() => localStorage.setItem(OUTBOX_KEY, JSON.stringify(a))); this.changed(); },
+  ids: () => safe(() => JSON.parse(localStorage.getItem(IDMAP_KEY) || "{}"), {}) || {},
+  saveIds(m) { safe(() => localStorage.setItem(IDMAP_KEY, JSON.stringify(m))); },
+  count(docId) { return this.read().filter((o) => !docId || o.docId === docId).length; },
+  push(op) { this.write([...this.read(), { ...op, oid: newId(), at: new Date().toISOString() }]); },
+  changed() {
+    safe(() => new BroadcastChannel("absolute-sin-conexion").postMessage("pendientes"));
+    if (typeof renderPendingBadge === "function") renderPendingBadge();
+  },
+  // Aplica la cola sobre la lista que vino de SharePoint (o de la copia guardada).
+  merge(docId, list) {
+    let out = list.map((c) => ({ ...c }));
+    for (const op of this.read().filter((o) => o.docId === docId)) {
+      if (op.op === "add") { if (!out.some((c) => c.id === op.data.id)) out.push({ ...op.data, pending: true }); }
+      else if (op.op === "update") out = out.map((c) => c.id === op.cid ? { ...c, ...op.patch, pending: true } : c);
+      else if (op.op === "remove") out = out.filter((c) => c.id !== op.cid && c.parentId !== op.cid);
+    }
+    return out;
+  },
+  syncing: null,
+  // Envía la cola. Para en el primer error de red; descarta lo que SharePoint ya no acepta
+  // (p. ej. un comentario borrado por otra persona). Devuelve cuántos quedan.
+  sync(store) {
+    if (this.syncing) return this.syncing;
+    this.syncing = (async () => {
+      if (!(store instanceof SyncStore) || !navigator.onLine) return this.count();
+      const ids = this.ids();
+      let ops = this.read(), sent = 0;
+      while (ops.length) {
+        const op = ops[0];
+        try {
+          if (op.op === "add") {
+            const parentId = op.data.parentId && (ids[op.data.parentId] || op.data.parentId);
+            if (isLocalId(parentId)) throw Object.assign(new Error("Falta enviar el comentario original"), { skip: true });
+            const saved = await store.sp.add({ ...op.data, parentId });
+            ids[op.data.id] = saved.id; this.saveIds(ids);
+          } else {
+            const cid = ids[op.cid] || op.cid;
+            if (op.op === "update") await store.sp.update(cid, op.patch);
+            else await store.sp.remove(cid);
+          }
+          sent++;
+        } catch (e) {
+          if (retryable(e) && !e.skip) break;
+          if (e.status !== 404) console.warn("Comentario descartado al sincronizar:", e.message, op);
+        }
+        ops = this.read().filter((o) => o.oid !== op.oid);
+        this.write(ops);
+      }
+      if (sent) live.notify();
+      return ops.length;
+    })().finally(() => { this.syncing = null; });
+    return this.syncing;
+  },
+};
+
+// Envuelve el almacén de SharePoint: si no hay red, guarda en la cola y sigue funcionando.
+class SyncStore {
+  constructor(sp) { this.sp = sp; this.kind = "sharepoint"; }
+  missingColumns() { return this.sp.missingColumns(); }
+  addMissingColumns() { return this.sp.addMissingColumns(); }
+  createList() { return this.sp.createList(); }
+  drive() { return this.sp.drive(); }
+  children(d, i) { return this.sp.children(d, i); }
+  versions(d, i) { return this.sp.versions(d, i); }
+  download(d, i, v) { return this.sp.download(d, i, v); }
+  async list(docId) { return outbox.merge(docId, await this.sp.list(docId)); }
+  async add(c) {
+    if (navigator.onLine && !outbox.count()) {
+      try { return await this.sp.add(c); } catch (e) { if (!retryable(e)) throw e; }
+    }
+    const data = { ...c, id: "local-" + newId(), author: auth.account?.name || "Yo", created: new Date().toISOString(), status: c.status || "Abierto" };
+    outbox.push({ op: "add", docId: c.docId, data });
+    return { ...data, pending: true };
+  }
+  async update(id, patch) {
+    if (isLocalId(id)) {   // aún no enviado: se corrige el alta pendiente
+      outbox.write(outbox.read().map((o) => o.op === "add" && o.data.id === id ? { ...o, data: { ...o.data, ...patch } } : o));
+      return;
+    }
+    if (navigator.onLine && !outbox.count()) {
+      try { return await this.sp.update(id, patch); } catch (e) { if (!retryable(e)) throw e; }
+    }
+    outbox.push({ op: "update", docId: state.doc?.id, cid: id, patch });
+    const c = state.comments.find((x) => x.id === id);
+    if (c) c.pending = true;
+  }
+  async remove(id) {
+    if (isLocalId(id)) {   // nunca llegó a SharePoint: basta con sacarlo de la cola
+      outbox.write(outbox.read().filter((o) => !(o.op === "add" && (o.data.id === id || o.data.parentId === id)) && o.cid !== id));
+      return;
+    }
+    if (navigator.onLine && !outbox.count()) {
+      try { return await this.sp.remove(id); } catch (e) { if (!retryable(e)) throw e; }
+    }
+    outbox.push({ op: "remove", docId: state.doc?.id, cid: id });
+  }
+}
+
+// Al volver la señal: envía la cola y recarga los comentarios.
+async function syncNow() {
+  if (!outbox.count() || !navigator.onLine) return;
+  const before = outbox.count();
+  setStatus(`Enviando ${before} comentario(s) guardado(s) sin conexión…`);
+  const left = await outbox.sync(state.store);
+  if (left) setStatus(`Quedan ${left} comentario(s) por enviar. Se reintentará solo.`, "info");
+  else setStatus(`Listo: ${before} comentario(s) enviados a SharePoint.`);
+  if (state.doc) await loadComments();
+}
+
+function renderPendingBadge() {
+  const el = $("pendingBadge"); if (!el) return;
+  const n = outbox.count();
+  el.hidden = !n;
+  el.textContent = `⏳ ${n} por enviar`;
+  el.title = navigator.onLine ? "Se enviarán a SharePoint en unos segundos" : "Se enviarán a SharePoint cuando vuelva la señal";
+}
+
 // ---------- Estado ----------
 const state = {
   cfg: null, store: null, pdf: null,
@@ -448,7 +583,7 @@ async function loadComments() {
       const e = new Error("Sin sesión"); e.noToken = true; throw e;
     }
     state.comments = await state.store.list(state.doc.id);
-    if (state.store.kind === "sharepoint") offline.put("comments", state.doc.id, JSON.stringify(state.comments));
+    if (state.store.kind === "sharepoint") offline.put("comments", state.doc.id, JSON.stringify(state.comments.filter((c) => !c.pending)));
     setStatus(idle);
     if (state.doc.cached) offlineNotice();
     const missing = state.store.missingColumns?.() || [];
@@ -469,22 +604,25 @@ async function loadComments() {
     } else {
       // Sin red o sin token: usa los comentarios guardados y bloquea cambios.
       const c = await offline.get("comments", state.doc.id);
-      if (c) {
-        state.comments = await c.res.json();
-        state.readOnly = true;
-        offlineNotice(c.meta.cachedAt);
+      const canQueue = state.store instanceof SyncStore;
+      if (c || canQueue) {
+        state.comments = outbox.merge(state.doc.id, c ? await c.res.json() : []);
+        // Con la cola se puede seguir comentando: se envía al volver la señal.
+        state.readOnly = !canQueue;
+        offlineNotice(c?.meta.cachedAt);
       } else setStatus("No se pudieron cargar los comentarios: " + e.message, "err");
     }
   }
   sortComments(); renderList(); drawMarks();
-  $("liveBadge").hidden = !state.doc || state.readOnly;
+  $("liveBadge").hidden = !state.doc || state.readOnly || !navigator.onLine;
 }
 
 function offlineNotice(when) {
   const at = when || state.doc.cachedAt;
   const why = navigator.onLine ? "Sesión caducada" : "Sin conexión";
   const txt = `${why}: copia guardada${at ? " el " + new Date(at).toLocaleString("es", { dateStyle: "short", timeStyle: "short" }) : ""}.` +
-    (state.readOnly ? " Los comentarios son de solo lectura." : "");
+    (state.readOnly ? " Los comentarios son de solo lectura." :
+      state.store instanceof SyncStore ? " Puedes comentar: se enviará a SharePoint al volver la señal." : "");
   const acts = [{ label: "Reintentar", run: () => location.reload() }];
   if (auth.enabled && navigator.onLine) acts.push({ label: "Iniciar sesión", run: () => auth.login() });
   setStatus(txt, "info", acts);
@@ -619,10 +757,11 @@ function renderList() {
   const ro = state.readOnly;
   for (const c of list) {
     const li = document.createElement("li");
-    li.className = (c.status === "Resuelto" ? "resolved " : "") + (state.selected === c.id ? "sel" : "");
+    li.className = (c.status === "Resuelto" ? "resolved " : "") + (c.pending ? "pending " : "") + (state.selected === c.id ? "sel" : "");
     li.dataset.id = c.id;
     const other = state.doc.version && c.version && c.version !== state.doc.version;
-    const tags = (shapeOf(c) !== "pin" ? `<span class="tag">${SHAPES[shapeOf(c)]}</span>` : "") +
+    const tags = (c.pending ? `<span class="tag pend" title="Hecho sin conexión: se enviará a SharePoint al volver la señal">⏳ Por enviar</span>` : "") +
+      (shapeOf(c) !== "pin" ? `<span class="tag">${SHAPES[shapeOf(c)]}</span>` : "") +
       (c.version ? `<span class="tag${other ? " warn" : ""}">v${esc(c.version)}</span>` : "");
     li.innerHTML = `
       <div class="meta"><span><span class="num" style="background:${c.status === "Resuelto" ? "var(--ok)" : authorColor(c.author)};color:#fff">${numberOf(c)}</span>${esc(c.author || "")}</span><span>Pág. ${c.page} · ${fmtDate(c.created)}</span></div>
@@ -848,6 +987,7 @@ const live = {
     document.activeElement?.closest?.("#commentList,dialog")),
   notify() { safe(() => this.bc?.postMessage({ docId: state.doc?.id })); },
   async tick() {
+    if (outbox.count() && navigator.onLine && !outbox.syncing && !this.paused()) { await syncNow(); return; }
     if (!state.doc || state.readOnly || document.hidden || this.busy || this.paused()) return;
     if (state.doc.id.startsWith("sp:") && state.store.kind !== "sharepoint") return;
     this.busy = true;
@@ -859,7 +999,7 @@ const live = {
       state.comments = list;
       if (state.selected && !list.some((c) => c.id === state.selected)) state.selected = null;
       sortComments(); renderList(); drawMarks();
-      if (state.store.kind === "sharepoint") offline.put("comments", docId, JSON.stringify(list));
+      if (state.store.kind === "sharepoint") offline.put("comments", docId, JSON.stringify(list.filter((c) => !c.pending)));
     } catch (e) { console.warn("En vivo:", e.message); }
     finally { this.busy = false; }
   },
@@ -896,7 +1036,7 @@ async function openSharePointItem(driveId, itemId, versionId) {
   const cacheId = versionId ? `${driveId}:${itemId}@${versionId}` : `${driveId}:${itemId}`;
   setStatus("Abriendo documento…");
   try {
-    if (!(state.store instanceof SharePointStore)) { const e = new Error("Sin sesión"); e.noToken = true; throw e; }
+    if (!(state.store instanceof SyncStore)) { const e = new Error("Sin sesión"); e.noToken = true; throw e; }
     const [{ meta, data }, versions] = await Promise.all([
       state.store.download(driveId, itemId, versionId),
       state.store.versions(driveId, itemId),
@@ -917,7 +1057,7 @@ async function openSharePointItem(driveId, itemId, versionId) {
     if (volver) q.set("volver", volver);
     history.replaceState(null, "", "?" + q);
   } catch (e) {
-    const c = await offline.get("doc", cacheId);
+    const c = await offline.get("doc", cacheId) || (!versionId && await savedByExplorer(driveId, itemId));
     if (c) {
       const data = new Uint8Array(await c.res.arrayBuffer());
       const m = c.meta;
@@ -935,6 +1075,18 @@ async function openSharePointItem(driveId, itemId, versionId) {
       setStatus("Sin conexión y este documento no está guardado en el dispositivo. Ábrelo una vez con conexión para tenerlo disponible.", "err");
     } else setStatus("No se pudo abrir el documento: " + e.message, "err");
   }
+}
+
+// Copia guardada con "Guardar sin conexión" del explorador (caché "absolute-offline").
+async function savedByExplorer(driveId, itemId) {
+  if (!("caches" in window)) return null;
+  try {
+    const r = await (await caches.open("absolute-offline")).match(`${GRAPH}/drives/${driveId}/items/${itemId}/content`);
+    if (!r) return null;
+    const ix = await (await caches.open("absolute-offline")).match(new URL("/__sin-conexion__/indice.json", location.origin).href);
+    const e = ix ? (await ix.json()).archivos?.[`${driveId}:${itemId}`] : null;
+    return { res: r, meta: { name: e?.name || "Documento", cachedAt: r.headers.get("x-absolute-guardado"), versions: [] } };
+  } catch { return null; }
 }
 
 async function openUrl(url) {
@@ -1000,11 +1152,17 @@ function setupBackButton() {
 
 // ---------- Arranque ----------
 async function main() {
+  // El service worker (/sw.js) guarda el visor para abrirlo sin red, aunque se entre directo aquí.
+  if ("serviceWorker" in navigator && !navigator.serviceWorker.controller && !WORKER) {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+  }
   state.cfg = await loadSharedAuthConfig();
   try { await auth.init(state.cfg); } catch (e) { console.error(e); setStatus("Error de inicio de sesión: " + e.message, "err"); }
 
   const useSp = auth.enabled && auth.account;
-  state.store = useSp ? new SharePointStore(state.cfg) : new LocalStore();
+  state.store = useSp ? new SyncStore(new SharePointStore(state.cfg)) : new LocalStore();
+  if (WORKER) return startWorker();
+  renderPendingBadge();
   $("modeBadge").textContent = useSp ? "SharePoint" : "local";
   $("modeBadge").classList.toggle("sp", !!useSp);
   $("spBrowseBtn").hidden = !useSp;
@@ -1052,7 +1210,8 @@ $("tools").addEventListener("click", (e) => {
   setAdding(!(state.adding && state.tool === b.dataset.tool), b.dataset.tool);
 });
 // En pantalla ancha el panel se oculta/muestra; en el celular se abre encima.
-const isNarrow = () => matchMedia("(max-width: 760px)").matches;
+// Celular, o tablet en vertical: el panel de comentarios se abre encima del documento.
+const isNarrow = () => matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1000px) and (orientation: portrait)").matches;
 $("closeSide").onclick = () => {
   if (isNarrow()) $("side").classList.remove("open");
   else document.body.classList.add("side-collapsed");
@@ -1103,6 +1262,50 @@ window.addEventListener("resize", () => {
     if (w * state.scale > avail) setZoom(avail / w);
   }, 200);
 });
-window.addEventListener("online", () => { if (state.doc?.cached) setStatus("Conexión recuperada.", "info", { label: "Actualizar", run: () => location.reload() }); });
+window.addEventListener("online", async () => {
+  renderPendingBadge();
+  if (WORKER) return;
+  await syncNow();
+  if (state.doc?.cached) setStatus("Conexión recuperada.", "info", { label: "Actualizar", run: () => location.reload() });
+});
+window.addEventListener("offline", () => { renderPendingBadge(); $("liveBadge").hidden = true; });
+
+// ---------- Modo trabajo (iframe oculto del explorador y del portal) ----------
+// ?trabajo=1: no muestra nada; recibe pedidos por postMessage del mismo origen:
+//  { tipo: "precargar", drive, item, datos?, nombre?, modificado? } → guarda el PDF y sus
+//     comentarios en la caché del visor, para abrirlo y comentar sin conexión.
+//  { tipo: "sincronizar" } → envía los comentarios pendientes. Responde { quedan }.
+async function precargar({ drive, item, datos, nombre, modificado }) {
+  const docId = `sp:${drive}:${item}`;
+  const versions = await state.store.versions(drive, item);
+  const latest = versions[0]?.id || null;
+  let data = datos ? new Uint8Array(datos) : null, name = nombre, lastModified = modificado;
+  if (!data) {
+    const r = await state.store.download(drive, item);
+    data = r.data; name = r.meta.name; lastModified = r.meta.lastModifiedDateTime;
+  }
+  await offline.put("doc", `${drive}:${item}`, data, { name, version: latest, latest, versions, lastModified });
+  const comments = await state.store.sp.list(docId);
+  await offline.put("comments", docId, JSON.stringify(comments));
+  return { comentarios: comments.length };
+}
+
+function startWorker() {
+  document.body.hidden = true;
+  window.addEventListener("message", async (e) => {
+    if (e.origin !== location.origin || e.source !== parent) return;
+    const d = e.data || {};
+    try {
+      if (!(state.store instanceof SyncStore)) throw new Error("Sin sesión de Microsoft 365");
+      let r = {};
+      if (d.tipo === "precargar") r = await precargar(d);
+      else if (d.tipo === "sincronizar") r = { quedan: await outbox.sync(state.store) };
+      parent.postMessage({ id: d.id, ok: true, ...r }, location.origin);
+    } catch (err) {
+      parent.postMessage({ id: d.id, error: err.message || String(err) }, location.origin);
+    }
+  });
+  parent.postMessage({ tipo: "visor-listo" }, location.origin);
+}
 
 main();

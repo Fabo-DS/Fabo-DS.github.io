@@ -121,3 +121,44 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 /* En vivo y destacador */
 .live{color:var(--ok);font-weight:600;margin-top:2px}
 .shape .hl{mix-blend-mode:multiply}
+
+/* Comentarios hechos sin conexión, a la espera de enviarse */
+.pend-badge{display:inline-block;margin-top:4px;padding:1px 8px;border-radius:10px;background:#fff1d6;color:#7a5200;font-weight:600}
+.tag.pend{background:#fff1d6;color:#7a5200;font-weight:600}
+.comments li.pending{box-shadow:inset 3px 0 0 #f0a20b}
+
+/* ---------- Tablet (Galaxy Tab S9 FE y similares, pantalla táctil de 9–11") ---------- */
+@media (pointer:coarse){
+  .btn{height:40px}
+  .btn.icon{width:40px}
+  .btn.icon .ic{width:22px;height:22px}
+  .pageinfo input{height:34px;width:46px}
+  .comments li{padding:12px 14px}
+  .comments .acts{gap:6px;font-size:14px;flex-wrap:wrap}
+  .comments .acts a{padding:6px 10px;border:1px solid var(--line);border-radius:8px}
+  .side-head select,.versions select{height:36px}
+  textarea{font-size:16px}
+  dialog .row .btn{min-width:96px}
+}
+@media (pointer:coarse) and (min-width:761px){
+  .bar{padding:6px 12px;gap:10px}
+  .grp{padding:0 8px;gap:4px}
+  .viewer{padding:12px}
+  .side{width:min(380px,40vw)}
+}
+/* Tablet vertical (≈800 px): el panel de comentarios se abre encima del documento
+   para no achicar el plano; en horizontal queda al costado. */
+@media (pointer:coarse) and (min-width:761px) and (max-width:1000px) and (orientation:portrait){
+  .side{position:fixed;right:0;top:0;bottom:0;width:min(420px,60vw);z-index:10;transform:translateX(100%);transition:transform .2s;box-shadow:-4px 0 12px rgba(0,0,0,.2)}
+  .side.open{transform:none}
+  body.side-collapsed .side{display:flex}
+}
+/* Tablet vertical: barra en una sola fila; las herramientas se desplazan con el dedo. */
+@media (pointer:coarse) and (min-width:761px) and (max-width:1000px){
+  .bar{flex-wrap:nowrap}
+  .tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .tools::-webkit-scrollbar{display:none}
+  .grp{flex:none}
+  #userName,.brand .badge{display:none}
+  .zoom{min-width:36px}
+}

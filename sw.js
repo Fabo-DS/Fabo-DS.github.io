@@ -18,6 +18,8 @@
  *    red primero; sin conexión, la última respuesta guardada.
  *  - Contenido de documentos (/drives/{id}/items/{id}/content): red primero y se
  *    guarda una copia; se conservan los MAX_DOCUMENTOS más recientes.
+ *  - "Guardar sin conexión" (explorador): archivos y listados de carpetas en
+ *    "absolute-offline", sin límite; se usan sin red y se refrescan al pasar por aquí.
  *  - Nunca se guardan: inicio de sesión (login.microsoftonline.com), escrituras
  *    (POST/PATCH/DELETE) ni respuestas con error.
  *
@@ -27,18 +29,23 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v12";
+const VERSION = "v13";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
 const CACHE_DOCUMENTOS = "absolute-documentos";
 // Copia propia del visor PDF (visor-pdf/app.js); se borra junto con las nuestras al cerrar sesión.
 const CACHE_VISOR = "visor-pdf-docs-v1";
-const CACHES_PROPIOS = [CACHE_SHELL, CACHE_ESTATICOS, CACHE_GRAPH, CACHE_DOCUMENTOS];
+// Lo que el usuario guardó a propósito con "Guardar sin conexión" (archivos y carpetas).
+// No se recorta: solo se vacía al quitarlo o al cerrar sesión. Lo llena /compartido/sin-conexion.js.
+const CACHE_OFFLINE = "absolute-offline";
+const CACHES_PROPIOS = [CACHE_SHELL, CACHE_ESTATICOS, CACHE_GRAPH, CACHE_DOCUMENTOS, CACHE_OFFLINE];
 
 const MAX_DOCUMENTOS = 30; // documentos recientes guardados
 const MAX_BYTES_DOCUMENTO = 60 * 1024 * 1024; // no guarda archivos de más de 60 MB
-const MAX_RESPUESTAS_GRAPH = 400;
+const MAX_RESPUESTAS_GRAPH = 2000;
+// Con señal débil ("hay red" pero no responde), pasado este tiempo se usa la copia guardada.
+const TIEMPO_RED_GRAPH_MS = 8000;
 const TIEMPO_RED_PAGINAS_MS = 4000;
 
 const GRAPH_HOST = "graph.microsoft.com";
@@ -58,7 +65,7 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=15",
+  "/sharepoint/app.js?v=16",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
   "/sharepoint/graph.js",
@@ -67,11 +74,12 @@ const OPCIONALES = [
   "/sharepoint/roles.js",
   "/sharepoint/iso.js",
   "/sharepoint/permisos.js",
+  "/compartido/sin-conexion.js",
   "/config/proyectos.js",
   "/config/roles.js",
   "/config/iso.js",
   "/config/marca.js",
-  "/sharepoint/styles.css?v=15",
+  "/sharepoint/styles.css?v=16",
   "/visor-pdf/",
   "/visor-pdf/index.html",
   "/visor-pdf/app.js",
@@ -128,7 +136,7 @@ self.addEventListener("message", (event) => {
     self.skipWaiting();
   } else if (tipo === "borrar-documentos") {
     event.waitUntil(
-      Promise.all([CACHE_DOCUMENTOS, CACHE_GRAPH, CACHE_VISOR].map((c) => caches.delete(c))).then(() =>
+      Promise.all([CACHE_DOCUMENTOS, CACHE_GRAPH, CACHE_VISOR, CACHE_OFFLINE].map((c) => caches.delete(c))).then(() =>
         event.source && event.source.postMessage({ tipo: "documentos-borrados" })
       )
     );
@@ -265,19 +273,52 @@ function claveGraph(url) {
 async function redPrimeroGraph(req) {
   const cache = await caches.open(CACHE_GRAPH);
   const clave = claveGraph(req.url);
+  const guardadaAntes = () => buscarGuardada(clave, CACHE_GRAPH);
   try {
-    const res = await fetch(req);
+    const red = fetch(req);
+    // Si hay copia y la red tarda demasiado (señal débil), se usa la copia.
+    const res = await carrera(red, TIEMPO_RED_GRAPH_MS, guardadaAntes);
+    if (res.headers.has("X-Absolute-Sin-Conexion")) return res;
     if (res.ok) {
       await cache.delete(clave);
       await cache.put(clave, res.clone());
+      await actualizarSiFijado(clave, res);
       recortar(CACHE_GRAPH, MAX_RESPUESTAS_GRAPH);
     }
     return res;
   } catch (e) {
-    const guardada = await cache.match(clave);
-    if (guardada) return marcarSinConexion(guardada);
+    const guardada = await guardadaAntes();
+    if (guardada) return guardada;
     throw e;
   }
+}
+
+// Busca primero en lo guardado a propósito (no se recorta) y luego en la caché indicada.
+async function buscarGuardada(clave, nombreCache) {
+  const fija = await (await caches.open(CACHE_OFFLINE)).match(clave);
+  const r = fija || (await (await caches.open(nombreCache)).match(clave));
+  return r ? marcarSinConexion(r) : null;
+}
+
+// Si la clave está entre lo guardado sin conexión, se refresca con la respuesta nueva.
+async function actualizarSiFijado(clave, res) {
+  const fijos = await caches.open(CACHE_OFFLINE);
+  if (await fijos.match(clave)) await fijos.put(clave, res.clone());
+}
+
+// Devuelve la respuesta de red; si tarda más de ms y hay copia guardada, la copia.
+function carrera(red, ms, copia) {
+  return new Promise((resolve, reject) => {
+    let listo = false;
+    const t = setTimeout(async () => {
+      const c = await copia().catch(() => null);
+      if (c && !listo) { listo = true; resolve(c); }
+    }, ms);
+    red.then(
+      (r) => { clearTimeout(t); if (!listo) { listo = true; resolve(r); } },
+      (e) => { clearTimeout(t); if (!listo) { listo = true; reject(e); } }
+    );
+  });
 }
 
 async function documento(event) {
@@ -305,14 +346,17 @@ async function documento(event) {
             await cache.delete(clave);
             await cache.put(clave, new Response(blob, { status: 200, headers }));
             await recortar(CACHE_DOCUMENTOS, MAX_DOCUMENTOS);
+            // Si el archivo está guardado sin conexión, queda la versión recién bajada.
+            const fijos = await caches.open(CACHE_OFFLINE);
+            if (await fijos.match(clave)) await fijos.put(clave, new Response(blob, { status: 200, headers }));
           })()
         );
       }
     }
     return res;
   } catch (e) {
-    const guardada = await cache.match(clave);
-    if (guardada) return marcarSinConexion(guardada);
+    const guardada = await buscarGuardada(clave, CACHE_DOCUMENTOS);
+    if (guardada) return guardada;
     throw e;
   }
 }
