@@ -9,8 +9,11 @@
  * Estrategias:
  *  - Páginas (navegación): red primero (máx. 4 s) → copia guardada → offline.html.
  *  - Archivos de /plataforma/assets/ (con hash): caché primero.
- *  - Resto de archivos estáticos del sitio y librerías CDN: devuelve la copia
- *    guardada y la actualiza en segundo plano.
+ *  - Resto de archivos estáticos del sitio (sin hash): red primero revalidando
+ *    con el servidor (máx. 4 s) → copia guardada. Así una publicación nueva se ve
+ *    al recargar, sin mezclar archivos viejos y nuevos.
+ *  - Librerías CDN (versiones fijas): devuelve la copia guardada y la actualiza
+ *    en segundo plano.
  *  - Microsoft Graph GET de unidades/sitios (metadatos, carpetas, comentarios):
  *    red primero; sin conexión, la última respuesta guardada.
  *  - Contenido de documentos (/drives/{id}/items/{id}/content): red primero y se
@@ -24,7 +27,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v1";
+const VERSION = "v3";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -54,11 +57,15 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js",
+  "/sharepoint/app.js?v=7",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
   "/sharepoint/graph.js",
-  "/sharepoint/styles.css",
+  "/sharepoint/proyectos.js",
+  "/sharepoint/roles.js",
+  "/config/proyectos.js",
+  "/config/roles.js",
+  "/sharepoint/styles.css?v=7",
   "/visor-pdf/",
   "/visor-pdf/index.html",
   "/visor-pdf/app.js",
@@ -101,7 +108,8 @@ self.addEventListener("activate", (event) => {
           .map((n) => caches.delete(n))
       );
       if (self.registration.navigationPreload) {
-        await self.registration.navigationPreload.enable().catch(() => {});
+        // Las páginas se piden con cache: "no-cache"; la precarga no permite elegirlo.
+        await self.registration.navigationPreload.disable().catch(() => {});
       }
       await self.clients.claim();
     })()
@@ -141,7 +149,7 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "navigate") return event.respondWith(pagina(event));
   if (url.pathname.startsWith("/plataforma/assets/")) return event.respondWith(cachePrimero(req));
   if (url.pathname === "/plataforma/precache.json" || url.pathname === "/sw.js") return;
-  event.respondWith(guardadoYActualiza(event, CACHE_ESTATICOS));
+  event.respondWith(redPrimeroEstatico(event));
 });
 
 // ---------- Páginas ----------
@@ -149,8 +157,9 @@ self.addEventListener("fetch", (event) => {
 async function pagina(event) {
   const req = event.request;
   try {
-    const preload = event.preloadResponse ? await event.preloadResponse : null;
-    const res = preload || (await conTiempoLimite(fetch(req), TIEMPO_RED_PAGINAS_MS));
+    // cache: "no-cache" revalida con el servidor y evita la caché HTTP del navegador
+    // (GitHub Pages manda max-age=600), que mostraba la versión anterior tras publicar.
+    const res = await conTiempoLimite(fetch(req, { cache: "no-cache" }), TIEMPO_RED_PAGINAS_MS);
     if (res && res.ok) {
       const copia = res.clone();
       caches.open(CACHE_SHELL).then((c) => c.put(claveDePagina(req.url), copia));
@@ -196,6 +205,22 @@ async function cachePrimero(req) {
   const res = await fetch(req);
   if (res.ok) cache.put(req, res.clone());
   return res;
+}
+
+async function redPrimeroEstatico(event) {
+  const req = event.request;
+  const cache = await caches.open(CACHE_ESTATICOS);
+  try {
+    const res = await conTiempoLimite(fetch(req, { cache: "no-cache" }), TIEMPO_RED_PAGINAS_MS);
+    if (res.ok && res.type === "basic") event.waitUntil(cache.put(req, res.clone()));
+    if (res.ok) return res;
+    const guardada = await caches.match(req);
+    return guardada || res;
+  } catch (e) {
+    const guardada = await caches.match(req);
+    if (guardada) return guardada;
+    throw e;
+  }
 }
 
 async function guardadoYActualiza(event, nombreCache) {
