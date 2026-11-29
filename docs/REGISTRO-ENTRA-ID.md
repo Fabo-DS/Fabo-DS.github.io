@@ -31,6 +31,7 @@ En **Authentication → Single-page application → Add URI** añade (todas tipo
 | --- | --- |
 | `https://fabo-ds.github.io/plataforma/` | Plataforma publicada (ya añadida) |
 | `https://fabo-ds.github.io/sharepoint/explorador.html` | Explorador de biblioteca SharePoint |
+| `https://fabo-ds.github.io/visor-pdf/` | Visor PDF con comentarios |
 | `http://localhost:5173/plataforma/` | Desarrollo local (`npm run dev`) |
 
 En la misma página:
@@ -40,8 +41,7 @@ En la misma página:
 - **Allow public client flows:** *No*.
 
 > Las URIs deben coincidir **exactamente** (incluida la barra final). Si otro módulo
-> (por ejemplo el visor PDF) tiene su propia página e inicia sesión desde ella,
-> añade aquí también su URL.
+> tiene su propia página e inicia sesión desde ella, añade aquí también su URL.
 
 ## 3. Permisos de Microsoft Graph
 
@@ -51,7 +51,8 @@ En **API permissions → Add a permission → Microsoft Graph → Delegated perm
 | --- | --- | --- |
 | `User.Read` | Iniciar sesión y leer el perfil (ya viene por defecto) | No |
 | `Files.ReadWrite.All` | Leer/subir documentos en bibliotecas de SharePoint y OneDrive | Recomendado |
-| `Sites.ReadWrite.All` | Listar sitios y bibliotecas de SharePoint, metadatos y columnas | Recomendado |
+| `Sites.ReadWrite.All` | Listar sitios y bibliotecas de SharePoint, metadatos, columnas y comentarios del visor PDF | Recomendado |
+| `Sites.Manage.All` | *Opcional:* solo si el visor PDF crea él mismo la lista de comentarios en SharePoint | Recomendado |
 
 Después pulsa **Grant admin consent for <tu organización>**. Aunque algunos de estos
 permisos delegados no lo exigen, muchos tenants bloquean el consentimiento de usuarios;
