@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="stylesheet" href="styles.css?v=17">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -56,8 +56,10 @@
     <div class="content">
     <div class="crumb-row">
       <button id="btnTree" class="btn ghost tree-toggle" type="button" aria-controls="tree" title="Mostrar u ocultar el panel de carpetas">🗂<span class="lbl"> Carpetas</span></button>
+      <button id="btnUp" class="btn ghost up-btn" type="button" title="Subir a la carpeta anterior" aria-label="Carpeta anterior" hidden>←</button>
       <nav class="breadcrumb" id="breadcrumb" aria-label="Ruta"></nav>
     </div>
+    <h1 id="folderTitle" class="folder-title"></h1>
 
     <div class="toolbar">
       <div class="search-box">
@@ -70,13 +72,22 @@
       <span class="spacer"></span>
       <button id="btnOffline" class="btn ghost off-folder" type="button" hidden>📥<span class="lbl"> Guardar carpeta</span></button>
       <button id="btnIso" class="btn ghost" title="ISO 9001: carpetas estándar, revisión de códigos y permisos" hidden>✓<span class="lbl"> ISO</span></button>
-      <button id="btnNewFolder" class="btn ghost" hidden>＋ Carpeta</button>
+      <button id="btnNewFolder" class="btn ghost" title="Nueva carpeta" hidden>＋<span class="lbl"> Carpeta</span></button>
       <label id="btnUpload" class="btn primary" for="fileInput" hidden>⇪ Subir</label>
       <input id="fileInput" type="file" multiple hidden>
       <input id="versionInput" type="file" hidden>
     </div>
 
     <section id="dropZone" class="table-wrap" aria-live="polite">
+      <div class="sort-bar">
+        <label class="sort-pick"><span class="sr">Ordenar por</span>
+          <select id="sortKey" aria-label="Ordenar por">
+            <option value="name">Nombre</option><option value="modified">Fecha</option>
+            <option value="size">Tamaño</option><option value="status">Estado</option><option value="version">Versión</option>
+          </select></label>
+        <button id="sortDir" class="sort-dir" type="button" aria-label="Cambiar el orden">↑</button>
+        <span id="itemCount" class="muted"></span>
+      </div>
       <table class="files">
         <thead>
           <tr>
@@ -125,8 +136,10 @@
         <iframe id="previewFrame" title="Vista previa" hidden></iframe>
       </div>
       <aside id="propsPanel" class="versions props" hidden>
-        <div class="versions-head">Propiedades</div>
+        <div id="propsHead" class="props-head"></div>
         <div id="propsStatus" class="props-status"></div>
+        <dl id="propsInfo" class="props-info"></dl>
+        <div class="versions-head props-sec">Propiedades</div>
         <form id="propsForm" class="props-form"></form>
         <div class="props-foot">
           <button id="propsRename" class="btn ghost" type="button" hidden>✎ Renombrar</button>
@@ -142,9 +155,10 @@
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle">
     <div class="sheet-grip" aria-hidden="true"></div>
-    <div class="sheet-head"><div id="sheetTitle" class="sheet-title"></div><div id="sheetMeta" class="muted"></div></div>
+    <div class="sheet-head"><div id="sheetIco" class="sheet-ico"></div><div id="sheetTitle" class="sheet-title"></div><div id="sheetMeta" class="muted"></div><div id="sheetBadges" class="sheet-badges"></div></div>
+    <div id="sheetTiles" class="sheet-tiles"></div>
     <ul id="sheetActs" class="sheet-acts"></ul>
-    <form method="dialog"><button class="sheet-cancel" type="submit">Cancelar</button></form>
+    <form method="dialog"><button class="sheet-cancel" type="submit">Cerrar</button></form>
   </dialog>
 
   <!-- iPhone: si el archivo tardó en bajar, el sistema pide otro toque para abrir "Guardar en Archivos". -->
@@ -286,6 +300,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>
