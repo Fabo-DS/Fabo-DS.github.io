@@ -5,6 +5,7 @@ import {
   formatoBytes,
   pedirAlmacenamientoPersistente,
   quitarDocumento,
+  sinConexion,
   useActualizacion,
   useDocumentosGuardados,
   useEnLinea,
@@ -216,63 +217,120 @@ function TarjetaInstalar({ compacta = false }) {
 }
 
 function DocumentosSinConexion() {
-  const { cargando, lista, recargar } = useDocumentosGuardados();
+  const { cargando, lista, obra, pendientes, recargar } = useDocumentosGuardados();
+  const enLinea = useEnLinea();
   const quitar = async (clave) => {
     await quitarDocumento(clave);
     recargar();
   };
+  const quitarDeObra = async (d) => {
+    const m = await sinConexion();
+    await m.quitar(d.driveId, d.itemId);
+    recargar();
+  };
+  const abrirGuardado = async (d) => {
+    const m = await sinConexion();
+    const blob = await m.abrirGuardado(d.driveId, d.itemId);
+    if (!blob) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new File([blob], d.nombre, { type: blob.type }));
+    a.download = d.nombre;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+  // Agrupa lo guardado para obra por carpeta.
+  const grupos = obra.reduce((g, d) => {
+    (g[d.ruta || "Sin carpeta"] ||= []).push(d);
+    return g;
+  }, {});
+  const fila = (d, alQuitar, abrir) => (
+    <li key={d.clave} className="tarjeta documento">
+      {abrir ? (
+        <a href={abrir}>
+          <IconoTipo d={d} />
+          <DatosDoc d={d} />
+        </a>
+      ) : (
+        <button type="button" className="abrir" onClick={() => abrirGuardado(d)}>
+          <IconoTipo d={d} />
+          <DatosDoc d={d} />
+        </button>
+      )}
+      <button className="boton secundario quitar" onClick={alQuitar} aria-label={`Quitar ${d.nombre} del dispositivo`}>
+        Quitar
+      </button>
+    </li>
+  );
   return (
     <>
       <h1 className="titulo-vista">Documentos sin conexión</h1>
-      <p className="nota">
-        Los últimos documentos que abriste en el visor se guardan solos en este dispositivo (hasta
-        30). Se borran al cerrar sesión.
-      </p>
+      {pendientes > 0 && (
+        <p className="aviso">
+          ⏳ {pendientes} comentario{pendientes === 1 ? "" : "s"} hecho{pendientes === 1 ? "" : "s"} sin conexión{" "}
+          {enLinea ? "se están enviando a SharePoint." : "se enviarán solos al volver la señal."}
+        </p>
+      )}
       {cargando && <p className="nota">Buscando documentos guardados…</p>}
-      {!cargando && lista.length === 0 && (
+
+      <h2 className="seccion">Guardados para obra</h2>
+      <p className="nota">
+        Lo que marcaste con 📥 Sin conexión en la Biblioteca. Se actualiza solo cuando hay señal.
+      </p>
+      {!cargando && obra.length === 0 && (
         <section className="tarjeta vacio">
-          <h2>Aún no hay documentos guardados</h2>
+          <h2>Aún no guardaste nada para obra</h2>
           <p className="nota">
-            Abre un documento desde la Biblioteca con conexión y quedará disponible aquí para
-            consultarlo en obra.
+            En la Biblioteca, toca 📥 Sin conexión en un archivo o Guardar carpeta en una carpeta
+            completa. Quedará marcado con ✓ En el equipo.
           </p>
           <a className="boton" href="/sharepoint/explorador.html">
             Ir a la Biblioteca
           </a>
         </section>
       )}
+      {Object.entries(grupos).map(([ruta, docs]) => (
+        <section key={ruta} className="grupo-obra">
+          <h3 className="ruta">📁 {ruta}</h3>
+          <ul className="lista-documentos">{docs.map((d) => fila(d, () => quitarDeObra(d), d.url))}</ul>
+        </section>
+      ))}
+
       {lista.length > 0 && (
-        <ul className="lista-documentos">
-          {lista.map((d) => (
-            <li key={d.clave} className="tarjeta documento">
-              <a href={d.url}>
-                <span className="tipo" aria-hidden="true">
-                  {d.tipo.includes("pdf") ? "PDF" : "DOC"}
-                </span>
-                <span className="datos">
-                  <strong>{d.nombre}</strong>
-                  <small>
-                    {[
-                      formatoBytes(d.bytes),
-                      d.guardado && `guardado ${new Date(d.guardado).toLocaleString("es")}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                </span>
-              </a>
-              <button
-                className="boton secundario quitar"
-                onClick={() => quitar(d.clave)}
-                aria-label={`Quitar ${d.nombre} del dispositivo`}
-              >
-                Quitar
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <h2 className="seccion">Abiertos recientemente</h2>
+          <p className="nota">
+            Los últimos documentos que abriste en el visor quedan en el equipo (hasta 30).
+          </p>
+          <ul className="lista-documentos">{lista.map((d) => fila(d, () => quitar(d.clave), d.url))}</ul>
+        </>
       )}
+      <p className="nota">Todo lo guardado se borra del equipo al cerrar sesión.</p>
     </>
+  );
+}
+
+function IconoTipo({ d }) {
+  const ext = (d.nombre.match(/\.([^.]+)$/)?.[1] || "doc").slice(0, 4).toUpperCase();
+  return (
+    <span className={`tipo ${ext === "PDF" ? "" : "otro"}`} aria-hidden="true">
+      {ext}
+    </span>
+  );
+}
+
+function DatosDoc({ d }) {
+  return (
+    <span className="datos">
+      <strong>{d.nombre}</strong>
+      <small>
+        {[
+          formatoBytes(d.bytes),
+          d.guardado && `guardado ${new Date(d.guardado).toLocaleString("es")}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </small>
+    </span>
   );
 }
 

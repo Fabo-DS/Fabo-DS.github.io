@@ -12,6 +12,7 @@ import {
   codePrefix, withCode, codeFields, reviewReport, BLOCKING,
 } from "./iso.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
+import * as off from "/compartido/sin-conexion.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -31,6 +32,8 @@ const state = {
   me: null,            // { email, name, role, projects[] }
   users: [],
   requests: [],        // solicitudes de borrado
+  offIx: null,         // índice de lo guardado en el equipo (/compartido/sin-conexion.js)
+  offJob: null,        // { nombre, hechos, total, cancelar } mientras se guarda una carpeta
 };
 
 // Lo que puede hacer el usuario en el proyecto activo.
@@ -286,23 +289,29 @@ function renderRows() {
     const pend = !it.isFolder && pendingFor(it.id)
       ? `<span class="badge rej pend" title="Solicitado por ${esc(pendingFor(it.id).solicitanteNombre)}">🕒 Borrado pendiente</span>` : "";
     const path = state.query ? `<div class="path muted">${esc(it.parentPath ? "/" + it.parentPath : "/")}</div>` : "";
+    const ost = offState(it);
+    const offBadge = ost === "local" ? `<span class="off-badge ok" title="${esc(offTitle(it))}">✓ En el equipo</span>`
+      : ost === "desactualizado" ? `<span class="off-badge old" title="La copia del equipo es anterior a la de SharePoint${navigator.onLine ? "; se actualiza sola" : ""}">⟳ Copia anterior</span>` : "";
+    const offBtn = `<button class="icon-btn off-btn${ost ? " on" : ""}" data-off="${esc(it.id)}" title="${ost ? "Quitar del equipo" : it.isFolder ? "Guardar la carpeta completa para usarla sin conexión" : "Guardar en el equipo para usarlo sin conexión"}">${ost ? "✓" : "📥"}<span class="lbl"> ${ost ? "En el equipo" : "Guardar"}</span></button>`;
     const viewer = isPdf && vurl
       ? `<a class="icon-btn" title="Abrir en visor con comentarios" href="${esc(vurl)}">✎ Comentar</a>` : "";
-    const actions = it.isFolder ? "" : `
+    const actions = it.isFolder ? offBtn : `
         <button class="icon-btn" data-pv="${esc(it.id)}" title="Vista previa">👁<span class="lbl"> Ver</span></button>
+        ${offBtn}
         ${viewer}
         <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓<span class="lbl"> Descargar</span></button>
         ${can().upload ? `<button class="icon-btn" data-nv="${esc(it.id)}" title="Subir nueva versión de este archivo (conserva el nombre y el historial)">⇪<span class="lbl"> Nueva versión</span></button>` : ""}
         ${it.webUrl && it.webUrl !== "#" ? `<a class="icon-btn" href="${esc(it.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}`;
-    const more = it.isFolder ? "" : `<button class="more-btn" data-more="${esc(it.id)}" aria-label="Opciones de ${esc(it.name)}" title="Opciones">⋮</button>`;
-    return `<tr data-id="${esc(it.id)}"${it.isFolder ? ' data-folder="1"' : ""}>
-      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${pend}${path}</div>${more}</div></td>
+    const more = `<button class="more-btn" data-more="${esc(it.id)}" aria-label="Opciones de ${esc(it.name)}" title="Opciones">⋮</button>`;
+    const unavail = !navigator.onLine && !ost && !it.isFolder;
+    return `<tr data-id="${esc(it.id)}"${it.isFolder ? ' data-folder="1"' : ""}${unavail ? ' class="unavail" title="Sin conexión: este archivo no está guardado en el equipo"' : ""}>
+      <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${pend}${offBadge}${path}</div>${more}</div></td>
       <td class="c-meta c-version">${esc(it.version) || (it.isFolder ? "" : "—")}</td>
       <td class="c-meta">${it.status ? `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>` : ""}</td>
       <td class="c-meta">${esc(it.reviewer)}</td>
       <td class="c-meta c-mod" title="${esc(it.modifiedBy)}">${fmtDate(it.modified)}</td>
       <td class="num c-meta c-size">${it.isFolder ? "" : fmtSize(it.size)}</td>
-      <td class="c-actions">${it.isFolder ? "" : `<div class="actions">${actions}</div>`}</td>
+      <td class="c-actions"><div class="actions">${actions}</div></td>
     </tr>`;
   }).join("");
 }
@@ -343,6 +352,7 @@ async function load() {
       ? await state.lib.search(state.query)
       : await state.lib.listChildren(currentFolderId());
     banner(DEMO ? "Modo demostración: datos simulados, nada se guarda en SharePoint." : "");
+    renderOfflineBar();
     if (state.query) state.tree.clearSelection();
     else {
       // Primero los antecesores (pueden necesitar cargarse), después los hijos que ya trajo la lista.
@@ -351,7 +361,8 @@ async function load() {
     }
   } catch (e) {
     state.items = [];
-    banner("No se pudo leer la carpeta: " + e.message, true);
+    banner(e.offline ? "Sin conexión: esta carpeta no está guardada en el equipo. Las carpetas marcadas con ✓ se pueden abrir sin señal."
+      : "No se pudo leer la carpeta: " + e.message, true);
   } finally {
     $("loading").hidden = true;
   }
@@ -361,6 +372,7 @@ async function load() {
   renderStatusOptions();
   renderRows();
   loadComments();
+  if (!state.query) refreshOfflineCopies();
   if (state.query) return;
   // Ruta en la URL para poder volver/compartir.
   const h = state.path.map((p) => `${p.id}:${encodeURIComponent(p.name)}`).join("/");
@@ -398,7 +410,7 @@ async function download(id) {
   const it = state.items.find((i) => i.id === id);
   const name = it?.name || "archivo";
   try {
-    if (!MOBILE_DL()) {
+    if (!MOBILE_DL() && navigator.onLine) {
       const url = await state.lib.downloadUrl(id);
       if (!url) throw new Error("SharePoint no entregó el enlace de descarga.");
       const a = document.createElement("a");
@@ -464,6 +476,7 @@ async function preview(id) {
     frame.src = vurl + "&embed=1"; frame.hidden = false; $("previewMsg").hidden = true;
     return;
   }
+  if (!navigator.onLine) return previewOffline(it);
   try {
     const url = await state.lib.previewUrl(id);
     if (!url) throw new Error("este tipo de archivo no tiene vista previa");
@@ -1310,6 +1323,8 @@ async function syncProjectGroups() {
 // ---------- eventos ----------
 // ---------- celular: toque corto abre, mantener presionado muestra las acciones ----------
 const PHONE = () => matchMedia("(max-width: 720px)").matches;
+// Pantalla táctil (celular o tablet): mantener presionado abre el menú de acciones.
+const TOUCH = () => PHONE() || matchMedia("(pointer: coarse)").matches;
 const LONG_PRESS_MS = 500;
 
 function wireTouchMenu() {
@@ -1317,9 +1332,9 @@ function wireTouchMenu() {
   let timer = null, start = null;
   const cancel = () => { clearTimeout(timer); timer = null; rows.querySelector("tr.pressing")?.classList.remove("pressing"); };
   rows.addEventListener("pointerdown", (e) => {
-    if (!PHONE() || e.button > 0) return;
+    if (!TOUCH() || e.button > 0) return;
     const tr = e.target.closest("tr[data-id]");
-    if (!tr || tr.dataset.folder || e.target.closest("[data-more]")) return;
+    if (!tr || e.target.closest("[data-more]")) return;
     start = { x: e.clientX, y: e.clientY };
     tr.classList.add("pressing");
     timer = setTimeout(() => {
@@ -1337,9 +1352,9 @@ function wireTouchMenu() {
   rows.addEventListener("scroll", cancel, { passive: true });
   // Android dispara "contextmenu" al mantener presionado: se usa nuestro menú en vez del del navegador.
   rows.addEventListener("contextmenu", (e) => {
-    if (!PHONE()) return;
+    if (!TOUCH()) return;
     const tr = e.target.closest("tr[data-id]");
-    if (!tr || tr.dataset.folder) return;
+    if (!tr) return;
     e.preventDefault();
   });
   $("sheet").addEventListener("click", (e) => {
@@ -1354,9 +1369,13 @@ function wireTouchMenu() {
 
 function openSheet(id) {
   const it = state.items.find((i) => i.id === id);
-  if (!it || it.isFolder) return;
+  if (!it) return;
   const perm = can(), vurl = viewerUrl(it), isPdf = /\.pdf$/i.test(it.name), pend = pendingFor(it.id);
-  const acts = [
+  const ost = offState(it);
+  const offAct = ost ? ["offline", "✓", it.isFolder ? "Quitar la carpeta del equipo" : "Quitar del equipo"]
+    : ["offline", "📥", it.isFolder ? "Guardar la carpeta sin conexión" : "Guardar sin conexión"];
+  const acts = it.isFolder ? [["open", "📂", "Abrir"], offAct] : [
+    offAct,
     ["view", "👁", "Ver"],
     isPdf && vurl && ["comment", "✎", "Comentar en el visor"],
     ["download", "⤓", "Descargar"],
@@ -1370,7 +1389,8 @@ function openSheet(id) {
   const sh = $("sheet");
   sh.dataset.id = id;
   $("sheetTitle").textContent = it.name;
-  $("sheetMeta").textContent = [it.version && `v${it.version}`, it.status, pend && "Borrado pendiente"].filter(Boolean).join(" · ");
+  $("sheetMeta").textContent = [it.version && `v${it.version}`, it.status, pend && "Borrado pendiente",
+    ost === "local" && "En el equipo", ost === "desactualizado" && "Copia anterior en el equipo"].filter(Boolean).join(" · ");
   $("sheetActs").innerHTML = acts.map(([a, ico, label, cls]) =>
     `<li><button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="si" aria-hidden="true">${ico}</span>${esc(label)}</button></li>`).join("");
   sh.showModal();
@@ -1379,6 +1399,8 @@ function openSheet(id) {
 async function sheetAction(act, id) {
   const it = state.items.find((i) => i.id === id);
   if (!it) return;
+  if (act === "open") return openFolder(id);
+  if (act === "offline") return toggleOffline(id);
   if (act === "view") return preview(id);
   if (act === "comment") { location.href = viewerUrl(it); return; }
   if (act === "download") return download(id);
@@ -1393,7 +1415,8 @@ async function sheetAction(act, id) {
 }
 
 // ---------- árbol de carpetas (panel izquierdo) ----------
-const MOBILE = () => matchMedia("(max-width: 760px)").matches;
+// Celular o tablet en vertical: el árbol de carpetas se abre encima de la lista.
+const MOBILE = () => matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1000px)").matches;
 function setTreeOpen(open) {
   const layout = $("layout");
   layout.classList.toggle(MOBILE() ? "tree-show" : "tree-hidden", MOBILE() ? open : !open);
@@ -1462,6 +1485,8 @@ function wire() {
     if (state.suppressClick) { state.suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
     const more = e.target.closest("[data-more]");
     if (more) return openSheet(more.dataset.more);
+    const ob = e.target.closest("[data-off]");
+    if (ob) return toggleOffline(ob.dataset.off);
     let b = e.target.closest("[data-open],[data-dl],[data-pv],[data-nv]");
     // Celular: tocar en cualquier parte de la tarjeta abre el documento o la carpeta.
     if (!b && PHONE() && !e.target.closest("a,button,input,select")) {
@@ -1522,6 +1547,147 @@ function wire() {
   });
 }
 
+// ---------- Sin conexión (tablet en obra) ----------
+// "📥 Sin conexión" guarda archivos o carpetas completas en el equipo
+// (/compartido/sin-conexion.js). La lista marca lo guardado (✓ En el equipo) y lo
+// desactualizado (⟳ Copia anterior); con señal, las copias se ponen al día solas.
+const driveId = () => state.lib?.drive?.id || "demo";
+const offState = (it) => off.estado(state.offIx, driveId(), it);
+function offTitle(it) {
+  const e = state.offIx?.[it.isFolder ? "carpetas" : "archivos"][`${driveId()}:${it.id}`];
+  return e ? `Guardado en el equipo el ${fmtDate(e.guardado)}${it.isFolder ? ` (${e.archivos} archivos)` : ""}` : "";
+}
+async function reloadOffIx() { state.offIx = await off.indice(); renderRows(); renderOfflineBar(); }
+
+async function toggleOffline(id, item = null) {
+  const it = item || state.items.find((i) => i.id === id);
+  if (!it || !state.lib) return;
+  if (offState(it)) {
+    const msg = it.isFolder ? `¿Quitar del equipo la carpeta "${it.name}" y los archivos que se guardaron con ella?` : `¿Quitar "${it.name}" del equipo?`;
+    if (!confirm(msg)) return;
+    await off.quitar(driveId(), it.id);
+    return toast(`${it.name}: ya no está en el equipo`);
+  }
+  if (!navigator.onLine) return toast("Sin conexión: para guardar en el equipo hace falta señal.");
+  off.pedirPersistencia();
+  if (it.isFolder) {
+    const names = state.path.map((p) => p.name);
+    if (names.at(-1) !== it.name) names.push(it.name);   // carpeta de la lista o la carpeta abierta
+    return saveFolderOffline(it, [rootLabel(), ...names].join("/"));
+  }
+  try {
+    toast(`Guardando ${it.name}…`);
+    await off.guardarArchivo(state.lib, it, { ruta: [rootLabel(), ...state.path.map((p) => p.name)].join("/") });
+    toast(`✓ ${it.name} quedó en el equipo`);
+  } catch (e) { banner(`No se pudo guardar ${it.name}: ${e.message}`, true); }
+}
+
+async function saveFolderOffline(folder, ruta) {
+  if (state.offJob) return toast("Ya se está guardando otra carpeta.");
+  const job = state.offJob = { nombre: folder.name, hechos: 0, total: 0, actual: "", cancel: false };
+  renderOfflineBar();
+  try {
+    const r = await off.guardarCarpeta(state.lib, folder, {
+      ruta, cancelado: () => job.cancel,
+      onProgress: (p) => { Object.assign(job, p); renderOfflineBar(); },
+    });
+    if (job.cancel) toast("Guardado cancelado.");
+    else if (r.fallidos.length) banner(`Carpeta "${folder.name}" guardada, pero ${r.fallidos.length} archivo(s) fallaron: ${r.fallidos.map((f) => f.nombre).join(", ")}`, true);
+    else toast(`✓ Carpeta "${folder.name}" en el equipo (${r.archivos} archivos)`);
+  } catch (e) {
+    banner(`No se pudo guardar la carpeta "${folder.name}": ${e.message}`, true);
+  } finally { state.offJob = null; renderOfflineBar(); }
+}
+
+// Con señal: pone al día las copias desactualizadas de esta carpeta y, si la carpeta
+// está guardada, baja también los archivos nuevos. En segundo plano y de a uno.
+let refreshing = false;
+async function refreshOfflineCopies() {
+  if (refreshing || !navigator.onLine || state.offJob || !state.lib) return;
+  if (!state.offIx) state.offIx = await off.indice();
+  const ids = [state.lib.rootId, ...state.path.map((p) => p.id)];
+  const folderSaved = off.carpetaGuardada(state.offIx, driveId(), ids);
+  const todo = state.items.filter((it) => !it.isFolder &&
+    (offState(it) === "desactualizado" || (folderSaved && !offState(it))));
+  if (!todo.length) return;
+  refreshing = true;
+  try {
+    for (const it of todo) {
+      if (!navigator.onLine) break;
+      try {
+        await off.guardarArchivo(state.lib, it, { carpetaId: folderSaved?.itemId || null, ruta: [rootLabel(), ...state.path.map((p) => p.name)].join("/") });
+      } catch (e) { console.warn("No se pudo actualizar la copia de", it.name, e.message); }
+    }
+  } finally { refreshing = false; }
+}
+
+// Vista previa sin red: imágenes y texto se muestran; el resto se ofrece para abrir con otra app.
+async function previewOffline(it) {
+  const blob = await off.abrirGuardado(driveId(), it.id).catch(() => null);
+  if (!blob) {
+    $("previewMsg").textContent = "Sin conexión: este archivo no está guardado en el equipo. Con señal, usa 📥 Sin conexión para tenerlo en obra.";
+    return;
+  }
+  if (/^(image\/|text\/)/.test(blob.type)) {
+    const frame = $("previewFrame");
+    frame.src = URL.createObjectURL(blob); frame.hidden = false; $("previewMsg").hidden = true;
+  } else {
+    $("previewMsg").textContent = "Sin conexión: la vista previa de este tipo de archivo necesita señal. Usa Descargar para abrir la copia del equipo con otra app.";
+  }
+}
+
+// Barra de estado: sin conexión, progreso al guardar una carpeta, comentarios por enviar.
+function renderOfflineBar() {
+  const bar = $("offBar");
+  if (!bar) return;
+  const job = state.offJob, n = off.comentariosPendientes(), r = off.resumen(state.offIx);
+  const folderIds = [state.lib?.rootId, ...state.path.map((p) => p.id)];
+  const here = state.lib && off.carpetaGuardada(state.offIx, driveId(), folderIds);
+  const parts = [];
+  if (!navigator.onLine) parts.push(`<b>Sin conexión.</b> ${r.archivos ? `Puedes abrir lo marcado con ✓ (${r.archivos} archivo${r.archivos === 1 ? "" : "s"} en el equipo).` : "No hay archivos guardados en el equipo."}`);
+  if (job) {
+    const pct = job.total ? Math.round(job.hechos / job.total * 100) : 0;
+    parts.push(`<span class="off-prog"><span>📥 Guardando “${esc(job.nombre)}”: ${job.fase === "listando" ? "revisando carpetas…" : `${job.hechos} de ${job.total}`}</span>
+      <progress max="100" value="${pct}"></progress><button type="button" class="btn ghost" data-offcancel>Cancelar</button></span>`);
+  }
+  if (n) parts.push(`<span>⏳ ${n} comentario${n === 1 ? "" : "s"} hecho${n === 1 ? "" : "s"} sin conexión ${navigator.onLine ? "se están enviando…" : "se enviarán al volver la señal."}</span>`);
+  bar.innerHTML = parts.map((p) => `<div>${p}</div>`).join("");
+  bar.hidden = !parts.length;
+  bar.classList.toggle("offline", !navigator.onLine);
+  const b = $("btnOffline");
+  if (b) {
+    const cur = state.path.length ? { id: state.path.at(-1).id, isFolder: true } : null;
+    const saved = cur && offState(cur);
+    b.hidden = !cur;
+    b.classList.toggle("on", !!saved);
+    b.innerHTML = saved ? "✓<span class=\"lbl\"> Carpeta en el equipo</span>" : "📥<span class=\"lbl\"> Guardar carpeta</span>";
+    b.title = saved ? "Esta carpeta está guardada en el equipo (toca para quitarla)"
+      : here ? "Está dentro de una carpeta guardada en el equipo" : "Guardar esta carpeta completa para usarla sin conexión";
+  }
+  document.documentElement.classList.toggle("is-offline", !navigator.onLine);
+}
+
+function wireOffline() {
+  off.indice().then((ix) => { state.offIx = ix; renderRows(); renderOfflineBar(); });
+  off.alCambiar(reloadOffIx);
+  $("offBar")?.addEventListener("click", (e) => { if (e.target.closest("[data-offcancel]") && state.offJob) state.offJob.cancel = true; });
+  $("btnOffline")?.addEventListener("click", () => {
+    const cur = state.path.at(-1);
+    if (!cur) return;
+    toggleOffline(cur.id, { id: cur.id, name: cur.name, isFolder: true });
+  });
+  window.addEventListener("online", async () => {
+    renderOfflineBar();
+    await off.sincronizarComentarios().catch((e) => console.warn("Sincronizar comentarios:", e.message));
+    renderOfflineBar();
+    if (state.lib) load();
+  });
+  window.addEventListener("offline", () => { renderOfflineBar(); renderRows(); });
+  window.addEventListener("storage", (e) => { if (e.key === "visor.pendientes") renderOfflineBar(); });
+  // Si quedaron comentarios de una sesión sin señal, se envían al abrir el explorador.
+  if (navigator.onLine && off.comentariosPendientes()) setTimeout(() => off.sincronizarComentarios().then(renderOfflineBar, () => {}), 3000);
+}
+
 function restorePathFromHash() {
   const h = location.hash.slice(1);
   if (!h) return [];
@@ -1533,6 +1699,7 @@ function restorePathFromHash() {
 
 async function main() {
   wire();
+  wireOffline();
   try {
     state.auth = DEMO ? demoAuth : await getAuth();
   } catch (e) {

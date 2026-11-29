@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=16">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -47,6 +47,7 @@
 
   <main>
     <div id="banner" class="banner" hidden></div>
+    <div id="offBar" class="off-bar" role="status" aria-live="polite" hidden></div>
 
     <div id="layout" class="layout">
     <aside id="tree" class="tree" aria-label="Árbol de carpetas"></aside>
@@ -67,6 +68,7 @@
         <option value="">Todos los estados</option>
       </select>
       <span class="spacer"></span>
+      <button id="btnOffline" class="btn ghost off-folder" type="button" hidden>📥<span class="lbl"> Guardar carpeta</span></button>
       <button id="btnIso" class="btn ghost" title="ISO 9001: carpetas estándar, revisión de códigos y permisos" hidden>✓<span class="lbl"> ISO</span></button>
       <button id="btnNewFolder" class="btn ghost" hidden>＋ Carpeta</button>
       <label id="btnUpload" class="btn primary" for="fileInput" hidden>⇪ Subir</label>
@@ -284,6 +286,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=15"></script>
+  <script type="module" src="app.js?v=16"></script>
 </body>
 </html>
