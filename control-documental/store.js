@@ -83,6 +83,7 @@ export class GraphStore {
       id: di.id, listItemId: li.id, name: di.name || f.FileLeafRef || "", webUrl: di.webUrl || li.webUrl,
       size: di.size || 0, modified: li.lastModifiedDateTime, modifiedBy: li.lastModifiedBy?.user?.displayName || "",
       author: li.createdBy?.user?.displayName || "", version: f[c.version] || "",
+      folder: decodeURIComponent(String(di.parentReference?.path || "").split("root:")[1] || "").replace(/^\//, ""),
     };
     for (const k of LOGICAL) doc[k] = personToText(f[c[k]]);
     if (!doc.title) doc.title = doc.name.replace(/\.[^.]+$/, "");
@@ -91,7 +92,7 @@ export class GraphStore {
 
   async listDocuments() {
     const items = await this._all(
-      `/sites/${this.site.id}/lists/${this.list.id}/items?$expand=fields,driveItem($select=id,name,webUrl,size,file)&$top=200`
+      `/sites/${this.site.id}/lists/${this.list.id}/items?$expand=fields,driveItem($select=id,name,webUrl,size,file,parentReference)&$top=200`
     );
     return items.filter((li) => li.driveItem?.file).map((li) => this._normalize(li));
   }
@@ -148,7 +149,10 @@ export class GraphStore {
   }
 
   async createDocument({ file, fields }) {
-    const path = encodeURIComponent(file.name);
+    // Se sube a la carpeta del proyecto (Graph crea las carpetas que falten al subir por ruta).
+    // [PENDIENTE] proyectos en otro sitio/biblioteca (campos sitio/biblioteca) aún no se soportan.
+    const folder = CONFIG.coding.projects.find((p) => p.code === fields.project)?.folder || "";
+    const path = [...folder.split("/").filter(Boolean), file.name].map(encodeURIComponent).join("/");
     // Subida simple (hasta 250 MB admitidos por Graph, recomendada < 4 MB). Para archivos
     // grandes se puede reutilizar la sesión de subida del explorador (/sharepoint/graph.js).
     const item = await this._fetch(`/drives/${this.drive.id}/root:/${path}:/content?@microsoft.graph.conflictBehavior=fail`, {
@@ -158,7 +162,7 @@ export class GraphStore {
       method: "PATCH", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(this._toColumns(fields)),
     });
-    const li = await this._fetch(`/drives/${this.drive.id}/items/${item.id}/listItem?$expand=fields,driveItem($select=id,name,webUrl,size,file)`);
+    const li = await this._fetch(`/drives/${this.drive.id}/items/${item.id}/listItem?$expand=fields,driveItem($select=id,name,webUrl,size,file,parentReference)`);
     return this._normalize(li);
   }
 
@@ -193,6 +197,7 @@ export class MockStore {
         revision: "", ...o,
       };
       d.name = d.name || `${d.code} ${d.title}.pdf`;
+      d.folder = CONFIG.coding.projects.find((p) => p.code === d.project)?.folder || "";
       this.docs.push(d);
       const vs = [];
       let minor = 1, major = 0;
@@ -277,7 +282,8 @@ export class MockStore {
     if (this.docs.some((d) => d.code === fields.code)) throw new Error(`Ya existe un documento con el código ${fields.code}.`);
     const d = { id: "d" + ++this._n, listItemId: String(this._n), name: file.name, webUrl: "#", size: file.size,
       version: "0.1", modified: new Date().toISOString(), modifiedBy: this.user?.name || "", author: this.user?.name || "",
-      revision: "", approvedOn: "", reason: "", _blob: file, ...fields };
+      revision: "", approvedOn: "", reason: "", _blob: file, ...fields,
+      folder: CONFIG.coding.projects.find((p) => p.code === fields.project)?.folder || "" };
     this.docs.push(d);
     this.versions[d.id] = [{ id: "0.1", label: "0.1", modified: d.modified, by: d.author, size: d.size }];
     return { ...d };

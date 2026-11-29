@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="styles.css">
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa control-documental/config.js')"></script>
+  <!-- Proyectos y su carpeta raíz, compartido con el explorador: define window.ABSOLUTE_PROYECTOS -->
+  <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js, se usan los proyectos de config.js')"></script>
 </head>
 <body>
   <header class="topbar">
@@ -91,7 +93,8 @@
         <label>Tipo de documento <select name="docType" required></select></label>
         <label>Número <input name="number" type="number" min="1" required></label>
       </div>
-      <div class="code-preview">Código: <b id="codePreview"></b> <span id="codeErr" class="err"></span></div>
+      <div class="code-preview">Código: <b id="codePreview"></b> <span id="codeErr" class="err"></span>
+        <div class="muted small">Se guardará en: <span id="destFolder"></span></div></div>
       <label>Título <input name="title" required maxlength="255" placeholder="Plano de planta de bombas"></label>
       <label>Archivo <input name="file" type="file" required></label>
       <fieldset>

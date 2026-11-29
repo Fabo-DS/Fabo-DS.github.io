@@ -50,10 +50,13 @@ export const CONFIG = {
     company: "ABS",
     separator: "-",
     numberDigits: 4,
-    projects: [
-      { code: "PRY01", name: "Planta de bombeo Norte" },
-      { code: "PRY02", name: "Ampliación subestación" },
-      { code: "GEN",   name: "General / corporativo" },
+    // Lista única de proyectos: si existe /config/proyectos.js (window.ABSOLUTE_PROYECTOS,
+    // compartido con el explorador) se usa esa; si no, esta de respaldo.
+    // folder = carpeta del proyecto dentro de la biblioteca; ahí se suben sus documentos.
+    projects: sharedProjects() || [
+      { code: "PRY01", name: "Planta de bombeo Norte", folder: "Proyectos/PRY01" }, // [SUPUESTO]
+      { code: "PRY02", name: "Ampliación subestación", folder: "Proyectos/PRY02" }, // [SUPUESTO]
+      { code: "GEN",   name: "General / corporativo",  folder: "General" },         // [SUPUESTO]
     ],
     disciplines: [
       { code: "MEC", name: "Mecánica" },
@@ -78,3 +81,13 @@ export const CONFIG = {
   pdfViewerUrl: "/visor-pdf/",       // ?drive=<driveId>&item=<itemId>
   explorerUrl: "/sharepoint/explorador.html",
 };
+
+// window.ABSOLUTE_PROYECTOS = [{ codigo, nombre, carpeta, sitio?, biblioteca? }] (/config/proyectos.js)
+function sharedProjects() {
+  const list = globalThis.ABSOLUTE_PROYECTOS;
+  if (!Array.isArray(list) || !list.length) return null;
+  return list.filter((p) => p && p.codigo).map((p) => ({
+    code: String(p.codigo).toUpperCase(), name: p.nombre || p.codigo, folder: p.carpeta || "",
+    site: p.sitio || "", library: p.biblioteca || "",
+  }));
+}

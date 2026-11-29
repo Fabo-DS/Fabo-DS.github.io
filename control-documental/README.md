@@ -36,6 +36,12 @@ Tenant `abscontrolcl.sharepoint.com` (confirmado). Biblioteca **Documentos** del
 Lista **HistorialDocumental** (opcional; sin ella sólo se ve el historial de versiones) con columnas de texto
 `DocumentoId` (indexada), `Accion`, `EstadoAnterior`, `EstadoNuevo`, `Revision`, `UsuarioCorreo` y `Comentario` (multilínea).
 
+## Carpeta por proyecto
+
+Cada proyecto tiene su carpeta raíz en la biblioteca y los documentos nuevos se suben ahí (Graph crea las carpetas que falten).
+La lista de proyectos sale de `/config/proyectos.js` (`window.ABSOLUTE_PROYECTOS = [{ codigo, nombre, carpeta, sitio?, biblioteca? }]`),
+compartida con el explorador. Si ese archivo no existe, se usa `CONFIG.coding.projects`. Por ahora `sitio` y `biblioteca` por proyecto se ignoran: todo va a la biblioteca de `config.js`.
+
 ## Supuestos a confirmar
 
 - **Regla de codificación**, proyectos, disciplinas y tipos: tomados del ejemplo del diseño (`ABS-PRY01-MEC-PL-0001`). Se cambian en `CONFIG.coding`.

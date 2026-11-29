@@ -250,7 +250,7 @@ function renderDrawer() {
       <dt>Aprobador</dt><dd>${esc(personName(d.approver) || "—")}</dd>
       <dt>Aprobado el</dt><dd>${fmtDay(d.approvedOn)}</dd>
       ${d.reason ? `<dt>Motivo</dt><dd>${esc(d.reason)}</dd>` : ""}
-      <dt>Archivo</dt><dd class="file">${esc(d.name)}</dd>
+      <dt>Archivo</dt><dd class="file">${esc(d.folder ? d.folder + "/" : "")}${esc(d.name)}</dd>
     </dl>
     ${editPeopleHtml(d)}
     <div class="file-actions">${viewer}<button class="btn ghost" id="btnDownload">⤓ Descargar</button>${sp}</div>
@@ -357,6 +357,8 @@ function updateCodePreview() {
   const f = $("newForm");
   const code = buildCode(C, partsFromForm(f), f.number.value || 0);
   $("codePreview").textContent = code;
+  const folder = C.projects.find((p) => p.code === f.project.value)?.folder;
+  $("destFolder").textContent = folder ? `${folder}/` : "raíz de la biblioteca";
   const errs = validateCode(C, code);
   if (state.docs.some((d) => d.code === code)) errs.push("Ya existe ese código.");
   $("codeErr").textContent = errs.join(" ");
