@@ -259,6 +259,24 @@ export class GraphLibrary {
     return this._uploadChunks(session, file, onProgress);
   }
 
+  // Registra una acción en la lista de historial del control documental (HistorialDocumental,
+  // en el sitio del proyecto). Si la lista no existe, no hace nada. Columnas: ver control-documental/store.js.
+  async addHistory(e) {
+    if (this._history === undefined) {
+      try { this._history = (await this._fetch(`/sites/${this.site.id}/lists/${encodeURIComponent(CONFIG.historyListName)}?$select=id`)).id; }
+      catch (err) { if (err.status === 404) this._history = null; else throw err; }
+    }
+    if (!this._history) return false;
+    await this._fetch(`/sites/${this.site.id}/lists/${this._history}/items`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: {
+        Title: e.title || e.action, DocumentoId: e.docId, Accion: e.action, EstadoAnterior: e.from || "",
+        EstadoNuevo: e.to || "", Revision: e.revision || "", Comentario: e.comment || "", UsuarioCorreo: e.email || "",
+      } }),
+    });
+    return true;
+  }
+
   async _uploadChunks(session, file, onProgress) {
     let start = 0, result = null;
     while (start < file.size) {
@@ -462,6 +480,7 @@ export class MockLibrary {
     this.items.push(it);
     return it;
   }
+  async addHistory(e) { (this.history ||= []).push(e); console.info("[demo] historial", e.action, e.from, "→", e.to, e.comment); return true; }
   async uploadVersion(itemId, file, onProgress = () => {}) {
     for (let p = 0.25; p <= 1; p += 0.25) { await new Promise((r) => setTimeout(r, 120)); onProgress(p); }
     const it = this.items.find((i) => i.id === itemId);
