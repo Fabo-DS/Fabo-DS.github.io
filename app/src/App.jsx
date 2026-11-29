@@ -26,17 +26,19 @@ const MODULOS = [
     titulo: "Biblioteca SharePoint",
     texto: "Explora, sube y descarga documentos de las bibliotecas del sitio.",
     href: "/sharepoint/explorador.html",
-    estado: "En construcción",
+    estado: "Disponible",
   },
   {
     titulo: "Visor PDF con comentarios",
     texto: "Abre planos y documentos PDF y deja comentarios sobre ellos.",
-    estado: "Próximamente",
+    href: "/visor-pdf/",
+    estado: "Disponible",
   },
   {
     titulo: "Control documental",
     texto: "Revisiones, estados de aprobación y transmittals.",
-    estado: "Próximamente",
+    href: "/control-documental/",
+    estado: "Disponible",
   },
   {
     titulo: "App móvil",
