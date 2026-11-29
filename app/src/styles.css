@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --azul: #0f4c81;
   --azul-claro: #e8f0f8;
   --texto: #1d2733;
@@ -13,8 +14,7 @@
   background: var(--fondo);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --azul: #5aa2e6;
+  :root:not([data-theme="light"]) { --azul: #5aa2e6;
     --azul-claro: #1b2b3c;
     --texto: #e6ebf1;
     --gris: #9aa7b6;
@@ -22,9 +22,17 @@
     --fondo: #111820;
     --tarjeta: #18212b;
     --aviso: #3a3015;
-    --error: #ff8a80;
-  }
+    --error: #ff8a80; color-scheme: dark; }
 }
+:root[data-theme="dark"] { --azul: #5aa2e6;
+    --azul-claro: #1b2b3c;
+    --texto: #e6ebf1;
+    --gris: #9aa7b6;
+    --borde: #2d3a48;
+    --fondo: #111820;
+    --tarjeta: #18212b;
+    --aviso: #3a3015;
+    --error: #ff8a80; color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--fondo); }
 .layout { min-height: 100vh; display: flex; flex-direction: column; }
@@ -158,3 +166,10 @@ button.modulo:hover { border-color: var(--azul); }
 @media (display-mode: standalone) {
   .encabezado { position: sticky; top: 0; z-index: 5; }
 }
+.boton-tema {
+  flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 1px solid var(--borde); border-radius: 8px; background: transparent; color: var(--texto);
+  font-size: 18px; line-height: 1; cursor: pointer;
+}
+.boton-tema:hover { background: var(--azul-claro); }
+.boton-tema:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
