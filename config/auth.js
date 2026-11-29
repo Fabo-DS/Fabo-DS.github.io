@@ -10,9 +10,9 @@
  */
 window.ABSOLUTE_AUTH_CONFIG = {
   // Application (client) ID de la app registrada en Entra ID
-  clientId: "",
+  clientId: "49fc9b69-efd7-438d-bcf1-e0632e01bb24",
   // Directory (tenant) ID de la organización Absolute
-  tenantId: "",
+  tenantId: "ac010edc-c7f2-4544-aba9-e399268e7daf",
   // Normalmente no hace falta tocarlo: se calcula a partir de tenantId
   authority: "",
 };

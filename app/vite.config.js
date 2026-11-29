@@ -14,10 +14,13 @@ function sharedAuthConfig() {
   return {
     name: "absolute-shared-auth-config",
     configureServer(server) {
-      server.middlewares.use("/config/auth.js", (_req, res) => {
+      // En dev Vite reescribe el src con la base (/plataforma/config/auth.js).
+      const serve = (_req, res) => {
         res.setHeader("Content-Type", "text/javascript; charset=utf-8");
         res.end(readFileSync(sharedConfig, "utf8"));
-      });
+      };
+      server.middlewares.use("/config/auth.js", serve);
+      server.middlewares.use(`${BASE}config/auth.js`, serve);
       // El service worker vive en la raíz del repo (/sw.js) para controlar todo el sitio.
       server.middlewares.use("/sw.js", (_req, res) => {
         res.setHeader("Content-Type", "text/javascript; charset=utf-8");
