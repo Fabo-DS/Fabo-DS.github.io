@@ -9,6 +9,8 @@
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa control-documental/config.js')"></script>
   <!-- Proyectos y su carpeta raíz, compartido con el explorador: define window.ABSOLUTE_PROYECTOS -->
   <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js, se usan los proyectos de config.js')"></script>
+  <!-- Usuarios y roles, compartido con el explorador: define window.ABSOLUTE_ROLES -->
+  <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
 </head>
 <body>
   <header class="topbar">
@@ -24,6 +26,7 @@
         <select id="actAs" aria-label="Actuar como (demo)"></select>
       </label>
       <span id="userName"></span>
+      <span id="userRole" class="role-badge" hidden></span>
       <button id="btnLogin" class="btn" hidden>Iniciar sesión</button>
       <button id="btnLogout" class="btn ghost" hidden>Salir</button>
     </div>

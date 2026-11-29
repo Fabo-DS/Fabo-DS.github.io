@@ -41,6 +41,12 @@ const MODULOS = [
     estado: "Disponible",
   },
   {
+    titulo: "Usuarios y roles",
+    texto: "Visita, Ingeniero, Jefe de proyecto y Administrador: quién ve, sube y aprueba borrados en cada proyecto.",
+    href: "/sharepoint/explorador.html?usuarios=1",
+    estado: "Administración",
+  },
+  {
     titulo: "App móvil",
     texto: "Instala la plataforma en el celular y consulta los documentos recientes sin conexión, también en obra.",
     href: "?vista=cuenta",

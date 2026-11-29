@@ -5,6 +5,7 @@ import {
   STATUS, ACTIONS, availableActions, transition, reviewProgress, parseEmails,
   buildCode, nextNumber, validateCode,
 } from "./workflow.js";
+import { RoleRegistry, ROLES, ROLE_INFO, visibleProjects, permissions } from "/sharepoint/roles.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -167,7 +168,9 @@ const ACTION_UI = {
 };
 
 function actionsHtml(d, history) {
-  const acts = availableActions(d, history, me(), { approvalMode: CONFIG.approvalMode });
+  // Revisar y aprobar dependen de estar asignado; el resto exige poder escribir en el proyecto.
+  const acts = availableActions(d, history, me(), { approvalMode: CONFIG.approvalMode })
+    .filter((a) => /^(review|approve)/.test(a) || canWrite(d));
   let note = "";
   if (d.status === STATUS.REVIEW) {
     const p = reviewProgress(d, history);
@@ -212,6 +215,7 @@ function timeline(history, versions) {
 }
 
 function editPeopleHtml(d) {
+  if (!canWrite(d)) return "";
   if (d.status !== STATUS.DRAFT) return "";
   return `<details class="edit-people"><summary>Cambiar revisores o aprobador</summary>
     <form id="peopleForm">
@@ -336,7 +340,8 @@ function openNew() {
   const f = $("newForm");
   f.reset();
   const opts = (list) => list.map((x) => `<option value="${esc(x.code)}">${esc(x.code)} · ${esc(x.name)}</option>`).join("");
-  f.project.innerHTML = opts(C.projects); f.discipline.innerHTML = opts(C.disciplines); f.docType.innerHTML = opts(C.types);
+  const writable = state.me ? C.projects.filter((p) => permissions(state.me, p).upload) : C.projects;
+  f.project.innerHTML = opts(writable); f.discipline.innerHTML = opts(C.disciplines); f.docType.innerHTML = opts(C.types);
   // Precarga con los filtros activos.
   if ($("fProject").value) f.project.value = $("fProject").value;
   if ($("fDiscipline").value) f.discipline.value = $("fDiscipline").value;
@@ -458,6 +463,33 @@ function wire() {
   });
 }
 
+// ---------- roles ----------
+const canWrite = (d) => !state.me || permissions(state.me, { code: d.project }).upload;
+// Visita: sólo consulta. Ingeniero y jefe de proyecto: crean documentos en sus proyectos.
+// Administrador: todos los proyectos. Devuelve false si el usuario no tiene proyectos.
+async function applyRoles(acc) {
+  let me;
+  try {
+    ({ user: me } = await new RoleRegistry((u, o) => state.store._fetch(u, o)).whoAmI({ email: acc.username, name: acc.name }));
+  } catch (e) { console.warn("Roles no disponibles:", e.message); return true; }
+  state.me = me;
+  const rb = $("userRole");
+  rb.hidden = false; rb.textContent = me.provisional ? "Administrador (inicial)" : me.role;
+  rb.dataset.role = me.role; rb.title = ROLE_INFO[me.role] || "";
+  if (me.role !== ROLES.ADMIN) {
+    C.projects.splice(0, C.projects.length, ...visibleProjects(me, C.projects));
+    fillSelect($("fProject"), C.projects, "Todos los proyectos");
+  }
+  $("btnNew").hidden = !C.projects.some((p) => permissions(me, p).upload);
+  if (!C.projects.length) {
+    banner(`Tu usuario (${me.email}) tiene el rol ${me.role} y todavía no tiene proyectos asignados. Pídele al administrador que te asigne uno.`, true);
+    $("toolbar").hidden = true; document.querySelector(".table-wrap").hidden = true; $("tabs").hidden = true;
+    $("siteName").textContent = "Sin proyectos asignados";
+    return false;
+  }
+  return true;
+}
+
 // ---------- arranque ----------
 async function main() {
   if (DEMO) C.projects = DEMO_PROJECTS;
@@ -492,6 +524,7 @@ async function main() {
     $("userName").textContent = state.user.name;
     $("btnLogout").hidden = false; $("btnLogout").onclick = () => state.auth.logout();
     state.store = new GraphStore(state.auth);
+    if (!(await applyRoles(acc))) return;
   }
 
   try {

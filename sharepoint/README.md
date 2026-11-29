@@ -39,6 +39,42 @@ window.ABSOLUTE_PROYECTOS = [
 
 Si la carpeta no existe, el explorador lo dice en vez de mostrar otra cosa.
 
+## Usuarios y roles
+
+Cuatro roles, configurados en `/config/roles.js` (`window.ABSOLUTE_ROLES`) y en el módulo compartido `sharepoint/roles.js` (lo usan también el control documental y el portal):
+
+| Rol | Ve | Sube, edita, renombra, envía a revisión | Borra | Administra |
+|---|---|---|---|---|
+| **Visita** | sus proyectos | no | no | no |
+| **Ingeniero** | sus proyectos | sí | crea una **solicitud de borrado** que espera al jefe de proyecto | no |
+| **Jefe de proyecto** | los proyectos que lleva | sí | directo, y **aprueba o rechaza** las solicitudes de sus proyectos (botón 🗑 Solicitudes) | no |
+| **Administrador** | todos, y "Toda la biblioteca" | sí | directo, y aprueba cualquier solicitud | 👥 Usuarios y ⚙ Proyectos |
+
+- El botón **👥 Usuarios** (sólo administradores; también `explorador.html?usuarios=1` y la tarjeta del portal) agrega, edita y quita usuarios: nombre, correo de Microsoft 365, rol y proyectos asignados.
+- Quien inicia sesión y no está en la lista entra como `rolPorDefecto` (Visita) **sin proyectos**, así que no ve nada hasta que el administrador lo registre.
+- **Arranque:** mientras no haya ningún administrador registrado, quien entra es *administrador provisional*: en 👥 Usuarios pulsa **Crear listas** y luego **Registrarme como administrador**. Los correos de `administradores` en `/config/roles.js` son administradores siempre.
+- No se puede quitar ni degradar al último administrador.
+- Al aprobar una solicitud, el archivo se borra **con la sesión del jefe de proyecto** y va a la papelera de reciclaje del sitio (se puede restaurar).
+- Demo: `explorador.html?demo=1` trae el selector *Actuar como* con un usuario de cada rol (`&como=<correo>` elige uno al abrir).
+
+Listas (en el sitio de `ABSOLUTE_ROLES.sitio`, por defecto `/sites/Tovaku`; todas las columnas de texto):
+
+| Lista | Columnas |
+|---|---|
+| `UsuariosPlataforma` | `Title` (nombre), `Correo`, `Rol` (Visita / Ingeniero / Jefe de proyecto / Administrador), `Proyectos` (códigos separados por `;`) |
+| `SolicitudesBorrado` | `Title` (archivo), `Proyecto`, `BibliotecaId`, `ElementoId`, `Ruta`, `EnlaceWeb`, `Solicitante`, `SolicitanteNombre`, `Motivo`, `Estado` (Pendiente / Aprobada / Rechazada), `ResueltoPor`, `FechaResolucion`, `ComentarioResolucion` |
+
+### Permisos en SharePoint (la protección real)
+
+La página es estática y usa la sesión de cada persona con Microsoft Graph, así que los roles **ordenan la interfaz** pero no impiden que alguien con permiso de edición en SharePoint borre desde SharePoint u otra app. Para que los roles se cumplan de verdad, hay que reflejarlos en los permisos del sitio (una vez, como propietario):
+
+1. **Nivel de permiso "Colaborar sin eliminar"**: Configuración del sitio › Permisos del sitio › Niveles de permisos › copiar *Colaborar* y desmarcar *Eliminar elementos* y *Eliminar versiones*.
+2. **Grupos de SharePoint** por proyecto (o uno general): *Visitas* → Lectura; *Ingenieros* → Colaborar sin eliminar; *Jefes de proyecto* → Editar; *Administradores* → Control total. Si cada proyecto tiene distinta gente, romper la herencia en la carpeta del proyecto y dar esos grupos sólo ahí.
+3. **Lista `UsuariosPlataforma`**: romper herencia; todos *Lectura*, sólo administradores *Editar* (si no, cualquiera con edición en el sitio podría cambiarse el rol).
+4. **Lista `SolicitudesBorrado`**: ingenieros y jefes *Colaborar*; visitas *Lectura*.
+
+Así, aunque un ingeniero intente borrar fuera de la plataforma, SharePoint se lo impide, y el borrado sólo ocurre cuando el jefe de proyecto aprueba la solicitud. Mantener los grupos al día a mano con lo que dice 👥 Usuarios es el paso pendiente; se puede automatizar con Power Automate (al cambiar un elemento de `UsuariosPlataforma`, agregar o quitar a la persona del grupo correspondiente).
+
 ## Puesta en marcha
 
 1. Registro de app en Entra ID como *Single-page application* (lo documenta la base de login `/plataforma/`). Redirect URI: `https://fabo-ds.github.io/sharepoint/explorador.html`.
@@ -66,6 +102,7 @@ Si la página tiene `window.AbsoluteAuth` (`getAccount`, `login`, `logout`, `get
 - `graph.js`: cliente Graph (`GraphLibrary`) y simulador (`MockLibrary`).
 - `auth.js`: adaptador de autenticación.
 - `config.js`: configuración.
+- `roles.js`: roles, permisos y listas de usuarios y solicitudes de borrado (pruebas: `node --test sharepoint/tests/roles.test.mjs`).
 
 ## Contador de comentarios
 
