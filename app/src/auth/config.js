@@ -16,7 +16,7 @@ export const authority =
 
 export const isConfigured = Boolean(clientId);
 
-// https://fabo-ds.github.io/plataforma/  o  http://localhost:5173/plataforma/
+// https://documentos.abscontrol.cl/plataforma/  o  http://localhost:5173/plataforma/
 const appUrl = window.location.origin + import.meta.env.BASE_URL;
 
 export const msalConfig = {

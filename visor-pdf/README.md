@@ -35,7 +35,7 @@ en una lista de SharePoint, una fila por comentario, ligada al documento.
    `window.AbsoluteAuth`, el visor reutiliza ese login. Si no, usa MSAL (redirección,
    caché en `localStorage`, compartida con las demás páginas del sitio).
 3. En el registro de la app de Entra ID (tipo SPA):
-   - Redirect URI: `https://fabo-ds.github.io/visor-pdf/`
+   - Redirect URI: `https://documentos.abscontrol.cl/visor-pdf/`
    - Permisos delegados de Microsoft Graph: `Sites.ReadWrite.All`
      y `Sites.Manage.All` (solo para crear la lista desde el visor; se puede crear a mano).
 
