@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=14">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -142,6 +142,14 @@
     <form method="dialog"><button class="sheet-cancel" type="submit">Cancelar</button></form>
   </dialog>
 
+  <!-- iPhone: si el archivo tardó en bajar, el sistema pide otro toque para abrir "Guardar en Archivos". -->
+  <dialog id="saveDlg" class="sheet" aria-labelledby="saveTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head"><div id="saveTitle" class="sheet-title">Archivo listo</div><div id="saveName" class="muted"></div></div>
+    <ul class="sheet-acts"><li><button id="saveGo" type="button"><span class="si" aria-hidden="true">⤓</span>Guardar o compartir</button></li></ul>
+    <form method="dialog"><button class="sheet-cancel" type="submit">Cancelar</button></form>
+  </dialog>
+
   <dialog id="dupDlg" class="projects dup" aria-labelledby="dupTitle">
     <div class="preview-head"><div class="preview-title" id="dupTitle">Archivo con el mismo nombre</div></div>
     <div class="proj-body">
@@ -225,6 +233,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=13"></script>
+  <script type="module" src="app.js?v=14"></script>
 </body>
 </html>
