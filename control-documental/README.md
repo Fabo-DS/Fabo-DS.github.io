@@ -20,7 +20,7 @@ Usa Microsoft Graph con el token del usuario (sin servidor propio), igual que `/
 
 ## Configuración en SharePoint (`config.js`)
 
-Por defecto, sitio `abscontrolcl.sharepoint.com/sites/Tovaku`, biblioteca **Documentos compartidos** (confirmado; en Graph puede aparecer como "Documentos" y se aceptan ambos nombres). Columnas: estas columnas (nombre interno entre paréntesis):
+Por defecto, sitio `abscontrolcl.sharepoint.com/sites/Tovaku`, biblioteca **Documentos compartidos** (confirmado; en Graph puede aparecer como "Documentos" y se aceptan ambos nombres). Columnas (nombre interno entre paréntesis):
 
 | Columna | Tipo |
 |---|---|
