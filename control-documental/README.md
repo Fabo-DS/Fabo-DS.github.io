@@ -6,7 +6,7 @@ Usa Microsoft Graph con el token del usuario (sin servidor propio), igual que `/
 
 - **Demo sin tenant:** `/control-documental/?demo=1`. El selector "Actuar como" cambia entre autora, revisores y aprobador.
 - **Enlace directo a una ficha:** `/control-documental/#doc=<driveItemId>`.
-- **Pruebas de la lógica:** `node --test control-documental/tests/workflow.test.mjs`.
+- **Pruebas de la lógica:** `node --test control-documental/tests/*.test.mjs`.
 
 ## Qué hace
 
@@ -20,7 +20,7 @@ Usa Microsoft Graph con el token del usuario (sin servidor propio), igual que `/
 
 ## Configuración en SharePoint (`config.js`)
 
-Tenant `abscontrolcl.sharepoint.com` (confirmado). Biblioteca **Documentos** del sitio raíz (supuesto, igual que el explorador) con estas columnas (nombre interno entre paréntesis):
+Por defecto, sitio `abscontrolcl.sharepoint.com/sites/Tovaku`, biblioteca **Documentos compartidos** (confirmado; en Graph puede aparecer como "Documentos" y se aceptan ambos nombres). Columnas: estas columnas (nombre interno entre paréntesis):
 
 | Columna | Tipo |
 |---|---|
@@ -40,7 +40,7 @@ Lista **HistorialDocumental** (opcional; sin ella sólo se ve el historial de ve
 
 Cada proyecto tiene su carpeta raíz en la biblioteca y los documentos nuevos se suben ahí (Graph crea las carpetas que falten).
 La lista de proyectos sale de `/config/proyectos.js` (`window.ABSOLUTE_PROYECTOS = [{ codigo, nombre, carpeta, sitio?, biblioteca? }]`),
-compartida con el explorador. Si ese archivo no existe, se usa `CONFIG.coding.projects`. Por ahora `sitio` y `biblioteca` por proyecto se ignoran: todo va a la biblioteca de `config.js`.
+compartida con el explorador. Si ese archivo no existe, se usa `CONFIG.coding.projects`. Si un proyecto indica `sitio` y `biblioteca`, se leen y se suben sus documentos ahí. Sólo se listan los archivos dentro de la carpeta de algún proyecto (o que ya tienen Código), para no mezclar otros archivos de una biblioteca compartida. Sin ese archivo se usa el proyecto `1.- PROYECTO` de `config.js`; su código `PROYECTO` es un supuesto.
 
 ## Supuestos a confirmar
 
@@ -49,4 +49,3 @@ compartida con el explorador. Si ese archivo no existe, se usa `CONFIG.coding.pr
 - **Revisores y Aprobador como texto con correos**, no como columna Persona: escribir una columna Persona desde una página estática exige resolver ids del sitio. Los correos son además lo que recibe la acción de aprobación de Power Automate.
 - **Aprobación desde la app (`approvalMode: "app"`)**: en esta v1 los botones de la página cambian el Estado directamente. El diseño final delega las aprobaciones a Power Automate; con `approvalMode: "powerAutomate"` la página sólo envía a revisión y muestra el avance. Graph tampoco publica la versión principal con "aprobación de contenido": eso lo hará el flujo.
 - Los botones que ve cada persona son una ayuda; quien de verdad puede editar o aprobar lo deciden los permisos de SharePoint.
-- Sitio raíz y biblioteca "Documentos" (`sitePath` y `libraryName` en `config.js`). El diseño propone una biblioteca dedicada "Documentos controlados".

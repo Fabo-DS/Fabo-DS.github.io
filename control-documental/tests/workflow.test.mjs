@@ -6,6 +6,7 @@ import { STATUS, buildCode, parseCode, validateCode, nextNumber, nextRevision,
   reviewProgress, availableActions, transition } from "../workflow.js";
 
 const C = CONFIG.coding;
+C.projects = [{ code: "PRY01", name: "P1", folder: "Proyectos/PRY01" }]; // lista fija para las pruebas
 const ana = { name: "Ana", email: "ana@x.com" }, rev1 = { name: "R1", email: "r1@x.com" },
   rev2 = { name: "R2", email: "r2@x.com" }, apr = { name: "Ap", email: "ap@x.com" };
 

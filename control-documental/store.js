@@ -59,23 +59,71 @@ export class GraphStore {
     return out;
   }
 
-  async connect() {
-    const sitePath = CONFIG.sitePath ? `${CONFIG.siteHostname}:${CONFIG.sitePath}:` : CONFIG.siteHostname; // "" = sitio raíz
-    this.site = await this._fetch(`/sites/${sitePath}?$select=id,displayName,webUrl`);
-    const lists = await this._all(`/sites/${this.site.id}/lists?$select=id,displayName,list`);
-    const byName = (n) => lists.find((l) => l.displayName.toLowerCase() === n.toLowerCase());
-    this.list = byName(CONFIG.libraryName);
-    if (!this.list) {
-      const libs = lists.filter((l) => l.list?.template === "documentLibrary").map((l) => l.displayName).join(", ");
-      throw new Error(`No se encontró la biblioteca "${CONFIG.libraryName}". Disponibles: ${libs || "ninguna"}`);
+  // Bibliotecas a leer: la de config.js y la de cada proyecto (sitio/biblioteca de /config/proyectos.js).
+  _libSpecs() {
+    const specs = new Map();
+    const add = (sitePath, library) => {
+      const key = `${sitePath || ""}|${library}`.toLowerCase();
+      if (!specs.has(key)) specs.set(key, { key, sitePath: sitePath || "", library });
+      return key;
+    };
+    this.defaultKey = add(CONFIG.sitePath, CONFIG.libraryName);
+    this.projectLib = {};
+    for (const p of CONFIG.coding.projects) {
+      this.projectLib[p.code] = add(p.site || CONFIG.sitePath, p.library || CONFIG.libraryName);
     }
-    this.drive = await this._fetch(`/sites/${this.site.id}/lists/${this.list.id}/drive?$select=id,name,webUrl`);
-    this.history = byName(CONFIG.historyListName) || null; // opcional: sin ella no hay historial de acciones
-    return { siteName: this.site.displayName, libraryName: this.list.displayName, driveId: this.drive.id,
-      historyAvailable: !!this.history };
+    return [...specs.values()];
   }
 
-  _normalize(li) {
+  async _site(sitePath) {
+    this._sites ||= new Map();
+    if (!this._sites.has(sitePath)) {
+      const ref = sitePath ? `${CONFIG.siteHostname}:${sitePath}:` : CONFIG.siteHostname; // "" = sitio raíz
+      this._sites.set(sitePath, (async () => {
+        const site = await this._fetch(`/sites/${ref}?$select=id,displayName,webUrl`);
+        site.lists = await this._all(`/sites/${site.id}/lists?$select=id,name,displayName,webUrl,list`);
+        return site;
+      })());
+    }
+    return this._sites.get(sitePath);
+  }
+
+  // La biblioteca "Documentos compartidos" de la URL suele llamarse "Documentos" en Graph:
+  // se compara con el nombre visible, el nombre interno y el último tramo de la URL.
+  static _findList(lists, name) {
+    const n = name.trim().toLowerCase();
+    const tail = (u) => decodeURIComponent(String(u || "").split("/").filter(Boolean).pop() || "").toLowerCase();
+    return lists.find((l) => l.displayName?.toLowerCase() === n) ||
+      lists.find((l) => l.list?.template === "documentLibrary" && (l.name?.toLowerCase() === n || tail(l.webUrl) === n));
+  }
+
+  async connect() {
+    this.libs = {};
+    const errors = [];
+    for (const spec of this._libSpecs()) {
+      try {
+        const site = await this._site(spec.sitePath);
+        const list = GraphStore._findList(site.lists, spec.library);
+        if (!list) {
+          const libs = site.lists.filter((l) => l.list?.template === "documentLibrary").map((l) => l.displayName).join(", ");
+          throw new Error(`No se encontró la biblioteca "${spec.library}" en ${site.displayName}. Disponibles: ${libs || "ninguna"}`);
+        }
+        const drive = await this._fetch(`/sites/${site.id}/lists/${list.id}/drive?$select=id,name,webUrl`);
+        this.libs[spec.key] = { ...spec, site, list, drive };
+      } catch (e) { errors.push(e.message); }
+    }
+    const main = this.libs[this.defaultKey] || Object.values(this.libs)[0];
+    if (!main) throw new Error(errors.join(" · "));
+    this.mainLib = main;
+    // El historial vive en el sitio de la biblioteca principal (opcional).
+    this.history = GraphStore._findList(main.site.lists, CONFIG.historyListName) || null;
+    return { siteName: main.site.displayName, libraryName: main.list.displayName, driveId: main.drive.id,
+      historyAvailable: !!this.history, warnings: errors };
+  }
+
+  _lib(doc) { return this.libs[doc._lib] || this.mainLib; }
+
+  _normalize(li, lib) {
     const f = li.fields || {};
     const c = CONFIG.columns;
     const di = li.driveItem || {};
@@ -84,17 +132,31 @@ export class GraphStore {
       size: di.size || 0, modified: li.lastModifiedDateTime, modifiedBy: li.lastModifiedBy?.user?.displayName || "",
       author: li.createdBy?.user?.displayName || "", version: f[c.version] || "",
       folder: decodeURIComponent(String(di.parentReference?.path || "").split("root:")[1] || "").replace(/^\//, ""),
+      _lib: lib.key, driveId: lib.drive.id,
     };
     for (const k of LOGICAL) doc[k] = personToText(f[c[k]]);
     if (!doc.title) doc.title = doc.name.replace(/\.[^.]+$/, "");
     return doc;
   }
 
+  // Lee cada biblioteca y se queda con lo que está en la carpeta de algún proyecto (o ya tiene Código),
+  // para no mezclar archivos no controlados de una biblioteca compartida.
   async listDocuments() {
-    const items = await this._all(
-      `/sites/${this.site.id}/lists/${this.list.id}/items?$expand=fields,driveItem($select=id,name,webUrl,size,file,parentReference)&$top=200`
-    );
-    return items.filter((li) => li.driveItem?.file).map((li) => this._normalize(li));
+    const out = [];
+    for (const lib of Object.values(this.libs)) {
+      const folders = CONFIG.coding.projects.filter((p) => this.projectLib[p.code] === lib.key && p.folder)
+        .map((p) => p.folder.replace(/^\/|\/$/g, "").toLowerCase());
+      const items = await this._all(
+        `/sites/${lib.site.id}/lists/${lib.list.id}/items?$expand=fields,driveItem($select=id,name,webUrl,size,file,parentReference)&$top=200`
+      );
+      for (const li of items) {
+        if (!li.driveItem?.file) continue;
+        const d = this._normalize(li, lib);
+        const f = d.folder.toLowerCase();
+        if (d.code || !folders.length || folders.some((x) => f === x || f.startsWith(x + "/"))) out.push(d);
+      }
+    }
+    return out;
   }
 
   _toColumns(fields) {
@@ -104,7 +166,8 @@ export class GraphStore {
   }
 
   async updateFields(doc, fields) {
-    await this._fetch(`/sites/${this.site.id}/lists/${this.list.id}/items/${doc.listItemId}/fields`, {
+    const lib = this._lib(doc);
+    await this._fetch(`/sites/${lib.site.id}/lists/${lib.list.id}/items/${doc.listItemId}/fields`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(this._toColumns(fields)),
     });
@@ -115,7 +178,7 @@ export class GraphStore {
   // DocumentoId, Accion, EstadoAnterior, EstadoNuevo, Revision, Comentario (multilínea), UsuarioCorreo.
   async addHistory(e) {
     if (!this.history) return e;
-    await this._fetch(`/sites/${this.site.id}/lists/${this.history.id}/items`, {
+    await this._fetch(`/sites/${this.mainLib.site.id}/lists/${this.history.id}/items`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fields: {
         Title: ACTIONS[e.action]?.label || e.action, DocumentoId: e.docId, Accion: e.action,
@@ -130,7 +193,7 @@ export class GraphStore {
     if (!this.history) return [];
     const q = encodeURIComponent(`fields/DocumentoId eq '${String(doc.id).replace(/'/g, "''")}'`);
     const items = await this._all(
-      `/sites/${this.site.id}/lists/${this.history.id}/items?$expand=fields&$filter=${q}&$top=200`,
+      `/sites/${this.mainLib.site.id}/lists/${this.history.id}/items?$expand=fields&$filter=${q}&$top=200`,
       // DocumentoId debería estar indexada; esta cabecera permite filtrar mientras tanto.
       { headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" } }
     );
@@ -143,37 +206,44 @@ export class GraphStore {
   }
 
   async getVersions(doc) {
-    const v = await this._all(`/drives/${this.drive.id}/items/${doc.id}/versions`);
+    const v = await this._all(`/drives/${this._lib(doc).drive.id}/items/${doc.id}/versions`);
     return v.map((x) => ({ id: x.id, label: x.id, modified: x.lastModifiedDateTime,
       by: x.lastModifiedBy?.user?.displayName || "", size: x.size }));
   }
 
   async createDocument({ file, fields }) {
     // Se sube a la carpeta del proyecto (Graph crea las carpetas que falten al subir por ruta).
-    // [PENDIENTE] proyectos en otro sitio/biblioteca (campos sitio/biblioteca) aún no se soportan.
+    const lib = this.libs[this.projectLib[fields.project]] || this.mainLib;
     const folder = CONFIG.coding.projects.find((p) => p.code === fields.project)?.folder || "";
     const path = [...folder.split("/").filter(Boolean), file.name].map(encodeURIComponent).join("/");
     // Subida simple (hasta 250 MB admitidos por Graph, recomendada < 4 MB). Para archivos
     // grandes se puede reutilizar la sesión de subida del explorador (/sharepoint/graph.js).
-    const item = await this._fetch(`/drives/${this.drive.id}/root:/${path}:/content?@microsoft.graph.conflictBehavior=fail`, {
+    const item = await this._fetch(`/drives/${lib.drive.id}/root:/${path}:/content?@microsoft.graph.conflictBehavior=fail`, {
       method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file,
     });
-    await this._fetch(`/drives/${this.drive.id}/items/${item.id}/listItem/fields`, {
+    await this._fetch(`/drives/${lib.drive.id}/items/${item.id}/listItem/fields`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(this._toColumns(fields)),
     });
-    const li = await this._fetch(`/drives/${this.drive.id}/items/${item.id}/listItem?$expand=fields,driveItem($select=id,name,webUrl,size,file,parentReference)`);
-    return this._normalize(li);
+    const li = await this._fetch(`/drives/${lib.drive.id}/items/${item.id}/listItem?$expand=fields,driveItem($select=id,name,webUrl,size,file,parentReference)`);
+    return this._normalize(li, lib);
   }
 
   async downloadUrl(doc) {
-    const r = await this._fetch(`/drives/${this.drive.id}/items/${doc.id}?$select=id,@microsoft.graph.downloadUrl`);
+    const r = await this._fetch(`/drives/${this._lib(doc).drive.id}/items/${doc.id}?$select=id,@microsoft.graph.downloadUrl`);
     return r["@microsoft.graph.downloadUrl"];
   }
 }
 
 // ---------------------------------------------------------------------------
 // Datos simulados para ?demo=1. Viven en memoria (se reinician al recargar).
+// Proyectos de la demostración (reemplazan a los reales sólo con ?demo=1).
+export const DEMO_PROJECTS = [
+  { code: "PRY01", name: "Planta de bombeo Norte", folder: "Proyectos/PRY01" },
+  { code: "PRY02", name: "Ampliación subestación", folder: "Proyectos/PRY02" },
+  { code: "GEN",   name: "General / corporativo",  folder: "General" },
+];
+
 export const DEMO_PEOPLE = [
   { name: "Ana Pérez", email: "ana.perez@absolute.example", role: "Autora" },
   { name: "Carlos Ruiz", email: "carlos.ruiz@absolute.example", role: "Revisor" },
@@ -183,6 +253,7 @@ export const DEMO_PEOPLE = [
 
 export class MockStore {
   constructor() {
+    CONFIG.coding.projects = DEMO_PROJECTS;
     const P = Object.fromEntries(DEMO_PEOPLE.map((p) => [p.name.split(" ")[0], p]));
     const day = 864e5, now = Date.now();
     const t = (d, h = 0) => new Date(now - d * day + h * 36e5).toISOString();

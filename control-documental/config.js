@@ -7,9 +7,11 @@ export const CONFIG = {
   tenantId: "organizations", // [SUPUESTO] o el GUID del tenant
 
   // Sitio y biblioteca de SharePoint (diseño: biblioteca "Documentos controlados").
-  siteHostname: "abscontrolcl.sharepoint.com", // confirmado por Fabian (2026-11-29)
-  sitePath: "",                            // [SUPUESTO] "" = sitio raíz; p. ej. "/sites/Documentacion"
-  libraryName: "Documentos",               // [SUPUESTO] igual que el explorador; el diseño propone "Documentos controlados"
+  // Confirmado por Fabian (2026-11-29): sitio Tovaku, biblioteca "Documentos compartidos".
+  // Es el valor por defecto; cada proyecto puede indicar su propio sitio/biblioteca en /config/proyectos.js.
+  siteHostname: "abscontrolcl.sharepoint.com",
+  sitePath: "/sites/Tovaku",               // "" = sitio raíz
+  libraryName: "Documentos compartidos",   // en Graph suele llamarse "Documentos"; se aceptan ambos
   historyListName: "HistorialDocumental",  // [SUPUESTO] lista para el historial de acciones
 
   scopes: ["Files.ReadWrite.All", "Sites.ReadWrite.All"],
@@ -54,9 +56,8 @@ export const CONFIG = {
     // compartido con el explorador) se usa esa; si no, esta de respaldo.
     // folder = carpeta del proyecto dentro de la biblioteca; ahí se suben sus documentos.
     projects: sharedProjects() || [
-      { code: "PRY01", name: "Planta de bombeo Norte", folder: "Proyectos/PRY01" }, // [SUPUESTO]
-      { code: "PRY02", name: "Ampliación subestación", folder: "Proyectos/PRY02" }, // [SUPUESTO]
-      { code: "GEN",   name: "General / corporativo",  folder: "General" },         // [SUPUESTO]
+      // Carpeta confirmada por Fabian; el código "PROYECTO" es un [SUPUESTO].
+      { code: "PROYECTO", name: "1.- PROYECTO", folder: "1.- PROYECTO", site: "/sites/Tovaku", library: "Documentos compartidos" },
     ],
     disciplines: [
       { code: "MEC", name: "Mecánica" },

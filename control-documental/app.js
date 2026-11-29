@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 import { getAuth } from "./auth.js";
-import { GraphStore, MockStore, DEMO_PEOPLE } from "./store.js";
+import { GraphStore, MockStore, DEMO_PEOPLE, DEMO_PROJECTS } from "./store.js";
 import {
   STATUS, ACTIONS, availableActions, transition, reviewProgress, parseEmails,
   buildCode, nextNumber, validateCode,
@@ -229,7 +229,7 @@ function renderDrawer() {
   $("dTitle").textContent = d.title;
   const isPdf = /\.pdf$/i.test(d.name || "");
   const viewer = isPdf && CONFIG.pdfViewerUrl && !DEMO
-    ? `<a class="btn ghost" href="${esc(CONFIG.pdfViewerUrl)}?drive=${encodeURIComponent(state.info.driveId)}&item=${encodeURIComponent(d.id)}">👁 Ver PDF</a>` : "";
+    ? `<a class="btn ghost" href="${esc(CONFIG.pdfViewerUrl)}?drive=${encodeURIComponent(d.driveId || state.info.driveId)}&item=${encodeURIComponent(d.id)}">👁 Ver PDF</a>` : "";
   const sp = d.webUrl && d.webUrl !== "#" ? `<a class="btn ghost" href="${esc(d.webUrl)}" target="_blank" rel="noopener">↗ SharePoint</a>` : "";
   const lastReject = [...state.openHistory].sort((a, b) => new Date(b.at) - new Date(a.at))
     .find((h) => /reject/.test(h.action));
@@ -460,6 +460,7 @@ function wire() {
 
 // ---------- arranque ----------
 async function main() {
+  if (DEMO) C.projects = DEMO_PROJECTS;
   fillSelect($("fProject"), C.projects, "Todos los proyectos");
   fillSelect($("fDiscipline"), C.disciplines, "Todas las disciplinas");
   fillSelect($("fType"), C.types, "Todos los tipos");
@@ -496,6 +497,7 @@ async function main() {
   try {
     state.info = await state.store.connect();
     $("siteName").textContent = `${state.info.siteName} · ${state.info.libraryName}`;
+    if (state.info.warnings?.length) console.warn("Bibliotecas no disponibles:", state.info.warnings);
   } catch (e) {
     banner("No se pudo conectar con SharePoint: " + e.message, true);
     $("siteName").textContent = "Error de conexión";
