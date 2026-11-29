@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control documental · Absolute</title>
+  <link rel="stylesheet" href="styles.css">
+  <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
+  <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa control-documental/config.js')"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▣</span>
+      <div>
+        <div class="title">Control documental</div>
+        <div class="subtitle" id="siteName">Conectando…</div>
+      </div>
+    </div>
+    <div class="user">
+      <label id="actAsWrap" class="act-as" hidden>Actuar como
+        <select id="actAs" aria-label="Actuar como (demo)"></select>
+      </label>
+      <span id="userName"></span>
+      <button id="btnLogin" class="btn" hidden>Iniciar sesión</button>
+      <button id="btnLogout" class="btn ghost" hidden>Salir</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+
+    <div id="setup" class="setup" hidden>
+      <h2>Falta conectar con Microsoft 365</h2>
+      <p>Esta página necesita el <b>Client ID</b> de la app registrada en Entra ID (en <code>/config/auth.js</code>)
+        para leer la biblioteca de SharePoint.</p>
+      <p><a class="btn primary" href="?demo=1">Probar el modo demostración</a></p>
+    </div>
+
+    <nav class="tabs" id="tabs" aria-label="Estados"></nav>
+
+    <div class="toolbar" id="toolbar">
+      <input id="search" type="search" placeholder="Buscar por código, título o persona…" aria-label="Buscar">
+      <select id="fProject" aria-label="Proyecto"></select>
+      <select id="fDiscipline" aria-label="Disciplina"></select>
+      <select id="fType" aria-label="Tipo de documento"></select>
+      <span class="spacer"></span>
+      <button id="btnNew" class="btn primary">＋ Nuevo documento</button>
+    </div>
+
+    <section class="table-wrap" aria-live="polite">
+      <table class="docs">
+        <thead>
+          <tr>
+            <th data-sort="code">Código</th>
+            <th data-sort="title">Título</th>
+            <th data-sort="revision" title="Revisión impresa en el documento">Rev.</th>
+            <th data-sort="version" title="Versión técnica de SharePoint">Versión</th>
+            <th data-sort="status">Estado</th>
+            <th data-sort="project">Proyecto</th>
+            <th data-sort="modified">Modificado</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" class="empty" hidden>No hay documentos con estos filtros.</div>
+      <div id="loading" class="empty" hidden>Cargando…</div>
+    </section>
+  </main>
+
+  <!-- Ficha del documento -->
+  <div id="scrim" class="scrim" hidden></div>
+  <aside id="drawer" class="drawer" aria-labelledby="dTitle" hidden>
+    <div class="drawer-head">
+      <div class="min0">
+        <div class="code" id="dCode"></div>
+        <h2 id="dTitle"></h2>
+      </div>
+      <button class="icon-btn" id="btnClose" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="drawer-body" id="dBody"></div>
+  </aside>
+
+  <!-- Alta de documento -->
+  <dialog id="newDlg">
+    <form id="newForm" method="dialog">
+      <h2>Nuevo documento controlado</h2>
+      <div class="grid2">
+        <label>Proyecto <select name="project" required></select></label>
+        <label>Disciplina <select name="discipline" required></select></label>
+        <label>Tipo de documento <select name="docType" required></select></label>
+        <label>Número <input name="number" type="number" min="1" required></label>
+      </div>
+      <div class="code-preview">Código: <b id="codePreview"></b> <span id="codeErr" class="err"></span></div>
+      <label>Título <input name="title" required maxlength="255" placeholder="Plano de planta de bombas"></label>
+      <label>Archivo <input name="file" type="file" required></label>
+      <fieldset>
+        <legend>Revisores <span class="muted">(revisan en paralelo)</span></legend>
+        <div id="reviewersPick"></div>
+      </fieldset>
+      <label>Aprobador <span id="approverPick"></span></label>
+      <p class="muted small">El documento se crea como <b>Borrador</b>, versión 0.1. Desde la ficha lo envías a revisión.</p>
+      <div class="dlg-actions">
+        <span id="newErr" class="err"></span>
+        <button type="button" class="btn ghost" id="btnCancelNew">Cancelar</button>
+        <button type="submit" class="btn primary" id="btnCreate">Crear borrador</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
