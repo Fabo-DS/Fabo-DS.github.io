@@ -1,4 +1,4 @@
-# Explorador de biblioteca SharePoint (v5)
+# Explorador de biblioteca SharePoint (v6)
 
 Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de documentos de SharePoint con Microsoft Graph.
 
@@ -10,7 +10,24 @@ Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de d
 
 Arriba a la derecha se elige el proyecto. Cada proyecto apunta a una carpeta raíz de SharePoint y el explorador sólo muestra esa carpeta y sus subcarpetas; la búsqueda, la subida y las carpetas nuevas quedan dentro de ella. El proyecto elegido se guarda en la URL (`?proyecto=PRY01`) y en el navegador. "Toda la biblioteca" se puede ocultar con `allowWholeLibrary: false`.
 
-Los proyectos se definen en **`/config/proyectos.js`** (compartido con el control documental):
+### Agregar, editar y quitar proyectos
+
+El botón **⚙ Proyectos** abre la lista de proyectos. Para agregar uno basta con un nombre, un código corto (2 a 20 letras, números, `-` o `_`) y la **URL de la carpeta tal como se copia desde el navegador** al abrirla en SharePoint (sirve la vista `…/Forms/AllItems.aspx?id=…`, la URL directa o un enlace de uso compartido). Al guardar se comprueba que la carpeta exista y que el usuario tenga acceso, y se guardan sus ids de Graph, así que el proyecto puede estar en cualquier sitio o biblioteca del tenant. Quitar un proyecto no toca la carpeta ni sus documentos.
+
+Los proyectos se guardan en la lista de SharePoint **`Proyectos`** del sitio `/sites/Tovaku` (configurable en `window.ABSOLUTE_PROYECTOS_LISTA = { hostname, sitio, lista }` dentro de `/config/proyectos.js`). Columnas, todas de texto (nombres internos):
+
+| Columna | Contenido |
+|---|---|
+| `Title` | Nombre del proyecto |
+| `Codigo` | Código corto, único |
+| `CarpetaUrl` | URL de la carpeta |
+| `SitioId`, `BibliotecaId`, `CarpetaId` | Ids de Graph, se rellenan al guardar |
+
+Si la lista no existe, el diálogo ofrece **Crear lista** (requiere ser propietario del sitio). También se puede crear a mano en SharePoint con esas columnas de texto. Para agregar proyectos el usuario necesita permiso de edición en la lista. El módulo `sharepoint/proyectos.js` (`ProjectRegistry`) no depende del explorador y lo puede importar el control documental.
+
+### Respaldo en archivo
+
+Además de la lista, se leen los proyectos de **`/config/proyectos.js`**, que aparecen como de sólo lectura (si un código está en ambos, gana la lista):
 
 ```js
 window.ABSOLUTE_PROYECTOS = [

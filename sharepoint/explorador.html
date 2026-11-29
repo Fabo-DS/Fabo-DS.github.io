@@ -22,6 +22,7 @@
     <div class="project-pick">
       <label for="projectSelect" class="sr">Proyecto</label>
       <select id="projectSelect" hidden></select>
+      <button id="btnProjects" class="btn ghost" title="Agregar o editar proyectos">⚙<span class="lbl"> Proyectos</span></button>
     </div>
     <div class="user">
       <span id="userName"></span>
@@ -107,6 +108,31 @@
         <div class="versions-head">Historial de versiones</div>
         <ol id="versionsList"></ol>
       </aside>
+    </div>
+  </dialog>
+
+  <dialog id="projectsDlg" class="projects" aria-labelledby="projTitle">
+    <div class="preview-head">
+      <div class="preview-title" id="projTitle">Proyectos</div>
+      <button id="projClose" class="btn" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="proj-body">
+      <div id="projNote" class="banner" hidden></div>
+      <ul id="projRows" class="proj-list"></ul>
+      <form id="projForm" class="props-form proj-form" autocomplete="off">
+        <div class="versions-head" id="projFormTitle">Agregar proyecto</div>
+        <input type="hidden" name="id">
+        <label>Nombre<input name="nombre" required placeholder="Tovaku"></label>
+        <label>Código<input name="codigo" required placeholder="TOVAKU" maxlength="20"></label>
+        <label>URL de la carpeta en SharePoint
+          <input name="url" required placeholder="https://abscontrolcl.sharepoint.com/sites/…">
+          <span class="muted">Abre la carpeta en SharePoint y copia la dirección del navegador.</span></label>
+        <div class="row-actions">
+          <button class="btn primary" type="submit">Guardar</button>
+          <button id="projCancel" class="btn ghost" type="button" hidden>Cancelar</button>
+          <span id="projMsg" class="muted"></span>
+        </div>
+      </form>
     </div>
   </dialog>
 

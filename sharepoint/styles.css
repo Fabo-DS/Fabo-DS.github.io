@@ -29,6 +29,21 @@ button, input, select { font: inherit; color: inherit; }
 .project-pick { flex: 0 1 auto; min-width: 0; margin-left: auto; }
 .project-pick select { max-width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); font-weight: 600; }
+.project-pick { display: flex; gap: 6px; align-items: center; }
+.projects { width: min(720px, calc(100vw - 32px)); max-height: 90vh; padding: 0; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--surface); color: var(--text); }
+.projects::backdrop { background: rgba(10, 14, 20, .55); }
+.proj-body { padding: 12px 14px 16px; overflow: auto; }
+.proj-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+.proj-list li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.proj-list li:last-child { border-bottom: 0; }
+.pinfo { min-width: 0; }
+.purl { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
+.pact { display: flex; gap: 4px; flex: none; }
+.pfile { font-size: 12px; flex: none; }
+.proj-form { border: 1px solid var(--line); border-radius: 8px; padding: 0 12px 12px; }
+.proj-form .versions-head { padding: 10px 0; border: 0; }
+.err { color: var(--danger); }
 .user { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 
 main { max-width: 1200px; margin: 0 auto; padding: 16px 20px 80px; }
@@ -161,7 +176,9 @@ table.files { width: 100%; border-collapse: collapse; }
   .user #userName { display: none; }
   .topbar { flex-wrap: wrap; }
   .project-pick { order: 3; flex-basis: 100%; margin-left: 0; }
-  .project-pick select { width: 100%; }
+  .project-pick select { flex: 1; width: auto; }
+  .purl { max-width: 60vw; }
+  .proj-list li { flex-wrap: wrap; }
   .lbl { display: none; }
   .preview-body { flex-direction: column; }
   .versions { width: auto; border-left: 0; border-top: 1px solid var(--line); max-height: 45%; }
