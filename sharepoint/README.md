@@ -125,3 +125,11 @@ Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), con
 ## Logo y botón Inicio
 
 `/config/marca.js` (compartido por el explorador, el control documental, el visor PDF y el portal) define `window.ABSOLUTE_MARCA = { nombre, logo, inicio }` y pone en la cabecera de cada módulo el logo de la empresa y un botón **⌂ Inicio** que lleva a `/plataforma/`. El logo por ahora se toma del sitio público abscontrol.cl; para usar un archivo propio, súbelo a `/config/` y cambia `logo`. Si el logo no carga, se muestra "ABS".
+
+## Subir nueva versión
+
+Cada archivo tiene **⇪ Nueva versión** (en la fila y en la vista previa) para quienes pueden subir en el proyecto. El archivo elegido se sube encima del existente (`PUT /drives/{id}/items/{id}/content`, o sesión de subida con `conflictBehavior: replace` si es grande), así SharePoint guarda la versión anterior en el historial y crea la siguiente (v1.0 → v2.0) sin cambiar nombre ni columnas. Comentar en el visor no crea versiones: los comentarios viven en la lista `ComentariosPDF`.
+
+- Si el documento está **En revisión**, no se deja subir hasta que se apruebe o rechace.
+- Si está **Aprobado** (u otro estado distinto de Borrador), pasa a **Borrador** y hay que enviarlo a revisión de nuevo.
+- La **revisión** (Rev 0, 1, 2…) la sube el control documental al aprobar; la versión de SharePoint cuenta cada subida.

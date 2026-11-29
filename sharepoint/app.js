@@ -285,6 +285,7 @@ function renderRows() {
         <button class="icon-btn" data-pv="${esc(it.id)}" title="Vista previa">👁<span class="lbl"> Ver</span></button>
         ${viewer}
         <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓<span class="lbl"> Descargar</span></button>
+        ${can().upload ? `<button class="icon-btn" data-nv="${esc(it.id)}" title="Subir nueva versión de este archivo (conserva el nombre y el historial)">⇪<span class="lbl"> Nueva versión</span></button>` : ""}
         ${it.webUrl && it.webUrl !== "#" ? `<a class="icon-btn" href="${esc(it.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}`;
     return `<tr>
       <td class="c-name"><div class="name-cell"><span class="ico">${icon(it)}</span><div class="nm">${name}${cmt}${code}${pend}${path}</div></div></td>
@@ -391,6 +392,8 @@ async function preview(id) {
   $("previewMeta").textContent = [it.version && `v${it.version}`, it.status, it.reviewer && `Revisor: ${it.reviewer}`]
     .filter(Boolean).join(" · ");
   $("previewDl").onclick = () => download(id);
+  $("previewNewVer").onclick = () => pickNewVersion(id);
+  $("previewNewVer").hidden = !can().upload;
   state.previewId = id;
   setPanel(null);
   $("versionsList").innerHTML = "";
@@ -832,6 +835,55 @@ async function uploadFiles(files) {
   if (folder === currentFolderId()) load();
 }
 
+// ---------- nueva versión ----------
+// Sube un archivo encima del existente (mismo driveItem): SharePoint guarda la versión
+// anterior en el historial y crea la siguiente (v1.0 -> v2.0), con el mismo nombre y columnas.
+function pickNewVersion(id) {
+  if (!can().upload) { banner("Tu rol no permite subir archivos en este proyecto.", true); return; }
+  const it = state.items.find((i) => i.id === id);
+  if (!it) return;
+  if (it.status === CONFIG.workflow.review) {
+    banner(`"${it.name}" está en revisión. Espera a que se apruebe o se rechace antes de subir una versión nueva.`, true);
+    return;
+  }
+  state.versionTarget = id;
+  const inp = $("versionInput");
+  inp.value = "";
+  inp.click();
+}
+
+const extOf = (n) => (String(n).match(/\.([^./]+)$/)?.[1] || "").toLowerCase();
+
+async function uploadNewVersion(file) {
+  const it = state.items.find((i) => i.id === state.versionTarget);
+  state.versionTarget = null;
+  if (!it || !file) return;
+  const msgs = [`Subir "${file.name}" como nueva versión de "${it.name}"?`, "El archivo conserva su nombre y la versión actual queda en el historial."];
+  if (extOf(file.name) !== extOf(it.name)) msgs.push(`Ojo: el archivo elegido es .${extOf(file.name) || "?"} y el original es .${extOf(it.name) || "?"}.`);
+  const approved = it.status && it.status !== CONFIG.workflow.draft;
+  if (approved) msgs.push(`Está "${it.status}": pasará a "${CONFIG.workflow.draft}" y habrá que enviarlo a revisión de nuevo.`);
+  if (!confirm(msgs.join("\n\n"))) return;
+  const box = $("uploads"), list = $("uploadList");
+  box.hidden = false;
+  const li = document.createElement("li");
+  li.innerHTML = `${esc(it.name)} <span class="muted">nueva versión · ${fmtSize(file.size)}</span><div class="bar"><span></span></div>`;
+  list.prepend(li);
+  const bar = li.querySelector(".bar span");
+  try {
+    const r = await state.lib.uploadVersion(it.id, file, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
+    if (approved) await state.lib.updateFields(it, { [CONFIG.columns.status]: CONFIG.workflow.draft });
+    li.querySelector(".muted").textContent = "✓ nueva versión subida";
+    await load();
+    const now = state.items.find((i) => i.id === it.id);
+    if (now?.version) li.querySelector(".muted").textContent = `✓ ahora v${now.version}`;
+    if ($("preview").open && state.previewId === it.id) preview(it.id);
+    return r;
+  } catch (e) {
+    li.classList.add("err");
+    li.querySelector(".muted").textContent = "✗ " + e.message;
+  }
+}
+
 async function newFolder() {
   if (!can().createFolder) return;
   const name = prompt("Nombre de la nueva carpeta:");
@@ -851,8 +903,9 @@ function wire() {
     load();
   });
   $("rows").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-open],[data-dl],[data-pv]");
+    const b = e.target.closest("[data-open],[data-dl],[data-pv],[data-nv]");
     if (!b) return;
+    if (b.dataset.nv) return pickNewVersion(b.dataset.nv);
     if (b.dataset.open) openFolder(b.dataset.open);
     else if (b.dataset.pv) preview(b.dataset.pv);
     else if (b.dataset.dl) download(b.dataset.dl);
@@ -871,6 +924,7 @@ function wire() {
   $("btnSearch").addEventListener("click", startSearch);
   $("previewClose").addEventListener("click", () => $("preview").close());
   $("previewVersionsBtn").addEventListener("click", toggleVersions);
+  $("versionInput").addEventListener("change", (e) => uploadNewVersion(e.target.files[0]));
   $("previewPropsBtn").addEventListener("click", toggleProps);
   $("propsForm").addEventListener("submit", saveProps);
   $("propsStatus").addEventListener("click", (e) => { if (e.target.id === "propsSubmit") submitForReview(); });
