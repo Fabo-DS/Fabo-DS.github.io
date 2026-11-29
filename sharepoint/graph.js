@@ -379,12 +379,20 @@ export class GraphLibrary {
 
   // Descarga una versión anterior. Graph responde con una redirección a una URL
   // de descarga; se baja como blob. [SUPUESTO: la redirección permite CORS]
-  async versionBlobUrl(itemId, versionId) {
+  async versionBlob(itemId, versionId) {
+    return this._blob(`/drives/${this.drive.id}/items/${itemId}/versions/${encodeURIComponent(versionId)}/content`);
+  }
+  async versionBlobUrl(itemId, versionId) { return URL.createObjectURL(await this.versionBlob(itemId, versionId)); }
+
+  // Contenido del archivo como blob (lo usa la descarga en el celular). Pasa por el
+  // service worker, que guarda una copia para verlo sin conexión.
+  async fileBlob(itemId) { return this._blob(`/drives/${this.drive.id}/items/${itemId}/content`); }
+
+  async _blob(path) {
     const token = await this.auth.getToken(CONFIG.scopes);
-    const res = await fetch(`${GRAPH}/drives/${this.drive.id}/items/${itemId}/versions/${encodeURIComponent(versionId)}/content`,
-      { headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetch(`${GRAPH}${path}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) throw new GraphError(res.status, await res.json().catch(() => null));
-    return URL.createObjectURL(await res.blob());
+    return res.blob();
   }
 
   // URL de descarga preautenticada y de corta duración.
@@ -575,13 +583,14 @@ export class MockLibrary {
     }
     return out;
   }
-  async versionBlobUrl(itemId, versionId) {
+  async versionBlob(itemId, versionId) {
     const it = this.items.find((i) => i.id === itemId);
-    return URL.createObjectURL(new Blob([`${it?.name} — versión ${versionId} (demo)\n`], { type: "text/plain" }));
+    return new Blob([`${it?.name} — versión ${versionId} (demo)\n`], { type: "text/plain" });
   }
-  async downloadUrl(itemId) {
+  async versionBlobUrl(itemId, versionId) { return URL.createObjectURL(await this.versionBlob(itemId, versionId)); }
+  async fileBlob(itemId) {
     const it = this.items.find((i) => i.id === itemId);
-    const blob = it?._blob || new Blob([`Archivo de demostración: ${it?.name}\n`], { type: "text/plain" });
-    return URL.createObjectURL(blob);
+    return it?._blob || new Blob([`Archivo de demostración: ${it?.name}\n`], { type: "text/plain" });
   }
+  async downloadUrl(itemId) { return URL.createObjectURL(await this.fileBlob(itemId)); }
 }

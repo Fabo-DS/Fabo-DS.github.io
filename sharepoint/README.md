@@ -145,3 +145,5 @@ A la izquierda hay un árbol con las carpetas del proyecto: ▸/▾ despliega o 
 ## Celular: tocar y mantener presionado
 
 En pantallas de hasta 720 px los botones de cada archivo se ocultan. Un **toque corto** en la tarjeta abre el documento (vista previa) o la carpeta. **Mantener presionado** medio segundo (o tocar **⋮**) abre un menú desde abajo con todas las acciones: Ver, Comentar en el visor (PDF), Descargar, Subir nueva versión, Propiedades, Historial de versiones, Abrir en SharePoint, Renombrar y Eliminar o Solicitar borrado, según el rol. Si el dedo se desliza, no se abre nada.
+
+**Descargar en el celular.** En el celular y en la app instalada el archivo se baja dentro de la propia página (el enlace temporal de SharePoint abría fuera de la app y fallaba). En iPhone se abre la hoja de compartir, con **Guardar en Archivos**; si la descarga tardó, aparece "Archivo listo" y hay que tocar **Guardar o compartir** (iOS exige un toque reciente). En Android se descarga normalmente. En escritorio no cambia nada.

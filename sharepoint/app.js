@@ -383,14 +383,56 @@ function saveLink(a) {
   host.appendChild(a); a.click(); a.remove();
 }
 
+// En el celular (y en la app instalada) el enlace temporal de SharePoint abre fuera de la
+// app y suele fallar: allí se baja el contenido y se guarda desde la propia página.
+const IOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const STANDALONE = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const MOBILE_DL = () => PHONE() || STANDALONE() || matchMedia("(pointer: coarse)").matches;
+
 async function download(id) {
   const it = state.items.find((i) => i.id === id);
+  const name = it?.name || "archivo";
   try {
-    const url = await state.lib.downloadUrl(id);
-    const a = document.createElement("a");
-    a.href = url; a.download = it?.name || "archivo"; a.rel = "noopener";
-    saveLink(a);
-  } catch (e) { banner("No se pudo descargar: " + e.message, true); }
+    if (!MOBILE_DL()) {
+      const url = await state.lib.downloadUrl(id);
+      if (!url) throw new Error("SharePoint no entregó el enlace de descarga.");
+      const a = document.createElement("a");
+      a.href = url; a.download = name; a.rel = "noopener";
+      return saveLink(a);
+    }
+    banner(`Descargando ${name}…`);
+    const blob = await state.lib.fileBlob(id);
+    banner("");
+    await saveFile(new File([blob], name, { type: blob.type || it?.mimeType || "application/octet-stream" }));
+  } catch (e) { banner(`No se pudo descargar ${name}: ${e.message}`, true); }
+}
+
+// iPhone: la hoja de compartir trae "Guardar en Archivos" (un enlace con download no
+// funciona en la app instalada). Android y escritorio: descarga normal desde un blob.
+async function saveFile(file) {
+  if (IOS() && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (e) {
+      if (e.name === "AbortError") return; // el usuario cerró la hoja
+      if (e.name === "NotAllowedError") return offerSave(file); // pasó demasiado tiempo desde el toque
+      throw e;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url; a.download = file.name; a.rel = "noopener";
+  saveLink(a);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function offerSave(file) {
+  const dlg = $("saveDlg");
+  $("saveName").textContent = file.name;
+  $("saveGo").onclick = () => {
+    dlg.close();
+    navigator.share({ files: [file] }).catch((e) => { if (e.name !== "AbortError") banner("No se pudo guardar: " + e.message, true); });
+  };
+  dlg.showModal();
 }
 
 async function preview(id) {
@@ -803,13 +845,10 @@ async function downloadVersion(vid, isCurrent) {
   if (isCurrent) return download(id);
   const it = state.items.find((i) => i.id === id);
   try {
-    const url = await state.lib.versionBlobUrl(id, vid);
-    const a = document.createElement("a");
+    const blob = await state.lib.versionBlob(id, vid);
     const dot = it.name.lastIndexOf(".");
-    a.href = url;
-    a.download = dot > 0 ? `${it.name.slice(0, dot)} (v${vid})${it.name.slice(dot)}` : `${it.name} (v${vid})`;
-    saveLink(a);
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    const name = dot > 0 ? `${it.name.slice(0, dot)} (v${vid})${it.name.slice(dot)}` : `${it.name} (v${vid})`;
+    await saveFile(new File([blob], name, { type: blob.type || it.mimeType || "application/octet-stream" }));
   } catch (e) {
     $("versionsList").insertAdjacentHTML("afterbegin", `<li class="empty">No se pudo descargar v${esc(vid)}: ${esc(e.message)}</li>`);
   }
