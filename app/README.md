@@ -17,3 +17,18 @@ npm run build    # genera app/dist
 - La SPA expone `window.AbsoluteAuth` con `getAccount()`, `login()`, `logout()` y
   `getToken(scopes)` para módulos que se carguen dentro de ella.
 - Despliegue: `.github/workflows/deploy-pages.yml`.
+
+## App instalable (PWA)
+
+- Manifest: `public/manifest.webmanifest` (id `/plataforma/`, alcance `/`, así el
+  explorador `/sharepoint/` y el visor `/visor-pdf/` se abren dentro de la app).
+- Íconos: `public/icons/` (generados con `python3 scripts/generar-iconos.py`).
+  SUPUESTO: no hay logo oficial; se usa la "A" sobre el azul de la marca.
+- Service worker: `../sw.js`, en la raíz del sitio para controlar todas las páginas.
+  Al compilar, Vite genera `dist/precache.json` con los archivos con hash que el
+  service worker guarda al instalarse.
+- Sin conexión: el portal, el explorador y el visor abren desde la caché; los últimos
+  30 documentos abiertos (`/drives/{id}/items/{id}/content` de Graph) se guardan solos y
+  se listan en **Sin conexión**. Se borran al cerrar sesión.
+- En desarrollo el service worker no se registra; añade `?sw=1` a la URL para probarlo.
+- Navegación: barra inferior en pantallas de menos de 720 px, pestañas en escritorio.

@@ -1,0 +1,301 @@
+/*
+ * Service worker de la plataforma documental Absolute (app instalable / PWA).
+ *
+ * Vive en la raíz del sitio para controlar TODAS las páginas del origen:
+ * /plataforma/ (portal), /sharepoint/ (explorador) y /visor-pdf/ (visor).
+ * GitHub Pages no permite la cabecera Service-Worker-Allowed, por eso no puede
+ * vivir dentro de /plataforma/.
+ *
+ * Estrategias:
+ *  - Páginas (navegación): red primero (máx. 4 s) → copia guardada → offline.html.
+ *  - Archivos de /plataforma/assets/ (con hash): caché primero.
+ *  - Resto de archivos estáticos del sitio y librerías CDN: devuelve la copia
+ *    guardada y la actualiza en segundo plano.
+ *  - Microsoft Graph GET de unidades/sitios (metadatos, carpetas, comentarios):
+ *    red primero; sin conexión, la última respuesta guardada.
+ *  - Contenido de documentos (/drives/{id}/items/{id}/content): red primero y se
+ *    guarda una copia; se conservan los MAX_DOCUMENTOS más recientes.
+ *  - Nunca se guardan: inicio de sesión (login.microsoftonline.com), escrituras
+ *    (POST/PATCH/DELETE) ni respuestas con error.
+ *
+ * Mensajes desde la app:
+ *  - { tipo: "borrar-documentos" }  → borra documentos y metadatos guardados
+ *    (se usa al cerrar sesión).
+ *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
+ */
+
+const VERSION = "v1";
+const CACHE_SHELL = `absolute-shell-${VERSION}`;
+const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
+const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
+const CACHE_DOCUMENTOS = "absolute-documentos";
+// Copia propia del visor PDF (visor-pdf/app.js); se borra junto con las nuestras al cerrar sesión.
+const CACHE_VISOR = "visor-pdf-docs-v1";
+const CACHES_PROPIOS = [CACHE_SHELL, CACHE_ESTATICOS, CACHE_GRAPH, CACHE_DOCUMENTOS];
+
+const MAX_DOCUMENTOS = 30; // documentos recientes guardados
+const MAX_BYTES_DOCUMENTO = 60 * 1024 * 1024; // no guarda archivos de más de 60 MB
+const MAX_RESPUESTAS_GRAPH = 400;
+const TIEMPO_RED_PAGINAS_MS = 4000;
+
+const GRAPH_HOST = "graph.microsoft.com";
+const CDN_HOSTS = ["cdn.jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com"];
+
+// Shell mínimo; los archivos con hash del portal se leen de precache.json (lo
+// genera Vite al compilar). Las páginas de otros módulos se intentan guardar
+// pero no bloquean la instalación si todavía no existen en el sitio.
+const SHELL = [
+  "/plataforma/",
+  "/plataforma/offline.html",
+  "/plataforma/manifest.webmanifest",
+  "/plataforma/icons/icon-192.png",
+  "/plataforma/icons/icon-512.png",
+  "/config/auth.js",
+];
+const OPCIONALES = [
+  "/sharepoint/explorador.html",
+  "/sharepoint/app.js",
+  "/sharepoint/auth.js",
+  "/sharepoint/config.js",
+  "/sharepoint/graph.js",
+  "/sharepoint/styles.css",
+  "/visor-pdf/",
+  "/visor-pdf/index.html",
+  "/visor-pdf/app.js",
+  "/visor-pdf/config.js",
+  "/visor-pdf/styles.css",
+  // Librerías que el visor carga de jsDelivr (versiones fijas, ver visor-pdf/index.html)
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs",
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs",
+  "https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.29.1/lib/msal-browser.min.js",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE_SHELL);
+      await cache.addAll(SHELL);
+      try {
+        const res = await fetch("/plataforma/precache.json", { cache: "no-store" });
+        if (res.ok) {
+          const archivos = await res.json();
+          await cache.addAll(archivos.map((a) => "/plataforma/" + a));
+        }
+      } catch (e) {
+        console.warn("[sw] precache.json no disponible", e);
+      }
+      await Promise.all(
+        OPCIONALES.map((url) => cache.add(url).catch(() => undefined))
+      );
+    })()
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      const nombres = await caches.keys();
+      await Promise.all(
+        nombres
+          .filter((n) => n.startsWith("absolute-") && !CACHES_PROPIOS.includes(n))
+          .map((n) => caches.delete(n))
+      );
+      if (self.registration.navigationPreload) {
+        await self.registration.navigationPreload.enable().catch(() => {});
+      }
+      await self.clients.claim();
+    })()
+  );
+});
+
+self.addEventListener("message", (event) => {
+  const tipo = event.data && event.data.tipo;
+  if (tipo === "activar") {
+    self.skipWaiting();
+  } else if (tipo === "borrar-documentos") {
+    event.waitUntil(
+      Promise.all([CACHE_DOCUMENTOS, CACHE_GRAPH, CACHE_VISOR].map((c) => caches.delete(c))).then(() =>
+        event.source && event.source.postMessage({ tipo: "documentos-borrados" })
+      )
+    );
+  }
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+
+  if (url.hostname === GRAPH_HOST) {
+    if (esContenidoDocumento(url)) return event.respondWith(documento(event));
+    if (esGraphCacheable(url)) return event.respondWith(redPrimeroGraph(req));
+    return; // /me y demás: siempre a la red
+  }
+
+  if (CDN_HOSTS.includes(url.hostname)) {
+    return event.respondWith(guardadoYActualiza(event, CACHE_ESTATICOS));
+  }
+
+  if (url.origin !== self.location.origin) return; // login.microsoftonline.com, etc.
+
+  if (req.mode === "navigate") return event.respondWith(pagina(event));
+  if (url.pathname.startsWith("/plataforma/assets/")) return event.respondWith(cachePrimero(req));
+  if (url.pathname === "/plataforma/precache.json" || url.pathname === "/sw.js") return;
+  event.respondWith(guardadoYActualiza(event, CACHE_ESTATICOS));
+});
+
+// ---------- Páginas ----------
+
+async function pagina(event) {
+  const req = event.request;
+  try {
+    const preload = event.preloadResponse ? await event.preloadResponse : null;
+    const res = preload || (await conTiempoLimite(fetch(req), TIEMPO_RED_PAGINAS_MS));
+    if (res && res.ok) {
+      const copia = res.clone();
+      caches.open(CACHE_SHELL).then((c) => c.put(claveDePagina(req.url), copia));
+      return res;
+    }
+    if (res) return res;
+  } catch (_) {
+    /* sin conexión o lenta: usa la copia guardada */
+  }
+  const cache = await caches.open(CACHE_SHELL);
+  const guardada = await cache.match(claveDePagina(req.url));
+  if (guardada) return guardada;
+  if (new URL(req.url).pathname.startsWith("/plataforma/")) {
+    const portal = await cache.match("/plataforma/");
+    if (portal) return portal;
+  }
+  return (await cache.match("/plataforma/offline.html")) || Response.error();
+}
+
+// Las páginas se guardan sin query ni hash (el visor usa ?drive=&item=, y el
+// login de Microsoft vuelve con parámetros): una copia por ruta.
+function claveDePagina(href) {
+  const u = new URL(href);
+  return u.origin + u.pathname;
+}
+
+function conTiempoLimite(promesa, ms) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("tiempo agotado")), ms);
+    promesa.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); }
+    );
+  });
+}
+
+// ---------- Estáticos ----------
+
+async function cachePrimero(req) {
+  const cache = await caches.open(CACHE_SHELL);
+  const guardada = await cache.match(req);
+  if (guardada) return guardada;
+  const res = await fetch(req);
+  if (res.ok) cache.put(req, res.clone());
+  return res;
+}
+
+async function guardadoYActualiza(event, nombreCache) {
+  const req = event.request;
+  const cache = await caches.open(nombreCache);
+  const guardada = (await cache.match(req, { ignoreSearch: false })) ||
+    (await caches.match(req)); // puede estar en el shell
+  const red = fetch(req)
+    .then((res) => {
+      if (res.ok && (res.type === "basic" || res.type === "cors")) cache.put(req, res.clone());
+      return res;
+    })
+    .catch(() => null);
+  if (guardada) {
+    event.waitUntil(red);
+    return guardada;
+  }
+  return (await red) || Response.error();
+}
+
+// ---------- Microsoft Graph ----------
+
+function esContenidoDocumento(url) {
+  return /^\/v1\.0\/drives\/[^/]+\/items\/[^/]+\/content$/.test(url.pathname);
+}
+
+function esGraphCacheable(url) {
+  return /^\/v1\.0\/(drives|sites)\//.test(url.pathname);
+}
+
+// La clave no lleva la cabecera Authorization: es solo la URL.
+function claveGraph(url) {
+  return new Request(url, { method: "GET" });
+}
+
+async function redPrimeroGraph(req) {
+  const cache = await caches.open(CACHE_GRAPH);
+  const clave = claveGraph(req.url);
+  try {
+    const res = await fetch(req);
+    if (res.ok) {
+      await cache.delete(clave);
+      await cache.put(clave, res.clone());
+      recortar(CACHE_GRAPH, MAX_RESPUESTAS_GRAPH);
+    }
+    return res;
+  } catch (e) {
+    const guardada = await cache.match(clave);
+    if (guardada) return marcarSinConexion(guardada);
+    throw e;
+  }
+}
+
+async function documento(event) {
+  const req = event.request;
+  const cache = await caches.open(CACHE_DOCUMENTOS);
+  const clave = claveGraph(req.url);
+  try {
+    // Graph responde 302 a una URL de descarga temporal de SharePoint; fetch la
+    // sigue y aquí llega el archivo final.
+    const res = await fetch(req);
+    if (res.ok) {
+      const tamano = Number(res.headers.get("content-length") || 0);
+      if (!tamano || tamano <= MAX_BYTES_DOCUMENTO) {
+        const copia = res.clone();
+        event.waitUntil(
+          (async () => {
+            const blob = await copia.blob();
+            if (blob.size > MAX_BYTES_DOCUMENTO) return;
+            const headers = new Headers({
+              "Content-Type": copia.headers.get("content-type") || "application/octet-stream",
+              "Content-Length": String(blob.size),
+              "X-Absolute-Guardado": new Date().toISOString(),
+            });
+            // borrar y volver a poner = queda al final (más reciente)
+            await cache.delete(clave);
+            await cache.put(clave, new Response(blob, { status: 200, headers }));
+            await recortar(CACHE_DOCUMENTOS, MAX_DOCUMENTOS);
+          })()
+        );
+      }
+    }
+    return res;
+  } catch (e) {
+    const guardada = await cache.match(clave);
+    if (guardada) return marcarSinConexion(guardada);
+    throw e;
+  }
+}
+
+function marcarSinConexion(res) {
+  const headers = new Headers(res.headers);
+  headers.set("X-Absolute-Sin-Conexion", "1");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+// Las claves de Cache Storage conservan el orden de inserción: se borran las más antiguas.
+async function recortar(nombreCache, maximo) {
+  const cache = await caches.open(nombreCache);
+  const claves = await cache.keys();
+  const sobran = claves.length - maximo;
+  for (let i = 0; i < sobran; i++) await cache.delete(claves[i]);
+}
