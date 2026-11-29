@@ -8,7 +8,7 @@ Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de d
 
 ## Carpeta por proyecto
 
-Arriba a la derecha se elige el proyecto. Cada proyecto apunta a una carpeta raíz de SharePoint y el explorador sólo muestra esa carpeta y sus subcarpetas; la búsqueda, la subida y las carpetas nuevas quedan dentro de ella. El proyecto elegido se guarda en la URL (`?proyecto=PRY01`) y en el navegador. "Toda la biblioteca" se puede ocultar con `allowWholeLibrary: false`.
+Arriba a la derecha se elige el proyecto. Cada proyecto apunta a una carpeta raíz de SharePoint y el explorador sólo muestra esa carpeta y sus subcarpetas; la búsqueda, la subida y las carpetas nuevas quedan dentro de ella. El proyecto elegido se guarda en la URL (`?proyecto=PRY01`) y en el navegador. "Toda la biblioteca" no aparece en el selector (`allowWholeLibrary: false`); sólo se usa si todavía no hay proyectos, para que un administrador registre el primero.
 
 ### Agregar, editar y quitar proyectos
 
@@ -52,7 +52,7 @@ Cuatro roles, configurados en `/config/roles.js` (`window.ABSOLUTE_ROLES`) y en 
 | **Visita** | sus proyectos | no | no | no |
 | **Ingeniero** | sus proyectos | sí | crea una **solicitud de borrado** que espera al jefe de proyecto | no |
 | **Jefe de proyecto** | los proyectos que lleva | sí | directo, y **aprueba o rechaza** las solicitudes de sus proyectos (botón 🗑 Solicitudes) | no |
-| **Administrador** | todos, y "Toda la biblioteca" | sí | directo, y aprueba cualquier solicitud | 👥 Usuarios y ⚙ Proyectos |
+| **Administrador** | todos | sí | directo, y aprueba cualquier solicitud | 👥 Usuarios y ⚙ Proyectos |
 
 - El botón **👥 Usuarios** (sólo administradores; también `explorador.html?usuarios=1` y la tarjeta del portal) agrega, edita y quita usuarios: nombre, correo de Microsoft 365, rol y proyectos asignados.
 - Quien inicia sesión y no está en la lista entra como `rolPorDefecto` (Visita) **sin proyectos**, así que no ve nada hasta que el administrador lo registre.

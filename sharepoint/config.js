@@ -14,8 +14,8 @@ export const CONFIG = {
   // Proyectos: normalmente vienen de /config/proyectos.js (window.ABSOLUTE_PROYECTOS),
   // compartido con el control documental. Esta lista es sólo respaldo.
   projects: [],
-  // Mostrar también la opción "Toda la biblioteca" en el selector de proyecto.
-  allowWholeLibrary: true,
+  // "Toda la biblioteca" en el selector de proyecto: true la muestra a los administradores.
+  allowWholeLibrary: false, // sin "Toda la biblioteca" en el selector (sólo aparece si no hay proyectos)
 
   // Permisos delegados de Microsoft Graph.
   scopes: ["Files.ReadWrite.All", "Sites.ReadWrite.All"],
