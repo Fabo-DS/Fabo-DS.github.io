@@ -412,6 +412,11 @@ async function preview(id) {
   $("previewMsg").hidden = false; $("previewMsg").textContent = "Cargando vista previa…";
   frame.hidden = true; frame.src = "about:blank";
   dlg.showModal();
+  // PDF: la vista previa es el visor (embebido), así se ven los comentarios desde el inicio.
+  if (vurl) {
+    frame.src = vurl + "&embed=1"; frame.hidden = false; $("previewMsg").hidden = true;
+    return;
+  }
   try {
     const url = await state.lib.previewUrl(id);
     if (!url) throw new Error("este tipo de archivo no tiene vista previa");
