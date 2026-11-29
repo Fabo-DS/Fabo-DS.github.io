@@ -474,7 +474,11 @@ export class MockLibrary {
   }
   async upload(parentId, file, onProgress = () => {}) {
     for (let p = 0.25; p <= 1; p += 0.25) { await new Promise((r) => setTimeout(r, 120)); onProgress(p); }
-    const it = { id: this._n(), parent: parentId || this.rootId || null, name: file.name, isFolder: false, size: file.size,
+    // Como SharePoint con conflictBehavior=rename: "nombre 1.ext", "nombre 2.ext"…
+    const parent = parentId || this.rootId || null, taken = (n) => this.items.some((i) => i.parent === parent && i.name.toLowerCase() === n.toLowerCase());
+    let name = file.name;
+    for (let k = 1; taken(name); k++) name = file.name.replace(/(\.[^.]*)?$/, (ext) => ` ${k}${ext}`);
+    const it = { id: this._n(), parent, name, isFolder: false, size: file.size,
       mimeType: file.type, webUrl: "#", modified: new Date().toISOString(), modifiedBy: "Usuario Demo",
       version: "1.0", status: "Borrador", reviewer: "", _blob: file };
     this.items.push(it);

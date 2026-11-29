@@ -222,3 +222,5 @@ details summary { cursor: pointer; padding: 10px 0; }
    en pantallas medianas se muestran sólo los iconos y, si aún no cabe, pasa a dos filas. */
 .topbar { flex-wrap: wrap; row-gap: 8px; }
 @media (max-width: 1600px) { .project-pick .lbl { display: none; } }
+.projects.dup { max-width: 520px; }
+.projects.dup .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }

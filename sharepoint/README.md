@@ -133,3 +133,7 @@ Cada archivo tiene **⇪ Nueva versión** (en la fila y en la vista previa) para
 - Si el documento está **En revisión**, no se deja subir hasta que se apruebe o rechace.
 - Si está **Aprobado** (u otro estado distinto de Borrador), pasa a **Borrador** y hay que enviarlo a revisión de nuevo. Se registra "new_revision" en la lista `HistorialDocumental` del sitio (si existe), para el historial del control documental.
 - La **revisión** (Rev 0, 1, 2…) la sube el control documental al aprobar; la versión de SharePoint cuenta cada subida.
+
+### Subir un archivo con el mismo nombre
+
+Si con **⇪ Subir** (o arrastrando) se elige un archivo con el mismo nombre que uno de la carpeta, el explorador pregunta: **Nueva versión** (igual que ⇪ Nueva versión, con las mismas reglas de estado), **Subir como copia** (SharePoint lo guarda como "nombre 1.ext") o **No subir**. Antes se subía siempre como copia renombrada. Si se reemplaza el archivo directamente en SharePoint (subir con el mismo nombre y elegir "Reemplazar"), SharePoint también crea una versión nueva, pero el estado no vuelve a Borrador.

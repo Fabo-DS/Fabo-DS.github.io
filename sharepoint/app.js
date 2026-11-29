@@ -820,6 +820,13 @@ async function uploadFiles(files) {
   box.hidden = false;
   const folder = currentFolderId();
   for (const file of files) {
+    // Nombre repetido en esta carpeta: preguntar si es una versión nueva o una copia aparte.
+    const same = !state.query && state.items.find((i) => !i.isFolder && i.name.toLowerCase() === file.name.toLowerCase());
+    if (same) {
+      const choice = await askDuplicate(file, same);
+      if (choice === "skip") continue;
+      if (choice === "version") { await doNewVersion(same, file); continue; }
+    }
     const li = document.createElement("li");
     li.innerHTML = `${esc(file.name)} <span class="muted">${fmtSize(file.size)}</span><div class="bar"><span></span></div>`;
     list.prepend(li);
@@ -858,11 +865,51 @@ async function uploadNewVersion(file) {
   const it = state.items.find((i) => i.id === state.versionTarget);
   state.versionTarget = null;
   if (!it || !file) return;
+  return doNewVersion(it, file, true);
+}
+
+// Al subir un archivo con el mismo nombre que uno de la carpeta. Devuelve "version" | "copy" | "skip".
+function askDuplicate(file, it) {
+  const dlg = $("dupDlg");
+  const inReview = it.status === CONFIG.workflow.review;
+  const approved = it.status && it.status !== CONFIG.workflow.draft && !inReview;
+  $("dupText").innerHTML = `Ya existe <b>${esc(it.name)}</b>${it.version ? ` (v${esc(it.version)})` : ""} en esta carpeta.`;
+  $("dupNote").textContent = inReview
+    ? `Está "${it.status}": no se puede subir una versión nueva hasta que se apruebe o se rechace.`
+    : approved ? `Está "${it.status}": si lo subes como versión nueva, pasará a "${CONFIG.workflow.draft}" y habrá que enviarlo a revisión de nuevo.` : "";
+  $("dupNote").hidden = !$("dupNote").textContent;
+  $("dupVersion").disabled = inReview;
+  const major = parseInt(it.version, 10);
+  $("dupVersion").textContent = Number.isFinite(major) ? `⇪ Nueva versión (v${major + 1}.0)` : "⇪ Nueva versión";
+  return new Promise((resolve) => {
+    const done = (v) => { dlg.close(); resolve(v); };
+    $("dupVersion").onclick = () => done("version");
+    $("dupCopy").onclick = () => done("copy");
+    $("dupSkip").onclick = () => done("skip");
+    dlg.oncancel = (e) => { e.preventDefault(); done("skip"); };
+    dlg.showModal();
+    if (!inReview) $("dupVersion").focus();
+  });
+}
+
+async function doNewVersion(it, file, ask = false) {
+  const approved = it.status && it.status !== CONFIG.workflow.draft;
+  if (it.status === CONFIG.workflow.review) {
+    banner(`"${it.name}" está en revisión. Espera a que se apruebe o se rechace antes de subir una versión nueva.`, true);
+    return;
+  }
+  if (ask && !confirmNewVersion(it, file, approved)) return;
+  return uploadVersionNow(it, file, approved);
+}
+
+function confirmNewVersion(it, file, approved) {
   const msgs = [`Subir "${file.name}" como nueva versión de "${it.name}"?`, "El archivo conserva su nombre y la versión actual queda en el historial."];
   if (extOf(file.name) !== extOf(it.name)) msgs.push(`Ojo: el archivo elegido es .${extOf(file.name) || "?"} y el original es .${extOf(it.name) || "?"}.`);
-  const approved = it.status && it.status !== CONFIG.workflow.draft;
   if (approved) msgs.push(`Está "${it.status}": pasará a "${CONFIG.workflow.draft}" y habrá que enviarlo a revisión de nuevo.`);
-  if (!confirm(msgs.join("\n\n"))) return;
+  return confirm(msgs.join("\n\n"));
+}
+
+async function uploadVersionNow(it, file, approved) {
   const box = $("uploads"), list = $("uploadList");
   box.hidden = false;
   const li = document.createElement("li");
