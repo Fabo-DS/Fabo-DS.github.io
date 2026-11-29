@@ -83,6 +83,19 @@ export const CONFIG = {
   explorerUrl: "/sharepoint/explorador.html",
 };
 
+// El formato del código, las disciplinas y los tipos los manda /config/iso.js (window.ABSOLUTE_ISO.codigo),
+// compartido con el explorador, que valida los nombres de archivo con las mismas reglas.
+const ISO = globalThis.ABSOLUTE_ISO?.codigo;
+if (ISO) {
+  const c = CONFIG.coding;
+  if (ISO.empresa) c.company = ISO.empresa;
+  if (ISO.separador) c.separator = ISO.separador;
+  if (ISO.digitos) c.numberDigits = ISO.digitos;
+  const map = (l) => l.map((x) => ({ code: String(x.codigo).toUpperCase(), name: x.nombre || x.codigo }));
+  if (Array.isArray(ISO.disciplinas) && ISO.disciplinas.length) c.disciplines = map(ISO.disciplinas);
+  if (Array.isArray(ISO.tipos) && ISO.tipos.length) c.types = map(ISO.tipos);
+}
+
 // window.ABSOLUTE_PROYECTOS = [{ codigo, nombre, carpeta, sitio?, biblioteca? }] (/config/proyectos.js)
 function sharedProjects() {
   const list = globalThis.ABSOLUTE_PROYECTOS;

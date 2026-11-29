@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -13,6 +13,8 @@
   <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
   <!-- Usuarios y roles (Visita, Ingeniero, Jefe de proyecto, Administrador): define window.ABSOLUTE_ROLES -->
   <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
+  <!-- Reglas ISO 9001: código de documento, carpetas estándar y matriz de acceso: define window.ABSOLUTE_ISO -->
+  <script src="/config/iso.js" onerror="console.info('Sin /config/iso.js')"></script>
   <!-- Logo de la empresa y botón Inicio (página principal), compartido por todos los módulos -->
   <script src="/config/marca.js" defer></script>
 </head>
@@ -65,6 +67,7 @@
         <option value="">Todos los estados</option>
       </select>
       <span class="spacer"></span>
+      <button id="btnIso" class="btn ghost" title="ISO 9001: carpetas estándar, revisión de códigos y permisos" hidden>✓<span class="lbl"> ISO</span></button>
       <button id="btnNewFolder" class="btn ghost" hidden>＋ Carpeta</button>
       <label id="btnUpload" class="btn primary" for="fileInput" hidden>⇪ Subir</label>
       <input id="fileInput" type="file" multiple hidden>
@@ -233,6 +236,54 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=14"></script>
+  <dialog id="isoDlg" class="projects dup iso" aria-labelledby="isoTitle">
+    <div class="preview-head"><div class="preview-title" id="isoTitle">Revisar el nombre (ISO 9001)</div></div>
+    <form id="isoForm" class="proj-body" autocomplete="off">
+      <ul id="isoIssues" class="iso-issues"></ul>
+      <label class="iso-name">Nombre del archivo<input id="isoName" name="nombre" required spellcheck="false"></label>
+      <div class="iso-assign">
+        <span class="muted">Asignar código:</span>
+        <select id="isoDisc" aria-label="Disciplina"></select>
+        <select id="isoType" aria-label="Tipo de documento"></select>
+        <button id="isoAssign" class="btn ghost" type="button">Asignar siguiente número</button>
+      </div>
+      <p id="isoHint" class="muted"></p>
+      <div class="row-actions">
+        <button id="isoOk" class="btn primary" type="submit">Subir</button>
+        <button id="isoVersion" class="btn ghost" type="button" hidden>⇪ Nueva versión del existente</button>
+        <button id="isoSkip" class="btn ghost" type="button">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="isoPanel" class="projects" aria-labelledby="isoPanelTitle">
+    <div class="preview-head">
+      <div class="preview-title" id="isoPanelTitle">ISO 9001 · control de la información documentada</div>
+      <button id="isoPanelClose" class="btn" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="proj-body">
+      <section class="iso-sec">
+        <div class="versions-head">1. Estructura estándar de carpetas</div>
+        <p class="muted">Cada proyecto tiene las mismas carpetas (se definen en <code>/config/iso.js</code>). Se crean las que falten; nunca se borra ni se mueve nada.</p>
+        <ul id="isoTree" class="proj-list iso-tree"></ul>
+        <div class="row-actions"><button id="isoCreate" class="btn primary" type="button" hidden>Crear carpetas que faltan</button><span id="isoCreateMsg" class="muted"></span></div>
+      </section>
+      <section class="iso-sec">
+        <div class="versions-head">2. Códigos de los documentos</div>
+        <p class="muted">Busca en todo el proyecto archivos sin código, con código inválido o repetido, y nombres de copia.</p>
+        <div class="row-actions"><button id="isoReview" class="btn ghost" type="button">Revisar documentos del proyecto</button><span id="isoReviewMsg" class="muted"></span></div>
+        <div id="isoReport"></div>
+      </section>
+      <section class="iso-sec" id="isoPermSec" hidden>
+        <div class="versions-head">3. Permisos reales en SharePoint</div>
+        <p class="muted">Aplica la matriz de acceso como permisos de SharePoint: quien no tiene acceso no ve la carpeta ni desde SharePoint, Teams u OneDrive. Primero se muestra quién gana y quién pierde acceso; nada cambia hasta que pulses Aplicar.</p>
+        <div id="isoMatrix"></div>
+        <div class="row-actions"><button id="isoPermPreview" class="btn ghost" type="button">Revisar permisos</button><button id="isoPermApply" class="btn primary" type="button" hidden>Aplicar permisos</button><span id="isoPermMsg" class="muted"></span></div>
+        <div id="isoPermOut"></div>
+      </section>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js?v=15"></script>
 </body>
 </html>

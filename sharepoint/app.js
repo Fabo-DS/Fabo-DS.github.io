@@ -7,6 +7,11 @@ import {
   ROLES, ROLE_LIST, ROLE_INFO, REQUEST, RoleRegistry, MockRoleRegistry, DEMO_USERS,
   permissions, visibleProjects, canResolveRequest, sameCode,
 } from "./roles.js";
+import {
+  isoConfig, parseNameCode, checkFile, folderRules, templatePaths, missingFolders, nextNumber, buildCode,
+  codePrefix, withCode, codeFields, reviewReport, BLOCKING,
+} from "./iso.js";
+import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -554,10 +559,16 @@ async function submitForReview() {
 async function renameItem() {
   if (!can().rename) return;
   const it = state.items.find((i) => i.id === state.previewId);
-  const name = prompt("Nuevo nombre:", it.name)?.trim();
+  let name, parsed = null;
+  if (state.project) {
+    const res = await askIso(it.name, await isoCheck(it.name, { selfId: it.id }), { mode: "rename", selfId: it.id });
+    if (res.action !== "ok") return;
+    name = res.name; parsed = res.parsed;
+  } else name = prompt("Nuevo nombre:", it.name)?.trim();
   if (!name || name === it.name) return;
   try {
     await state.lib.rename(it.id, name);
+    if (parsed) await writeCodeFields(it.id, parsed);
     $("previewTitle").textContent = name;
     await refreshAfterChange();
   } catch (err) { alert("No se pudo renombrar: " + err.message); }
@@ -618,6 +629,7 @@ function applyPermissions() {
   const perm = can(), all = permissions(state.me, null);
   $("btnUpload").hidden = !perm.upload;
   $("btnNewFolder").hidden = !perm.createFolder;
+  $("btnIso").hidden = !state.project || !perm.read;
   $("btnProjects").hidden = !all.manageProjects;
   $("btnUsers").hidden = !all.manageUsers;
   $("btnRequests").hidden = !all.approveDeletes;
@@ -767,6 +779,7 @@ async function saveUserForm(e) {
     await refreshMe();
     renderUsers(); resetUserForm();
     $("userMsg").textContent = `✓ Guardado: ${saved.nombre} (${saved.rol})`;
+    syncProjectGroups();
   } catch (err) { msg.className = "err"; msg.textContent = "✗ " + err.message; }
 }
 
@@ -791,7 +804,7 @@ async function usersDlgClick(e) {
   if (del) {
     const u = state.users.find((x) => x.id === del.dataset.udel);
     if (!confirm(`¿Quitar a ${u.nombre} (${u.correo}) de la plataforma?\nVolverá a entrar como Visita sin proyectos.`)) return;
-    try { await state.roles.removeUser(u.id, state.users); await refreshMe(); renderUsers(); resetUserForm(); }
+    try { await state.roles.removeUser(u.id, state.users); await refreshMe(); renderUsers(); resetUserForm(); syncProjectGroups(); }
     catch (err) { $("userMsg").className = "err"; $("userMsg").textContent = "✗ " + err.message; }
   }
 }
@@ -881,13 +894,27 @@ async function uploadFiles(files) {
       if (choice === "skip") continue;
       if (choice === "version") { await doNewVersion(same, file); continue; }
     }
+    // ISO 9001: el nombre debe empezar con un código válido, del proyecto y no repetido.
+    let upFile = file, parsed = null;
+    if (state.project) {
+      const r = await isoCheck(file.name, { selfId: same?.id });
+      parsed = r.parsed;
+      if (r.issues.length) {
+        const res = await askIso(file.name, r, { selfId: same?.id });
+        if (res.action === "skip") continue;
+        if (res.action === "version") { await doNewVersion(res.target, file); continue; }
+        parsed = res.parsed;
+        if (res.name !== file.name) upFile = new File([file], res.name, { type: file.type, lastModified: file.lastModified });
+      }
+    }
     const li = document.createElement("li");
-    li.innerHTML = `${esc(file.name)} <span class="muted">${fmtSize(file.size)}</span><div class="bar"><span></span></div>`;
+    li.innerHTML = `${esc(upFile.name)} <span class="muted">${fmtSize(file.size)}</span><div class="bar"><span></span></div>`;
     list.prepend(li);
     const bar = li.querySelector(".bar span");
     try {
-      await state.lib.upload(folder, file, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
+      const up = await state.lib.upload(folder, upFile, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
       li.querySelector(".muted").textContent = "✓ subido";
+      if (parsed && up?.id) await writeCodeFields(up.id, parsed);
     } catch (e) {
       li.classList.add("err");
       li.querySelector(".muted").textContent = "✗ " + e.message;
@@ -998,6 +1025,286 @@ async function newFolder() {
   if (!name?.trim()) return;
   try { await state.lib.createFolder(currentFolderId(), name.trim()); load(); }
   catch (e) { banner("No se pudo crear la carpeta: " + e.message, true); }
+}
+
+// ---------- ISO 9001: código en el nombre, carpetas estándar y permisos reales ----------
+const iso = isoConfig();
+const relFolder = () => state.path.map((p) => p.name).join("/");
+const isoLead = () => can().delete === "direct"; // jefe del proyecto o administrador
+
+// Otros archivos del proyecto que podrían tener el mismo código: la carpeta actual + la búsqueda.
+async function sameCodeFiles(code) {
+  const here = state.items.map((i) => ({ ...i, parentPath: relFolder() }));
+  if (!code) return here;
+  let found = [];
+  try { found = await state.lib.search(code); } catch (e) { console.warn("Búsqueda de código", e); }
+  const ids = new Set(here.map((i) => i.id));
+  return [...here, ...found.filter((f) => !ids.has(f.id))];
+}
+
+async function isoCheck(name, opts = {}) {
+  const parsed = parseNameCode(iso, name);
+  const others = await sameCodeFiles(parsed?.code);
+  return checkFile(iso, name, { projectCode: state.project?.codigo, folderPath: relFolder(), others, selfId: opts.selfId });
+}
+
+// Diálogo de revisión del nombre. mode "upload" | "rename". Devuelve { action: "ok"|"skip"|"version", name, target }.
+function askIso(name, first, { mode = "upload", selfId = null } = {}) {
+  const dlg = $("isoDlg"), input = $("isoName");
+  const rules = folderRules(iso, relFolder());
+  const fill = (sel, list, val) => { sel.innerHTML = list.map((x) => `<option value="${esc(x.codigo)}">${esc(x.codigo)} · ${esc(x.nombre)}</option>`).join(""); if (val) sel.value = val; };
+  const p0 = first.parsed;
+  fill($("isoDisc"), iso.codigo.disciplinas, p0?.discipline || rules.disciplina || "");
+  fill($("isoType"), iso.codigo.tipos, p0?.docType || "");
+  $("isoTitle").textContent = mode === "rename" ? "Renombrar (ISO 9001)" : "Revisar el nombre (ISO 9001)";
+  input.value = name;
+  let current = first, seq = 0;
+  const render = () => {
+    const r = current;
+    $("isoIssues").innerHTML = r.issues.length
+      ? r.issues.map((i) => `<li class="${BLOCKING.has(i.kind) ? "bad" : "warn"}">${esc(i.msg)}</li>`).join("")
+      : `<li class="good">El nombre cumple el código de documentos.</li>`;
+    const dup = r.issues.find((i) => i.kind === "duplicado")?.ref;
+    $("isoVersion").hidden = !(mode === "upload" && dup);
+    if (dup) $("isoVersion").textContent = `⇪ Nueva versión de "${dup.name}"`;
+    const ok = $("isoOk");
+    ok.disabled = r.blocking;
+    ok.textContent = mode === "rename" ? (r.issues.length ? "Renombrar igual" : "Renombrar") : (r.issues.length ? "Subir igual" : "Subir");
+    $("isoHint").textContent = r.blocking ? "La configuración exige un código válido y no repetido para subir (modo bloquear)."
+      : r.issues.length ? "Puedes corregir el nombre aquí, asignar un código o continuar igual." : "";
+  };
+  const recheck = async () => {
+    const my = ++seq;
+    const r = await isoCheck(input.value.trim(), { selfId });
+    if (my === seq) { current = r; render(); }
+  };
+  let t;
+  input.oninput = () => { clearTimeout(t); t = setTimeout(recheck, 350); };
+  $("isoAssign").onclick = async () => {
+    const parts = { project: state.project.codigo, discipline: $("isoDisc").value, docType: $("isoType").value };
+    $("isoAssign").disabled = true;
+    try {
+      const prefix = codePrefix(iso, parts);
+      const files = await sameCodeFiles(prefix);
+      input.value = withCode(iso, input.value.trim() || name, buildCode(iso, parts, nextNumber(iso, files, parts)));
+      await recheck();
+    } finally { $("isoAssign").disabled = false; }
+  };
+  render();
+  return new Promise((resolve) => {
+    const done = (v) => { clearTimeout(t); dlg.close(); resolve(v); };
+    $("isoForm").onsubmit = (e) => { e.preventDefault(); if (!current.blocking && input.value.trim()) done({ action: "ok", name: input.value.trim(), parsed: current.parsed }); };
+    $("isoSkip").onclick = () => done({ action: "skip" });
+    $("isoVersion").onclick = () => done({ action: "version", target: current.issues.find((i) => i.kind === "duplicado")?.ref });
+    dlg.oncancel = (e) => { e.preventDefault(); done({ action: "skip" }); };
+    dlg.showModal();
+    input.focus();
+  });
+}
+
+// Completa Codigo, Proyecto, Disciplina y TipoDocumento si la biblioteca tiene esas columnas.
+async function writeCodeFields(itemId, parsed) {
+  const fields = codeFields(parsed);
+  if (!Object.keys(fields).length || !state.lib.setFieldsById) return;
+  try {
+    const cols = await state.lib.columnDefs();
+    const patch = Object.fromEntries(Object.entries(fields).filter(([k]) => !cols.size || (cols.has(k) && !cols.get(k).readOnly)));
+    if (Object.keys(patch).length) await state.lib.setFieldsById(itemId, patch);
+  } catch (e) { console.warn("No se pudieron guardar las columnas del código", e); }
+}
+
+// ---- panel ISO ----
+// Recorre la carpeta del proyecto. onlyFolders + maxDepth para mirar la estructura; si no, todo (hasta maxItems).
+async function walkProject({ onlyFolders = false, maxDepth = 99, maxItems = 5000, onProgress } = {}) {
+  const out = [];
+  let queue = [{ id: null, path: "", depth: 0 }];
+  while (queue.length && out.length < maxItems) {
+    const batch = queue.splice(0, 4);
+    const lists = await Promise.all(batch.map((f) => state.lib.listChildren(f.id).then((items) => ({ f, items }))));
+    for (const { f, items } of lists) {
+      for (const it of items) {
+        if (onlyFolders && !it.isFolder) continue;
+        const path = f.path ? `${f.path}/${it.name}` : it.name;
+        out.push({ ...it, parentPath: f.path, path });
+        if (it.isFolder && f.depth + 1 < maxDepth) queue.push({ id: it.id, path, depth: f.depth + 1 });
+      }
+    }
+    onProgress?.(out.length);
+  }
+  return { items: out, truncated: queue.length > 0 };
+}
+
+const ACCESS_LABEL = { restringida: "🔒 Solo jefe de proyecto y administrador", "solo-lectura": "👁 Solo lectura (el jefe mueve aquí lo reemplazado)", normal: "" };
+const normKey = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+async function openIsoPanel() {
+  if (!state.project) { banner("Elige un proyecto para revisar su estructura ISO.", true); return; }
+  $("isoPanelTitle").textContent = `ISO 9001 · ${projLabel(state.project)}`;
+  $("isoReport").innerHTML = ""; $("isoReviewMsg").textContent = ""; $("isoPermOut").innerHTML = ""; $("isoPermMsg").textContent = "";
+  $("isoPermApply").hidden = true;
+  $("isoPermSec").hidden = !permissions(state.me, null).manageUsers;
+  renderMatrix();
+  $("isoPanel").showModal();
+  await renderIsoTree();
+}
+
+async function renderIsoTree() {
+  const ul = $("isoTree");
+  ul.innerHTML = `<li class="muted">Revisando carpetas…</li>`;
+  const depth = Math.max(1, ...templatePaths(iso).map((t) => t.path.split("/").length));
+  try {
+    const { items } = await walkProject({ onlyFolders: true, maxDepth: depth });
+    state.isoFolders = new Map(items.map((i) => [normKey(i.path), i]));
+    const miss = missingFolders(iso, items.map((i) => i.path));
+    ul.innerHTML = templatePaths(iso).map((t) => {
+      const has = !miss.includes(t.path), lvl = t.path.split("/").length - 1;
+      return `<li class="${has ? "" : "missing"}" style="padding-left:${12 + lvl * 18}px"><span>${has ? "✓" : "＋"} ${esc(t.path.split("/").pop())}${t.disciplina ? ` <span class="muted">· ${esc(t.disciplina)}</span>` : ""}${t.externo ? ` <span class="muted">· externos, sin código ABS</span>` : ""}</span><span class="muted">${has ? "" : "falta "}${esc(ACCESS_LABEL[t.acceso] || "")}</span></li>`;
+    }).join("") || `<li class="muted">La plantilla está vacía (/config/iso.js › estructura).</li>`;
+    const canCreate = can().createFolder && isoLead();
+    $("isoCreate").hidden = !miss.length || !canCreate;
+    $("isoCreate").textContent = `Crear ${miss.length} carpeta${miss.length === 1 ? "" : "s"} que faltan`;
+    $("isoCreateMsg").textContent = !miss.length ? "La estructura está completa." : canCreate ? "" : "Solo el jefe de proyecto o el administrador puede crearlas.";
+  } catch (e) { ul.innerHTML = `<li class="err">No se pudo leer la carpeta del proyecto: ${esc(e.message)}</li>`; }
+}
+
+async function createIsoFolders() {
+  const btn = $("isoCreate"), msg = $("isoCreateMsg");
+  btn.disabled = true;
+  try {
+    const miss = missingFolders(iso, [...state.isoFolders.values()].map((i) => i.path));
+    let n = 0;
+    for (const path of miss) {
+      const parentPath = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+      const parent = parentPath ? state.isoFolders.get(normKey(parentPath)) : null;
+      if (parentPath && !parent) continue;
+      msg.textContent = `Creando ${path}…`;
+      const created = await state.lib.createFolder(parent?.id || null, path.split("/").pop());
+      state.isoFolders.set(normKey(path), { ...created, isFolder: true, path });
+      n++;
+    }
+    await renderIsoTree();
+    msg.textContent = `✓ ${n} carpeta${n === 1 ? "" : "s"} creada${n === 1 ? "" : "s"}.`;
+    load();
+  } catch (e) { msg.textContent = "✗ " + e.message; }
+  finally { btn.disabled = false; }
+}
+
+async function runIsoReview() {
+  const msg = $("isoReviewMsg"), out = $("isoReport"), btn = $("isoReview");
+  btn.disabled = true; out.innerHTML = "";
+  try {
+    const { items, truncated } = await walkProject({ onProgress: (n) => { msg.textContent = `Leyendo… ${n} elementos`; } });
+    const r = reviewReport(iso, items, state.project.codigo);
+    msg.textContent = `${r.total} documentos revisados${truncated ? " (se detuvo en 5.000 elementos)" : ""}.`;
+    const pct = r.total ? Math.round((r.ok / r.total) * 100) : 100;
+    const where = (f) => esc(f.parentPath ? `${f.parentPath} / ` : "");
+    const group = (title, list, row) => list.length
+      ? `<details class="iso-group"><summary><b>${list.length}</b> ${esc(title)}</summary><ul>${list.slice(0, 300).map(row).join("")}</ul></details>` : "";
+    const fileRow = (f) => `<li><span class="muted">${where(f)}</span>${esc(f.name)}</li>`;
+    out.innerHTML = `<p class="iso-score"><b>${pct}%</b> de los documentos cumple el código (${r.ok} de ${r.total}).</p>` +
+      group("sin código", r.sinCodigo, fileRow) +
+      group("con código inválido o de otro proyecto", r.invalidos, (f) => `<li><span class="muted">${where(f)}</span>${esc(f.name)}<br><span class="muted">${esc(f.issues.map((i) => i.msg).join(" "))}</span></li>`) +
+      group("códigos repetidos", r.duplicados, (d) => `<li><b>${esc(d.code)}</b><ul>${d.files.map(fileRow).join("")}</ul></li>`) +
+      group("con nombre de copia o versión suelta", r.copias, fileRow) +
+      group("en la carpeta de otra disciplina", r.fueraDeCarpeta, fileRow) +
+      (r.ok === r.total ? `<p class="muted">Sin observaciones.</p>` : "");
+  } catch (e) { msg.textContent = "✗ " + e.message; }
+  finally { btn.disabled = false; }
+}
+
+function renderMatrix() {
+  const roles = [ROLES.VISITA, ROLES.INGENIERO, ROLES.JEFE, ROLES.ADMIN];
+  const rows = [["Carpetas del proyecto", "normal"], ...templatePaths(iso).filter((t) => t.acceso !== "normal" && !t.path.includes("/")).map((t) => [t.path, t.acceso])];
+  $("isoMatrix").innerHTML = `<div class="table-scroll"><table class="iso-matrix"><thead><tr><th>Carpeta</th>${roles.map((r) => `<th>${esc(r)}</th>`).join("")}</tr></thead><tbody>${
+    rows.map(([path, acc]) => `<tr><td>${esc(path)}</td>${roles.map((r) => `<td>${esc(iso.acceso[acc]?.[r] || "Sin acceso")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function permClient() {
+  if (DEMO) return (state.mockPerms ||= new MockPermissions(["carlos@absolute.example", "externo@otra.example"]));
+  const url = state.lib.site?.webUrl;
+  if (!url) throw new Error("No se conoce la URL del sitio del proyecto.");
+  return new SharePointPermissions(state.auth, url);
+}
+const serverRel = (it, path) => (it?.webUrl && it.webUrl !== "#") ? decodeURIComponent(new URL(it.webUrl).pathname) : `/demo/${state.project.codigo}/${path}`;
+
+async function previewPermissions() {
+  const msg = $("isoPermMsg"), out = $("isoPermOut"), btn = $("isoPermPreview");
+  btn.disabled = true; $("isoPermApply").hidden = true; out.innerHTML = "";
+  try {
+    msg.textContent = "Leyendo usuarios y permisos actuales…";
+    const who = await state.roles.whoAmI(state.account);
+    state.users = who.users;
+    const code = state.project.codigo;
+    const members = desiredMembers(code, state.users);
+    const client = permClient();
+    const owner = await client.ownerGroup();
+    const ownerEmails = new Set((await client.groupMembers(owner.Id)).map((u) => u.email));
+    if (!state.isoFolders) await renderIsoTree();
+    const root = DEMO ? { webUrl: "#" } : await state.lib.rootItem();
+    const plan = planFolders(iso, code).map((p) => ({ ...p, item: p.path ? state.isoFolders.get(normKey(p.path)) : root }));
+    const folders = [];
+    for (const p of plan) {
+      if (!p.item) { folders.push({ ...p, missing: true }); continue; }
+      const url = serverRel(p.item, p.path);
+      const acc = await client.folderAccess(url);
+      const current = acc.assignments.flatMap((a) => a.users.map((u) => ({ ...u, via: a.title })));
+      const planned = new Set(Object.keys(p.assignments).flatMap((g) => members[g] || []));
+      folders.push({ ...p, url, unique: acc.unique, current: acc.assignments, ...previewChanges(current, planned, ownerEmails) });
+    }
+    state.permPlan = { code, members, folders, client };
+    const noLead = !members[groupNames(code)[ROLES.JEFE]].length;
+    out.innerHTML = `<div class="versions-head">Grupos de SharePoint del proyecto</div><ul class="proj-list">${
+      Object.entries(members).map(([g, list]) => `<li><span><b>${esc(g)}</b></span><span class="muted">${list.length ? esc(list.join(", ")) : "nadie"}</span></li>`).join("")}</ul>` +
+      (noLead ? `<p class="banner">El proyecto no tiene jefe de proyecto en 👥 Usuarios: la carpeta 00 Gestión quedará solo para administradores y propietarios del sitio.</p>` : "") +
+      folders.map((f) => `<div class="iso-folder"><div><b>${esc(f.path || "Carpeta del proyecto")}</b> <span class="muted">${f.missing ? "· no existe todavía (créala en el punto 1)" : f.unique ? "· ya tiene permisos propios" : "· hoy hereda los permisos del sitio"}</span></div>${
+        f.missing ? "" : `<div class="muted">Quedará: ${esc(Object.entries(f.assignments).map(([g, l]) => `${g} (${l})`).join(", "))} y propietarios del sitio (Control total).</div>` +
+        (f.lose.length ? `<div class="lose">Pierden acceso (${f.lose.length}): ${esc(f.lose.map((p) => `${p.name || p.email}${p.via?.length ? ` [${p.via.join(", ")}]` : ""}`).join("; "))}</div>` : `<div class="muted">Nadie pierde acceso.</div>`) +
+        (f.gain.length ? `<div class="gain">Ganan acceso (${f.gain.length}): ${esc(f.gain.map((p) => p.email).join(", "))}</div>` : "")}</div>`).join("");
+    const lose = folders.reduce((n, f) => n + (f.lose?.length || 0), 0);
+    msg.textContent = lose ? `Ojo: ${lose} acceso${lose === 1 ? "" : "s"} se quitarían. Si alguien debe seguir viendo el proyecto, regístralo antes en 👥 Usuarios.` : "";
+    $("isoPermApply").hidden = !folders.some((f) => !f.missing);
+  } catch (e) {
+    msg.textContent = "";
+    out.innerHTML = `<p class="banner error">${esc(e.message)}</p>`;
+  } finally { btn.disabled = false; }
+}
+
+async function applyPermissionsPlan() {
+  const plan = state.permPlan;
+  if (!plan) return;
+  const lose = plan.folders.reduce((n, f) => n + (f.lose?.length || 0), 0);
+  if (!confirm(`Aplicar los permisos de ${plan.code} en SharePoint?\n\n• Se crean o actualizan ${Object.keys(plan.members).length} grupos.\n• ${plan.folders.filter((f) => !f.missing).length} carpetas dejan de heredar permisos y reciben los de la matriz.\n• ${lose} acceso${lose === 1 ? "" : "s"} se quitan.\n\nSe puede deshacer en SharePoint (Administrar acceso › Eliminar permisos únicos).`)) return;
+  const msg = $("isoPermMsg"), btn = $("isoPermApply");
+  btn.disabled = true;
+  try {
+    for (const [g, list] of Object.entries(plan.members)) { msg.textContent = `Grupo ${g}…`; await plan.client.syncGroup(g, list); }
+    for (const f of plan.folders) {
+      if (f.missing) continue;
+      msg.textContent = `Permisos de ${f.path || "la carpeta del proyecto"}…`;
+      await plan.client.applyFolder(f.url, f.assignments);
+    }
+    msg.textContent = "✓ Permisos aplicados. Desde ahora, al guardar un usuario en 👥 Usuarios se actualizan los grupos de este proyecto.";
+    btn.hidden = true;
+    await previewPermissions();
+    msg.textContent = "✓ Permisos aplicados.";
+  } catch (e) { msg.textContent = "✗ " + e.message; }
+  finally { btn.disabled = false; }
+}
+
+// Tras guardar un usuario: si el proyecto activo ya tiene sus grupos, se ponen al día.
+async function syncProjectGroups() {
+  if (!state.project || !permissions(state.me, null).manageUsers) return;
+  try {
+    const client = permClient(), code = state.project.codigo;
+    if (!(await client.findGroup(groupNames(code)[ROLES.JEFE]))) return; // permisos aún no aplicados
+    const members = desiredMembers(code, state.users);
+    let changes = 0;
+    for (const [g, list] of Object.entries(members)) {
+      const r = await client.syncGroup(g, list);
+      changes += r.added.length + r.removed.length;
+    }
+    if (changes) toast(`Grupos de SharePoint de ${code} actualizados.`);
+  } catch (e) { toast("No se pudieron actualizar los grupos de SharePoint: " + e.message); }
 }
 
 // ---------- eventos ----------
@@ -1196,6 +1503,12 @@ function wire() {
   $("statusFilter").addEventListener("change", renderRows);
   $("fileInput").addEventListener("change", (e) => { uploadFiles([...e.target.files]); e.target.value = ""; });
   $("btnNewFolder").addEventListener("click", newFolder);
+  $("btnIso").addEventListener("click", openIsoPanel);
+  $("isoPanelClose").addEventListener("click", () => $("isoPanel").close());
+  $("isoCreate").addEventListener("click", createIsoFolders);
+  $("isoReview").addEventListener("click", runIsoReview);
+  $("isoPermPreview").addEventListener("click", previewPermissions);
+  $("isoPermApply").addEventListener("click", applyPermissionsPlan);
   $("btnCloseUploads").addEventListener("click", () => { $("uploads").hidden = true; $("uploadList").innerHTML = ""; });
 
   const dz = $("dropZone");

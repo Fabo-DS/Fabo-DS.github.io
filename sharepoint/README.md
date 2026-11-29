@@ -79,6 +79,45 @@ La página es estática y usa la sesión de cada persona con Microsoft Graph, as
 
 Así, aunque un ingeniero intente borrar fuera de la plataforma, SharePoint se lo impide, y el borrado sólo ocurre cuando el jefe de proyecto aprueba la solicitud. Mantener los grupos al día a mano con lo que dice 👥 Usuarios es el paso pendiente; se puede automatizar con Power Automate (al cambiar un elemento de `UsuariosPlataforma`, agregar o quitar a la persona del grupo correspondiente).
 
+## ISO 9001: carpetas estándar, código de documentos y permisos reales
+
+Cubre la cláusula 7.5 (control de la información documentada). Todo se configura en **`/config/iso.js`** (`window.ABSOLUTE_ISO`); la lógica pura está en `sharepoint/iso.js` y `sharepoint/permisos.js` (pruebas: `node --test sharepoint/tests/iso.test.mjs sharepoint/tests/permisos.test.mjs`).
+
+**Código en el nombre.** Cada archivo empieza con su código, `ABS-<PROYECTO>-<DISC>-<TIPO>-0001 Título.ext`. La revisión va en la columna Revisión y en el historial de versiones, no en el nombre. Al **subir** o **renombrar** dentro de un proyecto se revisa el nombre y, si hay problemas, se abre "Revisar el nombre (ISO 9001)":
+
+| Aviso | Cuándo |
+|---|---|
+| Sin código / código inválido | El nombre no empieza con un código con el formato y los dígitos configurados |
+| Otro proyecto | El código es de un proyecto distinto al de la carpeta |
+| Disciplina | La carpeta de la plantilla es de una disciplina (p. ej. `01 Ingeniería/MEC Mecánica`) y el código dice otra |
+| Disciplina o tipo desconocido | No está en las listas de `/config/iso.js` |
+| Código duplicado | Otro archivo del proyecto ya usa el código (carpeta actual + búsqueda de SharePoint). Ofrece subirlo como **nueva versión** de ese archivo |
+| Parece copia | El nombre trae "copia", "Copy of", "(1)", "final", "v2", "rev B"… (`senalesCopia`) |
+
+En el diálogo se corrige el nombre o se pulsa **Asignar siguiente número** (disciplina + tipo → siguiente correlativo libre). Con `codigo.modo: "bloquear"` no se puede subir sin código válido o con código repetido; con `"avisar"` (por defecto) se puede seguir. Al subir con código válido se llenan las columnas `Codigo`, `Proyecto`, `Disciplina` y `TipoDocumento` si existen. La carpeta `05 Documentos externos` (documentos de origen externo, 7.5.3.2) no exige código. La búsqueda de SharePoint tarda unos minutos en indexar archivos recién subidos, así que un duplicado subido hace segundos en otra carpeta puede no detectarse.
+
+**Botón ✓ ISO** (barra de herramientas, dentro de un proyecto):
+1. *Estructura estándar de carpetas*: muestra la plantilla con ✓ o "falta"; **Crear carpetas que faltan** (jefe de proyecto o administrador) crea sólo las faltantes, nunca borra ni mueve.
+2. *Códigos de los documentos*: recorre todo el proyecto (hasta 5.000 elementos) y lista los archivos sin código, inválidos, códigos repetidos, nombres de copia y documentos en carpeta de otra disciplina.
+3. *Permisos reales en SharePoint* (sólo administrador): ver abajo.
+
+### Permisos reales por rol (matriz de acceso)
+
+| Carpeta | Visita | Ingeniero | Jefe de proyecto | Administrador |
+|---|---|---|---|---|
+| Carpeta del proyecto y las normales | Leer | Colaborar sin eliminar | Editar | Control total |
+| `00 Gestión del proyecto` (restringida) | — | — | Editar | Control total |
+| `99 Obsoletos` (solo lectura) | Leer | Leer | Editar | Control total |
+
+**Revisar permisos** arma el plan y muestra, carpeta por carpeta, quién **pierde** y quién **gana** acceso; nada cambia hasta **Aplicar permisos**, que:
+1. Crea o actualiza 4 grupos de SharePoint en el sitio del proyecto: `<COD> Visitas`, `<COD> Ingenieros`, `<COD> Jefes`, `<COD> Administradores`, con los usuarios de 👥 Usuarios según rol y proyectos.
+2. Crea el nivel de permiso *Colaborar sin eliminar* (copia de Colaborar sin eliminar elementos ni versiones) si no existe.
+3. Corta la herencia de la carpeta del proyecto y de las carpetas restringidas o de solo lectura, y deja sólo esos grupos + el grupo de propietarios del sitio (Control total, para no quedar fuera).
+
+Después, al guardar o quitar un usuario en 👥 Usuarios, los grupos del proyecto activo se actualizan solos. **Ojo:** quien hoy es miembro del sitio pero no está registrado en 👥 Usuarios deja de ver el proyecto; la vista previa lo muestra antes. Para deshacer: en SharePoint, carpeta › Administrar acceso › *Eliminar permisos únicos*.
+
+Requisitos: Microsoft Graph no puede cortar herencias, así que se usa la API REST de SharePoint con el permiso delegado **SharePoint › AllSites.FullControl** (app de Entra, con consentimiento de administrador), y quien aplica debe ser **propietario del sitio**.
+
 ## Puesta en marcha
 
 1. Registro de app en Entra ID como *Single-page application* (lo documenta la base de login `/plataforma/`). Redirect URI: `https://documentos.abscontrol.cl/sharepoint/explorador.html`.
