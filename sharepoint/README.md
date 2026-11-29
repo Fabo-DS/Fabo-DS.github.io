@@ -2,7 +2,7 @@
 
 Página estática (`/sharepoint/explorador.html`) que navega una biblioteca de documentos de SharePoint con Microsoft Graph.
 
-**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint y, si se configura, abrir PDFs en el visor del proyecto. Se adapta a móvil.
+**Funciones:** navegar carpetas con ruta (breadcrumb, enlazable por `#`), listar archivos con columnas *Versión*, *Estado* y *Revisor*, ordenar, filtrar por texto y por estado, subir (botón o arrastrar; >4 MB en fragmentos de 5 MiB), descargar, crear carpeta, abrir en SharePoint y abrir PDFs en el visor con comentarios (`/visor-pdf/?drive=…&item=…`). Se adapta a móvil.
 
 **Demo sin tenant:** `explorador.html?demo=1` usa datos simulados en memoria.
 
@@ -30,3 +30,7 @@ Si la página tiene `window.AbsoluteAuth` (`getAccount`, `login`, `logout`, `get
 - `graph.js`: cliente Graph (`GraphLibrary`) y simulador (`MockLibrary`).
 - `auth.js`: adaptador de autenticación.
 - `config.js`: configuración.
+
+## Pendiente
+
+- Contador de comentarios por PDF leyendo la lista "ComentariosPDF" (DocumentoId = `sp:<driveId>:<itemId>`).

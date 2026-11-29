@@ -85,8 +85,8 @@ function renderRows() {
       ? `<button data-open="${esc(it.id)}">${esc(it.name)}</button><span class="muted">${it.childCount != null ? ` · ${it.childCount}` : ""}</span>`
       : `<button data-dl="${esc(it.id)}" title="Descargar">${esc(it.name)}</button>`;
     const isPdf = !it.isFolder && /\.pdf$/i.test(it.name);
-    const viewer = isPdf && CONFIG.pdfViewerUrl
-      ? `<a class="icon-btn" title="Abrir en visor" href="${esc(CONFIG.pdfViewerUrl)}?driveId=${encodeURIComponent(state.lib.drive?.id || "")}&itemId=${encodeURIComponent(it.id)}">👁 Ver</a>` : "";
+    const viewer = isPdf && CONFIG.pdfViewerUrl && !DEMO
+      ? `<a class="icon-btn" title="Abrir en visor" href="${esc(CONFIG.pdfViewerUrl)}?drive=${encodeURIComponent(state.lib.drive?.id || "")}&item=${encodeURIComponent(it.id)}">👁 Ver</a>` : "";
     const actions = it.isFolder ? "" : `
         ${viewer}
         <button class="icon-btn" data-dl="${esc(it.id)}" title="Descargar">⤓ Descargar</button>

@@ -25,7 +25,7 @@ export const CONFIG = {
   // Archivos por encima de este tamaño se suben en fragmentos (upload session).
   simpleUploadMaxBytes: 4 * 1024 * 1024,
 
-  // Opcional: visor PDF con comentarios del proyecto. Si se define, los PDF
-  // muestran "Abrir en visor". Se añaden ?driveId=...&itemId=...
-  pdfViewerUrl: "", // p. ej. "../visor/index.html"
+  // Visor PDF con comentarios del proyecto. Los PDF muestran "Ver" y abren
+  // <pdfViewerUrl>?drive=<driveId>&item=<itemId>. Vacío = sin enlace.
+  pdfViewerUrl: "/visor-pdf/",
 };
