@@ -147,11 +147,14 @@ const offline = {
 // w/h > 0 indica un área resaltada; si no, es un marcador puntual.
 // parentId indica que es una respuesta (no tiene posición propia).
 
-// Trazo: [[x,y],…] o, con color elegido, {"c":"#rrggbb","p":[[x,y],…]}.
+// Trazo: [[x,y],…] o, con color o grosor elegidos, {"c":"#rrggbb","w":grosor,"p":[[x,y],…]}.
 function parseTrazo(t) {
   const v = safe(() => JSON.parse(t || "null"));
-  if (v && !Array.isArray(v)) return { points: v.p || null, color: /^#[0-9a-f]{6}$/i.test(v.c || "") ? v.c : null };
-  return { points: v, color: null };
+  if (v && !Array.isArray(v)) return {
+    points: v.p || null, color: /^#[0-9a-f]{6}$/i.test(v.c || "") ? v.c : null,
+    width: Number.isFinite(+v.w) && +v.w > 0 && +v.w <= 60 ? +v.w : null,
+  };
+  return { points: v, color: null, width: null };
 }
 
 class LocalStore {
@@ -273,7 +276,7 @@ class SharePointStore {
       body: { fields: this._fields({
         Title: c.text.slice(0, 80), DocumentoId: c.docId, DocumentoNombre: c.docName,
         Pagina: c.page, PosX: c.x, PosY: c.y, Ancho: c.w || null, Alto: c.h || null,
-        Forma: c.shape && c.shape !== "pin" ? c.shape : null, Trazo: c.points ? JSON.stringify(c.color ? { c: c.color, p: c.points } : c.points) : null,
+        Forma: c.shape && c.shape !== "pin" ? c.shape : null, Trazo: c.points ? JSON.stringify(c.color || c.width ? { ...(c.color ? { c: c.color } : {}), ...(c.width ? { w: c.width } : {}), p: c.points } : c.points) : null,
         Comentario: c.text, Estado: "Abierto", ComentarioPadreId: c.parentId, VersionDocumento: c.version,
       }) },
     });
@@ -697,8 +700,8 @@ function drawShape(svg, aspect, c, color) {
     // translúcido y ancho; lápiz fino del color de su autor.
     const d = c.points.map(([px, py], i) => `${i ? "L" : "M"}${X(px).toFixed(1)},${Y(py).toFixed(1)}`).join(" ");
     const hl = kind === "highlight";
-    g.appendChild(svgEl("path", { d, class: hl ? "hl" : "ink", stroke: c.color || (hl ? "#ffd43b" : color), "stroke-width": hl ? 18 : 2.6, "stroke-opacity": hl ? 0.5 : 1 }));
-    g.appendChild(svgEl("path", { d, class: "hit", "stroke-width": hl ? 18 : 12 }));
+    g.appendChild(svgEl("path", { d, class: hl ? "hl" : "ink", stroke: c.color || (hl ? "#ffd43b" : color), "stroke-width": c.width || (hl ? 18 : 2.6), "stroke-opacity": hl ? 0.5 : 1 }));
+    g.appendChild(svgEl("path", { d, class: "hit", "stroke-width": Math.max(12, c.width || (hl ? 18 : 0)) }));
   } else if (kind === "highlight") {
     // Destacados antiguos (rectángulo).
     const a = { x: X(c.x), y: Y(c.y), width: X(c.w), height: Y(c.h) };
@@ -736,7 +739,7 @@ async function eraseInk(c) {
 // Guarda un trazo de destacador o lápiz al soltar, sin pedir comentario.
 async function saveInk(p) {
   const draft = {
-    page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points, color: p.color || null, status: "Abierto",
+    page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points, color: p.color || null, width: p.width || null, status: "Abierto",
     text: p.shape === "highlight" ? "Destacado" : "Lápiz",
     docId: state.doc.id, docName: state.doc.name, version: state.doc.version || null,
   };
@@ -762,7 +765,7 @@ function inkHit(c, x, y, rect) {
   const P = c.points?.length ? c.points.map(toPx)
     : [[c.x, c.y], [c.x + c.w, c.y], [c.x + c.w, c.y + c.h], [c.x, c.y + c.h], [c.x, c.y]].map(toPx);
   const inside = !c.points?.length && x >= c.x * rect.width && x <= (c.x + c.w) * rect.width && y >= c.y * rect.height && y <= (c.y + c.h) * rect.height;
-  const tol = 10 + (c.shape === "highlight" ? 0.009 * rect.width : 0);
+  const tol = 10 + ((c.width || (c.shape === "highlight" ? 18 : 2.6)) / 2000) * rect.width;
   return inside || distToPolyline(x, y, P) <= tol;
 }
 async function eraseMany(ids) {
@@ -782,6 +785,10 @@ const INK_COLORS = {
 const colorKey = (tool) => (tool === "inkline" ? "ink" : tool);
 const toolColors = safe(() => JSON.parse(localStorage.getItem("visor.colores") || "{}"), {}) || {};
 const colorOf = (tool) => toolColors[colorKey(tool)] ?? null;
+// Grosor (en milésimas del ancho de la página): fino, medio, grueso, muy grueso.
+const INK_WIDTHS = { highlight: [10, 18, 28, 40], ink: [1.5, 2.6, 4.5, 7] };
+const toolWidths = safe(() => JSON.parse(localStorage.getItem("visor.grosores") || "{}"), {}) || {};
+const widthOf = (tool) => toolWidths[colorKey(tool)] ?? null;
 function paintToolColors() {
   document.querySelectorAll('#tools [data-tool="highlight"],#tools [data-tool="ink"],#tools [data-tool="inkline"]').forEach((b) => {
     const c = colorOf(b.dataset.tool) || (b.dataset.tool === "highlight" ? "#ffd43b" : authorColor(auth.account?.name || "Yo"));
@@ -794,12 +801,26 @@ function openColorPicker(btn) {
   const pop = document.createElement("div");
   pop.id = "colorPop"; pop.className = "color-pop";
   pop.innerHTML = `<div class="small muted">${key === "highlight" ? "Color del destacador" : "Color del lápiz"}</div><div class="sw">` +
-    INK_COLORS[key].map((c) => `<button type="button" data-c="${c || ""}" class="${(colorOf(tool) || null) === c ? "on" : ""}" title="${c ? c : "Color de autor"}" style="--sc:${c || authorColor(auth.account?.name || "Yo")}">${c ? "" : "A"}</button>`).join("") + `</div>`;
+    INK_COLORS[key].map((c) => `<button type="button" data-c="${c || ""}" class="${(colorOf(tool) || null) === c ? "on" : ""}" title="${c ? c : "Color de autor"}" style="--sc:${c || authorColor(auth.account?.name || "Yo")}">${c ? "" : "A"}</button>`).join("") + `</div>` +
+    `<div class="small muted" style="margin-top:8px">Grosor</div><div class="wd">` +
+    INK_WIDTHS[key].map((w, i) => {
+      const on = (widthOf(tool) ?? INK_WIDTHS[key][1]) === w;
+      const px = key === "highlight" ? 4 + i * 4 : 1.5 + i * 2;
+      return `<button type="button" data-w="${w}" class="${on ? "on" : ""}" title="${["Fino", "Medio", "Grueso", "Muy grueso"][i]}"><i style="height:${px}px;background:${colorOf(tool) || (key === "highlight" ? "#ffd43b" : authorColor(auth.account?.name || "Yo"))}"></i></button>`;
+    }).join("") + `</div>`;
   document.body.appendChild(pop);
   const r = btn.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + "px";
   pop.style.top = r.bottom + 6 + "px";
   pop.onclick = (e) => {
+    const bw = e.target.closest("[data-w]");
+    if (bw) {   // grosor: se queda abierto para elegir también el color
+      toolWidths[key] = +bw.dataset.w;
+      safe(() => localStorage.setItem("visor.grosores", JSON.stringify(toolWidths)));
+      pop.querySelectorAll("[data-w]").forEach((x) => x.classList.toggle("on", x === bw));
+      setAdding(true, tool);
+      return;
+    }
     const b = e.target.closest("[data-c]"); if (!b) return;
     toolColors[key] = b.dataset.c || null;
     safe(() => localStorage.setItem("visor.colores", JSON.stringify(toolColors)));
@@ -1039,7 +1060,7 @@ function onPagePointerDown(ev) {
       const P = tool === "inkline" ? [[x0, y0], [x1, y1]] : pts;
       const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
       const mx = Math.min(...xs), my = Math.min(...ys);
-      return { shape: tool === "highlight" ? "highlight" : "ink", color: colorOf(tool), x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my, points: P };
+      return { shape: tool === "highlight" ? "highlight" : "ink", color: colorOf(tool), width: widthOf(tool), x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my, points: P };
     }
     const kind = tool === "pin" ? "rect" : tool;
     if (kind === "line" || kind === "arrow") return { shape: kind, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -1075,7 +1096,7 @@ function onPagePointerDown(ev) {
       // Destacador y lápiz: se guarda al soltar y la herramienta sigue activa.
       if (size < 4) { preview?.remove(); return; }
       const P = tool === "inkline" ? g.points : simplify(g.points, 0.0015);
-      saveInk({ page: +div.dataset.page, shape: g.shape, color: g.color, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
+      saveInk({ page: +div.dataset.page, shape: g.shape, color: g.color, width: g.width, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
         points: P.map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
       preview?.remove();
       return;

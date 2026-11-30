@@ -188,3 +188,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 .more-pop button{all:unset;padding:9px 12px;border-radius:6px;cursor:pointer;font-size:14px;color:var(--ink)}
 .more-pop button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .side-head > div:first-child{min-width:0;flex:1}
+.color-pop .wd{display:flex;gap:6px;margin-top:6px}
+.color-pop .wd button{width:40px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0 6px}
+.color-pop .wd button i{display:block;width:100%;border-radius:4px}
+.color-pop .wd button.on{outline:2px solid var(--accent);border-color:transparent}
