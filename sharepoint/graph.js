@@ -177,6 +177,8 @@ export class GraphLibrary {
       version: f[c.version] ?? "",
       status: f[c.status] ?? "",
       reviewer: await this._person(f, c.reviewer),
+      description: (c.description || []).map((k) => f[k]).find((v) => typeof v === "string" && v.trim()) || "",
+      revision: f.Revision ?? "",
       code: f[CONFIG.codeColumn] ?? "",
       listItemId: item.listItem?.id ?? null,
       fields: f,
@@ -407,12 +409,16 @@ export class GraphLibrary {
       const key = `sp:${this.drive.id}:${id}`.replace(/'/g, "''");
       return {
         id,
-        url: `/sites/${this.site.id}/lists/${this._commentsListId}/items?$select=id&$top=999&$filter=fields/${docIdColumn} eq '${encodeURIComponent(key)}'`,
+        url: `/sites/${this.site.id}/lists/${this._commentsListId}/items?$select=id&$expand=fields($select=Estado)&$top=999&$filter=fields/${docIdColumn} eq '${encodeURIComponent(key)}'`,
         // Necesario si la columna no está indexada (conviene indexarla en SharePoint).
         headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" },
       };
     }));
-    for (const [id, body] of res) counts.set(id, body.value?.length || 0);
+    // { total, open }: los comentarios con Estado "Resuelto" (lo marca el visor) no cuentan como abiertos.
+    for (const [id, body] of res) {
+      const all = body.value || [];
+      counts.set(id, { total: all.length, open: all.filter((c) => c.fields?.Estado !== "Resuelto").length });
+    }
     return counts;
   }
 
@@ -454,6 +460,19 @@ export class GraphLibrary {
   }
 }
 
+const DEMO_DESC = {
+  "Procedimiento general PR-001.pdf": "Procedimiento general de control documental",
+  "Matriz de riesgos.xlsx": "Matriz de riesgos del proyecto y medidas de control",
+  "Memoria de cálculo MC-104.pdf": "Memoria de cálculo estructural soporte bombas",
+  "Especificación técnica ET-22.docx": "Especificación técnica de tableros eléctricos",
+  "P-001 Planta general.pdf": "Plano de planta general, disposición de equipos",
+  "P-002 Cortes.pdf": "Cortes y elevaciones sala de bombas",
+  "Plan de calidad PC-01.pdf": "Plan de calidad del proyecto",
+  "Estudio de cargas EC-01.pdf": "Estudio de cargas subestación",
+  "Diagrama unilineal DU-01.pdf": "Diagrama unilineal de media tensión",
+  "Política de calidad.pdf": "Política de calidad de la empresa",
+};
+
 // ---------------------------------------------------------------------------
 // Biblioteca simulada para ?demo=1 (sin tenant). Vive sólo en memoria.
 export class MockLibrary {
@@ -465,7 +484,7 @@ export class MockLibrary {
     const mk = (parent, name, extra = {}) => {
       const it = {
         id: "m" + ++n, parent, name, isFolder: false, size: 0, mimeType: "",
-        webUrl: "#", modified: d(Math.random() * 30), modifiedBy: "Ana Pérez",
+        webUrl: "#", modified: d(Math.random() * 30), modifiedBy: ["Ana Pérez", "Carlos Ruiz", "María López", "Jorge Díaz"][n % 4],
         version: "1.0", status: "", reviewer: "", ...extra,
       };
       this.items.push(it);
@@ -566,8 +585,8 @@ export class MockLibrary {
       .map((i) => ({ ...this._pub(i), parentPath: this._pathOf(i) }));
   }
   async commentCounts(ids) {
-    const preset = { m5: 4, m7: 2, m9: 7, m11: 1 };
-    return new Map(ids.map((id) => [id, preset[id] || 0]));
+    const preset = { m5: [4, 1], m7: [2, 2], m9: [7, 0], m11: [1, 1] };
+    return new Map(ids.map((id) => [id, { total: preset[id]?.[0] || 0, open: preset[id]?.[1] || 0 }]));
   }
   async previewUrl(itemId) {
     const it = this.items.find((i) => i.id === itemId);
@@ -586,7 +605,7 @@ export class MockLibrary {
         Codigo: `ABS-PRY01-${["MEC", "ELE", "CIV"][n % 3]}-${ext === "pdf" ? "PL" : "DOC"}-${String(n).padStart(4, "0")}`,
         Title: it.name.replace(/\.[^.]+$/, ""), Revision: it.status === "Aprobado" ? String(Math.max(0, Math.floor(Number(it.version)) - 1)) : "A",
         Proyecto: "PRY01", Disciplina: ["Mecánica", "Eléctrica", "Civil"][n % 3], TipoDocumento: tipos[ext] || "Informe",
-        MotivoRevision: "", Aprobador: it.status === "Aprobado" ? "jorge.diaz@abscontrol.cl" : "", Revisor: it.reviewer,
+        Descripcion: DEMO_DESC[it.name] || "", MotivoRevision: "", Aprobador: it.status === "Aprobado" ? "jorge.diaz@abscontrol.cl" : "", Revisor: it.reviewer,
         FechaAprobacion: it.status === "Aprobado" ? it.modified : null,
       };
     }
@@ -595,6 +614,7 @@ export class MockLibrary {
   _pub(i) {
     const f = this._fields(i);
     return { ...i, fields: f, code: f.Codigo || "", listItemId: i.isFolder ? null : i.id,
+      description: f.Descripcion || "", revision: f.Revision || "",
       childCount: i.isFolder ? this._count(i.id) : null };
   }
   async personName(fields, col) { const v = fields[col]; return v?.LookupValue || ""; }

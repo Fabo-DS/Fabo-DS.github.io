@@ -376,15 +376,14 @@ html.is-offline #btnUpload, html.is-offline #btnNewFolder, html.is-offline [data
   .layout.tree-show .tree { display: block !important; position: fixed; z-index: 30; left: 0; top: 0; bottom: 0; width: min(60vw, 380px);
     max-height: none; border-radius: 0 10px 10px 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding-top: 10px; }
   .layout.tree-show .tree-backdrop { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(0,0,0,.35); }
-  .files th:nth-child(4), .files td:nth-child(4), .files th:nth-child(6), .files td:nth-child(6) { display: none; }
-  .files td.c-actions .actions > :not(.off-btn) { display: none; }
+  .files .c-rev, .files .c-desc, .files .c-by { display: none; }
   main { padding-left: 16px; padding-right: 16px; }
 }
 /* Tablet horizontal: árbol al costado, columnas principales y acciones con icono. */
 @media (pointer: coarse) and (min-width: 1001px) and (max-width: 1400px) {
   .layout { --tree-w: 260px; }
-  .files th:nth-child(4), .files td:nth-child(4) { display: none; }
-  .actions .lbl { display: none; }
+  .files .c-rev { display: none; }
+  .files td.c-by .who > span:last-child { display: none; }
 }
 .icon-btn.off-btn { white-space: nowrap; }
 html.is-offline .off-btn:not(.on), html.is-offline #btnOffline:not(.on) { display: none !important; }
@@ -504,3 +503,62 @@ html.is-offline .off-btn:not(.on), html.is-offline #btnOffline:not(.on) { displa
 .preview.embedded .preview-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .preview.embedded #previewMeta { flex: none; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
 .preview.embedded .preview-actions { flex: none; }
+
+/* ---------- Tabla estilo Autodesk Docs: columnas y acciones sólo en el menú ⋮ ---------- */
+.files td.c-actions, .files th.actions-col { display: none; }
+.files th.c-cmt, .files th.c-more { cursor: default; }
+.files th.c-cmt, .files td.c-cmt { width: 1%; text-align: center; padding-left: 4px; padding-right: 4px; }
+.files th.c-more, .files td.c-more { width: 1%; padding: 0 6px 0 0; text-align: right; }
+.files td { padding-top: 7px; padding-bottom: 7px; }
+.files td.c-meta { font-size: 13px; }
+.files .c-rev, .files .c-mod, .files .c-version, .files .c-status, .files .c-by { white-space: nowrap; }
+/* La descripción usa el espacio que sobra y se corta con "…" (el texto completo queda en el tooltip). */
+.files th.c-desc { width: 40%; }
+.files td.c-desc .dtxt { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+.files .nm > button { white-space: nowrap; }
+.vpill { display: inline-block; min-width: 30px; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 999px;
+  color: var(--accent); font-size: 12px; font-weight: 600; text-align: center; }
+.who { display: inline-flex; align-items: center; gap: 7px; max-width: 190px; }
+.who > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.av { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: color-mix(in srgb, var(--av) 30%, var(--surface)); color: color-mix(in srgb, var(--av) 55%, var(--text));
+  font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+.cmt { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; font-size: 12px; text-decoration: none; white-space: nowrap; }
+.cmt.open { background: var(--rej-bg); color: var(--rej); }
+.cmt.open b { font-weight: 700; }
+.cmt.done { background: var(--ok-bg); color: var(--ok); }
+.nm .cmt-m { display: none; }
+.files td.c-more .more-btn { display: inline-grid; place-items: center; position: static; transform: none; width: 34px; height: 34px;
+  border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.files td.c-more .more-btn:hover { background: var(--accent-soft); color: var(--text); }
+.name-cell .more-btn { display: none !important; }
+.name-cell { padding-right: 0 !important; }
+.files tbody tr[data-id] { cursor: default; }
+@media (max-width: 1280px) { .files .c-rev { display: none; } .files td.c-by .who > span:last-child { display: none; } .files th.c-by { font-size: 0; } .files th.c-by::before { content: "Por"; font-size: 12px; } }
+/* Menú ⋮ en pantallas grandes: desplegable junto al botón, no hoja inferior. */
+.sheet.as-menu { position: fixed; margin: 0; width: 290px; max-width: calc(100vw - 16px); max-height: min(80vh, 560px);
+  border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.2); animation: none; padding-bottom: 0; }
+.sheet.as-menu::backdrop { background: transparent; }
+.sheet.as-menu .sheet-grip, .sheet.as-menu form { display: none; }
+.sheet.as-menu .sheet-head { display: grid; grid-template-columns: 36px 1fr; column-gap: 10px; text-align: left; padding: 12px 14px 10px; align-items: center; }
+.sheet.as-menu .sheet-ico { grid-row: span 2; margin: 0; }
+.sheet.as-menu .sheet-ico .fico { width: 34px; height: 34px; }
+.sheet.as-menu .sheet-title { font-size: 14px; }
+.sheet.as-menu .sheet-head .muted { font-size: 12px; margin: 0; }
+.sheet.as-menu .sheet-badges { grid-column: 2; justify-content: flex-start; margin-top: 4px; }
+.sheet.as-menu .sheet-tiles { padding: 0 10px 8px; gap: 6px; }
+.sheet.as-menu .sheet-tiles button { min-height: 54px; border-radius: 8px; font-size: 12px; gap: 3px; }
+.sheet.as-menu .sheet-tiles .ti { font-size: 17px; }
+.sheet.as-menu .sheet-acts { border-top: 1px solid var(--line); padding: 4px 0; }
+.sheet.as-menu .sheet-acts button { min-height: 34px; font-size: 14px; padding: 0 14px; gap: 10px; }
+.sheet.as-menu .sw { width: 34px; height: 20px; }
+.sheet.as-menu .sw::after { width: 12px; height: 12px; top: 2px; left: 2px; }
+.sheet.as-menu .sw.on::after { left: 16px; }
+@media (max-width: 720px) {
+  .files td.c-more { display: none; }
+  .name-cell .more-btn { display: grid !important; }
+  .name-cell { padding-right: 44px !important; }
+  .nm .cmt-m { display: contents; }
+  .files tbody tr[data-id] { cursor: pointer; }
+}
