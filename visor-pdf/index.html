@@ -24,6 +24,7 @@
     <symbol id="i-hl" viewBox="0 0 24 24"><path d="m9 15 7.5-7.5a2.1 2.1 0 0 0-3-3L6 12l-1 4 4-1Z"/><path d="M4 20h16" stroke="#f5c400" stroke-width="3"/></symbol>
     <symbol id="i-ink" viewBox="0 0 24 24"><path d="M3 21c3-1 4-4 7-4s2 3 5 3 3-2 4-3"/><path d="m14 4 3 3-7 7H7v-3z"/></symbol>
     <symbol id="i-inkline" viewBox="0 0 24 24"><path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.6" fill="currentColor"/><circle cx="20" cy="4" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4-4a2 2 0 0 1 0-2.8L13.2 4a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L10 21Z"/><path d="M7 21h13M8.5 8.5l7 7"/></symbol>
     <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/></symbol>
     <symbol id="i-ellipse" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
     <symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19 19 5"/></symbol>
@@ -52,9 +53,10 @@
       <button id="zoomIn" class="btn icon" title="Acercar"><svg class="ic"><use href="#i-zin"/></svg></button>
     </span>
     <span id="tools" class="grp seg" role="group" aria-label="Rayar y comentar">
-      <button class="btn icon" data-tool="highlight" title="Destacador amarillo: pinta libre, sin comentario"><svg class="ic"><use href="#i-hl"/></svg></button>
-      <button class="btn icon" data-tool="ink" title="Lápiz libre: escribe o dibuja, sin comentario"><svg class="ic"><use href="#i-ink"/></svg></button>
-      <button class="btn icon" data-tool="inkline" title="Lápiz en línea recta, sin comentario"><svg class="ic"><use href="#i-inkline"/></svg></button>
+      <button class="btn icon" data-tool="highlight" title="Destacador: pinta libre, sin comentario (mantén presionado para elegir color)"><svg class="ic"><use href="#i-hl"/></svg></button>
+      <button class="btn icon" data-tool="ink" title="Lápiz libre: escribe o dibuja, sin comentario (mantén presionado para elegir color)"><svg class="ic"><use href="#i-ink"/></svg></button>
+      <button class="btn icon" data-tool="inkline" title="Lápiz en línea recta, sin comentario (mantén presionado para elegir color)"><svg class="ic"><use href="#i-inkline"/></svg></button>
+      <button class="btn icon" data-tool="eraser" title="Goma: pasa por encima del destacador o del lápiz para borrarlo"><svg class="ic"><use href="#i-eraser"/></svg></button>
       <span class="sep" aria-hidden="true"></span>
       <button id="addModeBtn" class="btn icon" data-tool="pin" title="Comentario: clic en un punto (o arrastra para un rectángulo)"><svg class="ic"><use href="#i-pin"/></svg></button>
       <button class="btn icon" data-tool="rect" title="Rectángulo"><svg class="ic"><use href="#i-rect"/></svg></button>
