@@ -23,6 +23,7 @@ export function necesitaInteraccion(e) {
 // Evita un bucle de redirecciones si Microsoft devuelve el mismo error al volver.
 const CLAVE = "absolute.reintentoLogin";
 export function puedeRedirigir() {
+  if (window.self !== window.top) return false; // nunca redirigir desde un iframe
   try {
     const ultimo = Number(sessionStorage.getItem(CLAVE) || 0);
     if (Date.now() - ultimo < 60_000) return false;

@@ -32,6 +32,7 @@ function necesitaInteraccion(e) {
 }
 // Evita un bucle de redirecciones si el error se repite al volver de Microsoft.
 function puedeRedirigir() {
+  if (window.self !== window.top) return false; // nunca redirigir desde un iframe
   try {
     const ultimo = Number(sessionStorage.getItem("absolute.reintentoLogin") || 0);
     if (Date.now() - ultimo < 60000) return false;
@@ -66,7 +67,8 @@ class FallbackMsalAuth {
   async getToken(scopes) {
     const account = this.getAccount();
     try {
-      const r = await this.pca.acquireTokenSilent({ scopes, account });
+      // La renovación en iframe vuelve a /plataforma/, que hace de "puente" de MSAL 5.
+      const r = await this.pca.acquireTokenSilent({ scopes, account, redirectUri: location.origin + "/plataforma/" });
       return r.accessToken;
     } catch (e) {
       if (navigator.onLine && necesitaInteraccion(e) && puedeRedirigir()) {

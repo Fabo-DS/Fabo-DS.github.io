@@ -81,7 +81,7 @@ const auth = {
       return withTimeout(window.AbsoluteAuth.getToken(scopes), TOKEN_TIMEOUT_MS, "No se pudo obtener el token");
     }
     try {
-      const r = await withTimeout(this.msal.acquireTokenSilent({ scopes, account: this.account }),
+      const r = await withTimeout(this.msal.acquireTokenSilent({ scopes, account: this.account, redirectUri: location.origin + "/plataforma/" }),
         TOKEN_TIMEOUT_MS, "No se pudo obtener el token");
       return r.accessToken;
     } catch (e) {

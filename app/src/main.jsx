@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { PublicClientApplication, EventType } from "@azure/msal-browser";
+import { broadcastResponseToMainFrame } from "@azure/msal-browser/redirect-bridge";
 import { MsalProvider } from "@azure/msal-react";
 import App from "./App.jsx";
 import { msalConfig } from "./auth/config.js";
@@ -8,6 +9,15 @@ import { createAbsoluteAuth } from "./auth/absoluteAuth.js";
 import { isConfigured } from "./auth/config.js";
 import { borrarDatosSinConexion, registrarServiceWorker } from "./pwa.js";
 import "./styles.css";
+
+// MSAL 5 renueva tokens en un iframe oculto (o popup) que vuelve a esta misma
+// página con la respuesta en la URL. Ahí la página solo debe hacer de "puente":
+// pasar la respuesta a la ventana principal y no arrancar la app. Si arrancara,
+// el iframe intentaría leer el perfil y redirigir, y la ventana principal
+// terminaría con el error timed_out.
+const enMarcoOPopup = window.self !== window.top || Boolean(window.opener);
+const urlAuth = window.location.hash + window.location.search;
+const traeRespuestaAuth = /[#?&]state=/.test(urlAuth) && /[#?&](code|error)=/.test(urlAuth);
 
 const msalInstance = new PublicClientApplication(msalConfig);
 
@@ -49,4 +59,10 @@ async function start() {
 }
 
 registrarServiceWorker();
-start();
+if (enMarcoOPopup && traeRespuestaAuth) {
+  broadcastResponseToMainFrame().catch((err) => console.error("Puente de inicio de sesión:", err));
+} else if (window.self !== window.top) {
+  // Dentro de un iframe sin respuesta de login: no se arranca la app.
+} else {
+  start();
+}
