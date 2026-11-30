@@ -170,3 +170,13 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 .ink-sum{padding:8px 12px!important;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:default}
 .ink-sum a{color:var(--accent);cursor:pointer;font-weight:600}
 .ink-sum .hlchip{width:14px;height:10px;border-radius:2px;background:#ffd43b;opacity:.8}
+
+/* Color de destacador/lápiz y goma */
+#tools [data-tool="highlight"]::after,#tools [data-tool="ink"]::after,#tools [data-tool="inkline"]::after{content:"";position:absolute;left:7px;right:7px;bottom:2px;height:3px;border-radius:2px;background:var(--tc,#ffd43b)}
+#tools .btn{-webkit-touch-callout:none;user-select:none}
+.viewer.adding.eraser .page{cursor:cell}
+.shape.inkmark.erasing{opacity:.15}
+.color-pop{position:fixed;z-index:50;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.2);padding:8px 10px}
+.color-pop .sw{display:flex;gap:6px;margin-top:6px}
+.color-pop .sw button{width:26px;height:26px;border-radius:50%;border:2px solid var(--panel);outline:1px solid var(--line);background:var(--sc);color:#fff;font-weight:700;font-size:11px;cursor:pointer}
+.color-pop .sw button.on{outline:2px solid var(--accent)}

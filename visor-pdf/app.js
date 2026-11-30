@@ -147,6 +147,13 @@ const offline = {
 // w/h > 0 indica un área resaltada; si no, es un marcador puntual.
 // parentId indica que es una respuesta (no tiene posición propia).
 
+// Trazo: [[x,y],…] o, con color elegido, {"c":"#rrggbb","p":[[x,y],…]}.
+function parseTrazo(t) {
+  const v = safe(() => JSON.parse(t || "null"));
+  if (v && !Array.isArray(v)) return { points: v.p || null, color: /^#[0-9a-f]{6}$/i.test(v.c || "") ? v.c : null };
+  return { points: v, color: null };
+}
+
 class LocalStore {
   constructor() { this.kind = "local"; this.mem = []; }
   _all() { return safe(() => JSON.parse(localStorage.getItem("visor.comments") || "null"), null) || this.mem; }
@@ -232,7 +239,7 @@ class SharePointStore {
       id: it.id, docId: f.DocumentoId, docName: f.DocumentoNombre,
       version: f.VersionDocumento || null, parentId: f.ComentarioPadreId || null,
       page: f.Pagina, x: f.PosX, y: f.PosY, w: f.Ancho || 0, h: f.Alto || 0,
-      shape: f.Forma || null, points: safe(() => JSON.parse(f.Trazo || "null")),
+      shape: f.Forma || null, ...parseTrazo(f.Trazo),
       text: f.Comentario, status: f.Estado || "Abierto",
       author: it.createdBy?.user?.displayName || "", created: it.createdDateTime, modified: it.lastModifiedDateTime,
     };
@@ -266,7 +273,7 @@ class SharePointStore {
       body: { fields: this._fields({
         Title: c.text.slice(0, 80), DocumentoId: c.docId, DocumentoNombre: c.docName,
         Pagina: c.page, PosX: c.x, PosY: c.y, Ancho: c.w || null, Alto: c.h || null,
-        Forma: c.shape && c.shape !== "pin" ? c.shape : null, Trazo: c.points ? JSON.stringify(c.points) : null,
+        Forma: c.shape && c.shape !== "pin" ? c.shape : null, Trazo: c.points ? JSON.stringify(c.color ? { c: c.color, p: c.points } : c.points) : null,
         Comentario: c.text, Estado: "Abierto", ComentarioPadreId: c.parentId, VersionDocumento: c.version,
       }) },
     });
@@ -689,7 +696,7 @@ function drawShape(svg, aspect, c, color) {
     // translúcido y ancho; lápiz fino del color de su autor.
     const d = c.points.map(([px, py], i) => `${i ? "L" : "M"}${X(px).toFixed(1)},${Y(py).toFixed(1)}`).join(" ");
     const hl = kind === "highlight";
-    g.appendChild(svgEl("path", { d, class: hl ? "hl" : "ink", stroke: hl ? "#ffd43b" : color, "stroke-width": hl ? 18 : 2.6, "stroke-opacity": hl ? 0.5 : 1 }));
+    g.appendChild(svgEl("path", { d, class: hl ? "hl" : "ink", stroke: c.color || (hl ? "#ffd43b" : color), "stroke-width": hl ? 18 : 2.6, "stroke-opacity": hl ? 0.5 : 1 }));
     g.appendChild(svgEl("path", { d, class: "hit", "stroke-width": hl ? 18 : 12 }));
   } else if (kind === "highlight") {
     // Destacados antiguos (rectángulo).
@@ -728,7 +735,7 @@ async function eraseInk(c) {
 // Guarda un trazo de destacador o lápiz al soltar, sin pedir comentario.
 async function saveInk(p) {
   const draft = {
-    page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points, status: "Abierto",
+    page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points, color: p.color || null, status: "Abierto",
     text: p.shape === "highlight" ? "Destacado" : "Lápiz",
     docId: state.doc.id, docName: state.doc.name, version: state.doc.version || null,
   };
@@ -738,6 +745,71 @@ async function saveInk(p) {
     renderList(); drawMarks(); live.notify();
   } catch (e) { failSave(e); drawMarks(); }
 }
+// Goma: borra (sin preguntar) los trazos de destacador o lápiz por los que pasa.
+function distToPolyline(px, py, pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[Math.min(i + 1, pts.length - 1)];
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+    best = Math.min(best, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+  }
+  return best;
+}
+function inkHit(c, x, y, rect) {
+  const toPx = (p) => [p[0] * rect.width, p[1] * rect.height];
+  const P = c.points?.length ? c.points.map(toPx)
+    : [[c.x, c.y], [c.x + c.w, c.y], [c.x + c.w, c.y + c.h], [c.x, c.y + c.h], [c.x, c.y]].map(toPx);
+  const inside = !c.points?.length && x >= c.x * rect.width && x <= (c.x + c.w) * rect.width && y >= c.y * rect.height && y <= (c.y + c.h) * rect.height;
+  const tol = 10 + (c.shape === "highlight" ? 0.009 * rect.width : 0);
+  return inside || distToPolyline(x, y, P) <= tol;
+}
+async function eraseMany(ids) {
+  if (!ids.size) return;
+  for (const id of ids) {
+    try { await state.store.remove(id); state.comments = state.comments.filter((x) => x.id !== id); }
+    catch (e) { failSave(e); break; }
+  }
+  renderList(); drawMarks(); live.notify();
+}
+
+// Color del destacador y del lápiz (se recuerda en este equipo). null = color del autor.
+const INK_COLORS = {
+  highlight: ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d"],
+  ink: [null, "#212529", "#e03131", "#1971c2", "#2f9e44", "#f08c00"],
+};
+const colorKey = (tool) => (tool === "inkline" ? "ink" : tool);
+const toolColors = safe(() => JSON.parse(localStorage.getItem("visor.colores") || "{}"), {}) || {};
+const colorOf = (tool) => toolColors[colorKey(tool)] ?? null;
+function paintToolColors() {
+  document.querySelectorAll('#tools [data-tool="highlight"],#tools [data-tool="ink"],#tools [data-tool="inkline"]').forEach((b) => {
+    const c = colorOf(b.dataset.tool) || (b.dataset.tool === "highlight" ? "#ffd43b" : authorColor(auth.account?.name || "Yo"));
+    b.style.setProperty("--tc", c);
+  });
+}
+function openColorPicker(btn) {
+  const tool = btn.dataset.tool, key = colorKey(tool);
+  $("colorPop")?.remove();
+  const pop = document.createElement("div");
+  pop.id = "colorPop"; pop.className = "color-pop";
+  pop.innerHTML = `<div class="small muted">${key === "highlight" ? "Color del destacador" : "Color del lápiz"}</div><div class="sw">` +
+    INK_COLORS[key].map((c) => `<button type="button" data-c="${c || ""}" class="${(colorOf(tool) || null) === c ? "on" : ""}" title="${c ? c : "Color de autor"}" style="--sc:${c || authorColor(auth.account?.name || "Yo")}">${c ? "" : "A"}</button>`).join("") + `</div>`;
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + "px";
+  pop.style.top = r.bottom + 6 + "px";
+  pop.onclick = (e) => {
+    const b = e.target.closest("[data-c]"); if (!b) return;
+    toolColors[key] = b.dataset.c || null;
+    safe(() => localStorage.setItem("visor.colores", JSON.stringify(toolColors)));
+    paintToolColors(); pop.remove();
+    setAdding(true, tool);
+  };
+  setTimeout(() => document.addEventListener("pointerdown", function off(e) {
+    if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener("pointerdown", off, true); }
+  }, true));
+}
+
 // Punto donde va la etiqueta (número + autor) de cada forma.
 function anchorOf(c) {
   const k = shapeOf(c);
@@ -753,6 +825,7 @@ function drawMarks() {
     if (!div) continue;
     const g = drawShape(div.querySelector("svg.shapes"), +div.dataset.aspect || 1.414, c, authorColor(c.author));
     g.setAttribute("class", "shape inkmark" + (c.pending ? " pending" : ""));
+    g.dataset.id = c.id;
     const t = svgEl("title", {}); t.textContent = `${SHAPES[c.shape]}${c.author ? " · " + c.author : ""}${state.readOnly ? "" : " (clic para borrar)"}`; g.appendChild(t);
     g.addEventListener("pointerdown", (ev) => { if (!state.adding) ev.stopPropagation(); });
     g.addEventListener("click", (ev) => { ev.stopPropagation(); eraseInk(c); });
@@ -926,6 +999,26 @@ function onPagePointerDown(ev) {
   const fy = (y) => Math.min(1, Math.max(0, (y - r.top) / r.height));
   const tool = state.tool;
   state.drawing = true;
+  if (tool === "eraser") {
+    const page = +div.dataset.page, gone = new Set();
+    const rub = (e) => {
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      for (const c of inks()) {
+        if (c.page !== page || gone.has(c.id) || !inkHit(c, x, y, r)) continue;
+        gone.add(c.id);
+        div.querySelector(`g.inkmark[data-id="${CSS.escape(c.id)}"]`)?.classList.add("erasing");
+      }
+    };
+    const end = () => {
+      state.drawing = false;
+      div.removeEventListener("pointermove", rub); div.removeEventListener("pointerup", end); div.removeEventListener("pointercancel", end);
+      eraseMany(gone);
+    };
+    rub(ev);
+    div.setPointerCapture?.(ev.pointerId);
+    div.addEventListener("pointermove", rub); div.addEventListener("pointerup", end); div.addEventListener("pointercancel", end);
+    return;
+  }
   const x0 = fx(ev.clientX), y0 = fy(ev.clientY);
   let x1 = x0, y1 = y0;
   const pts = [[x0, y0]];
@@ -938,7 +1031,7 @@ function onPagePointerDown(ev) {
       const P = tool === "inkline" ? [[x0, y0], [x1, y1]] : pts;
       const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
       const mx = Math.min(...xs), my = Math.min(...ys);
-      return { shape: tool === "highlight" ? "highlight" : "ink", x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my, points: P };
+      return { shape: tool === "highlight" ? "highlight" : "ink", color: colorOf(tool), x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my, points: P };
     }
     const kind = tool === "pin" ? "rect" : tool;
     if (kind === "line" || kind === "arrow") return { shape: kind, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -974,7 +1067,7 @@ function onPagePointerDown(ev) {
       // Destacador y lápiz: se guarda al soltar y la herramienta sigue activa.
       if (size < 4) { preview?.remove(); return; }
       const P = tool === "inkline" ? g.points : simplify(g.points, 0.0015);
-      saveInk({ page: +div.dataset.page, shape: g.shape, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
+      saveInk({ page: +div.dataset.page, shape: g.shape, color: g.color, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
         points: P.map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
       preview?.remove();
       return;
@@ -1080,6 +1173,7 @@ function setAdding(on, tool) {
   if (tool) state.tool = tool;
   state.adding = on && !!state.pdf;
   $("viewer").classList.toggle("adding", state.adding);
+  $("viewer").classList.toggle("eraser", state.adding && state.tool === "eraser");
   document.querySelectorAll("#tools [data-tool]").forEach((b) =>
     b.classList.toggle("active", state.adding && b.dataset.tool === state.tool));
 }
@@ -1236,6 +1330,7 @@ async function main() {
   else if (!auth.account) setStatus("Inicia sesión con tu cuenta de Microsoft 365 para guardar comentarios en SharePoint.");
   renderList();
   live.start();
+  paintToolColors();
 
   // Restaura la consulta tras volver de la redirección de login
   const back = safe(() => sessionStorage.getItem("visor.return"));
@@ -1268,8 +1363,22 @@ $("nextBtn").onclick = () => goToPage(Math.min(state.pdf?.numPages || 1, +$("pag
 $("pageInput").onchange = (e) => goToPage(+e.target.value);
 $("zoomIn").onclick = () => setZoom(state.scale * 1.2);
 $("zoomOut").onclick = () => setZoom(state.scale / 1.2);
+// Mantener presionado (o clic derecho) el destacador o el lápiz abre el selector de color.
+let pressTimer = null, longPressed = false;
+const hasColor = (b) => ["highlight", "ink", "inkline"].includes(b?.dataset.tool);
+$("tools").addEventListener("pointerdown", (e) => {
+  const b = e.target.closest("[data-tool]"); longPressed = false;
+  if (!hasColor(b)) return;
+  pressTimer = setTimeout(() => { longPressed = true; openColorPicker(b); }, 450);
+});
+["pointerup", "pointerleave", "pointercancel"].forEach((t) => $("tools").addEventListener(t, () => clearTimeout(pressTimer)));
+$("tools").addEventListener("contextmenu", (e) => {
+  const b = e.target.closest("[data-tool]"); if (!hasColor(b)) return;
+  e.preventDefault(); clearTimeout(pressTimer); longPressed = true; openColorPicker(b);
+});
 $("tools").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tool]"); if (!b) return;
+  if (longPressed) { longPressed = false; return; }
   setAdding(!(state.adding && state.tool === b.dataset.tool), b.dataset.tool);
 });
 // En pantalla ancha el panel se oculta/muestra; en el celular se abre encima.
