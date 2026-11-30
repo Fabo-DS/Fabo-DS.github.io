@@ -83,7 +83,17 @@ Así, aunque un ingeniero intente borrar fuera de la plataforma, SharePoint se l
 
 Cubre la cláusula 7.5 (control de la información documentada). Todo se configura en **`/config/iso.js`** (`window.ABSOLUTE_ISO`); la lógica pura está en `sharepoint/iso.js` y `sharepoint/permisos.js` (pruebas: `node --test sharepoint/tests/iso.test.mjs sharepoint/tests/permisos.test.mjs`).
 
-**Código en el nombre.** Cada archivo empieza con su código, `ABS-<PROYECTO>-<DISC>-<TIPO>-0001 Título.ext`. La revisión va en la columna Revisión y en el historial de versiones, no en el nombre. Al **subir** o **renombrar** dentro de un proyecto se revisa el nombre y, si hay problemas, se abre "Revisar el nombre (ISO 9001)":
+**Pantalla de carga con casillas (PDF y Word).** Al subir PDF o Word (`codigo.asistente` en `/config/iso.js`) se abre una tabla con una fila por archivo y una casilla por segmento de la *Guía Codificación documental Tovaku*: **Proyecto, Fase, Servicio, WBS, Disciplina, Tipo de documento, Correlativo** (obligatorias, en rojo mientras falten) y **Revisión documento**. El nombre se arma solo: `TO-FS-PC027971-7000-AP-INF-0001.pdf`.
+- **Editar todo** pone los mismos valores en los archivos marcados (o en todos); **Eliminar todo** vacía la lista; **Añadir archivos** suma más; ✕ quita uno.
+- El **correlativo** se asigna solo: el siguiente libre según los archivos que ya tienen ese prefijo en la biblioteca y sin repetir dentro de la misma carga. Se puede escribir a mano.
+- Si el código ya existe ofrece **Usar siguiente correlativo** o **Subir como versión nueva** del existente.
+- **Usar los valores de la última carga** (interruptor) parte cada fila con los valores de la carga anterior en ese proyecto (se guardan en el navegador). Proyecto se rellena con el del proyecto abierto (`proyectos` en la opción) y Disciplina con la de la carpeta.
+- Al subir se completan las columnas que existan en la biblioteca: `Codigo`, `Cliente`, `Fase`, `Servicio`, `WBS`, `Disciplina`, `TipoDocumento`, `Proyecto` (código del proyecto en la plataforma), `Title` (nombre original) y `Revision`.
+- **Proyecto = 2 iniciales del cliente.** Se definen al crear o editar el proyecto (⚙ Proyectos › Cliente): se elige un cliente actual (Tovaku TO, Oxiquim OX, Pucobre PU…) o **＋ Nuevo cliente** con su nombre y 2 letras (se proponen solas). Se guardan en las columnas `Cliente` e `Iniciales` de la lista Proyectos (si faltan, la plataforma las crea al guardar) y la pantalla de carga parte con esas iniciales.
+- **Tipos de documento**: los de la guía Tovaku más los del Excel de Absolute (`065-000-335-001-025.xlsx`, sólo la abreviación, grupos "Absolute · …"). La casilla es **libre**: se elige de la lista o se escribe otro código de 2 a 8 letras o números (ej. EEC). **Revisión**: A, B, C, D y 0 a 50.
+- Las listas salen del Excel y están en `codigo.segmentos` de `/config/iso.js`; para agregar un WBS, una disciplina o un tipo se edita ahí. Los demás archivos (Excel, imágenes…) siguen con la revisión del nombre de siempre, ahora con las mismas casillas.
+
+**Código en el nombre.** Cada archivo empieza con su código (formato de `codigo.segmentos`; sin segmentos, el antiguo `ABS-<PROYECTO>-<DISC>-<TIPO>-0001 Título.ext`). La revisión va en la columna Revisión y en el historial de versiones, no en el nombre. Al **subir** o **renombrar** dentro de un proyecto se revisa el nombre y, si hay problemas, se abre "Revisar el nombre (ISO 9001)":
 
 | Aviso | Cuándo |
 |---|---|

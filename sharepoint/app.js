@@ -1,7 +1,7 @@
 import { CONFIG } from "./config.js";
 import { getAuth, demoAuth } from "./auth.js";
 import { GraphLibrary, MockLibrary } from "./graph.js";
-import { ProjectRegistry, MockProjectRegistry } from "./proyectos.js";
+import { ProjectRegistry, MockProjectRegistry, clientList } from "./proyectos.js";
 import { FolderTree } from "./tree.js";
 import {
   ROLES, ROLE_LIST, ROLE_INFO, REQUEST, RoleRegistry, MockRoleRegistry, DEMO_USERS,
@@ -9,8 +9,9 @@ import {
 } from "./roles.js";
 import {
   isoConfig, parseNameCode, checkFile, folderRules, templatePaths, missingFolders, nextNumber, buildCode,
-  codePrefix, withCode, codeFields, reviewReport, BLOCKING,
+  segment as isoSegment, codePrefix, withCode, codeFields, reviewReport, BLOCKING, projectSegmentValue, segments as isoSegments, splitExt,
 } from "./iso.js";
+import { openUploadWizard, segmentControl } from "./carga.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import * as off from "/compartido/sin-conexion.js";
 
@@ -107,8 +108,8 @@ const rootLabel = () => state.project ? projLabel(state.project) : (state.libNam
 // ---------- proyectos ----------
 // En modo demo se usan proyectos de ejemplo que existen en la biblioteca simulada.
 const DEMO_PROJECTS = [
-  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01" },
-  { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02" },
+  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01", cliente: "Tovaku", iniciales: "TO" },
+  { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02", cliente: "Oxiquim", iniciales: "OX" },
   { codigo: "GEN", nombre: "General / corporativo", carpeta: "General", archivo: true }, // simula /config/proyectos.js
 ];
 
@@ -159,6 +160,59 @@ async function switchProject(code) {
   load();
 }
 
+// ---------- clientes (2 iniciales del código de documentos) ----------
+// Clientes conocidos: los de /config/iso.js (segmento "proyecto") + los que se crearon con cada proyecto.
+let baseClients = null;
+const BASE_CLIENTS = () => (baseClients ??= (isoSegment(iso, "proyecto")?.opciones || []).map((o) => ({ ...o, proyectos: [...(o.proyectos || [])] })));
+const knownClients = () => clientList(BASE_CLIENTS(), state.allProjects);
+
+// Deja el segmento "proyecto" con todos los clientes y cada proyecto ligado a sus iniciales.
+function syncClients() {
+  const sg = isoSegment(iso, "proyecto");
+  if (!sg?.opciones) return;
+  const opts = BASE_CLIENTS().map((o) => ({ ...o, proyectos: [...o.proyectos] }));
+  for (const p of state.allProjects) {
+    if (!p.iniciales) continue;
+    let o = opts.find((x) => x.codigo === p.iniciales);
+    if (!o) opts.push(o = { codigo: p.iniciales, nombre: p.cliente || p.iniciales, proyectos: [] });
+    for (const x of opts) x.proyectos = x.proyectos.filter((c) => c.toUpperCase() !== p.codigo.toUpperCase());
+    o.proyectos.push(p.codigo);
+  }
+  sg.opciones = opts.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+const NEW_CLIENT = "__nuevo";
+function fillClientSelect(p) {
+  const f = $("projForm"), sel = f.elements.cliente;
+  const list = knownClients();
+  sel.innerHTML = `<option value="">Elegir cliente…</option>` +
+    list.map((c) => `<option value="${esc(c.codigo)}">${esc(c.nombre)} (${esc(c.codigo)})</option>`).join("") +
+    `<option value="${NEW_CLIENT}">＋ Nuevo cliente…</option>`;
+  const cur = p?.iniciales ? list.find((c) => c.codigo === p.iniciales) : null;
+  sel.value = cur ? cur.codigo : "";
+  f.elements.clienteNuevo.value = ""; f.elements.iniciales.value = "";
+  renderClientFields();
+}
+function renderClientFields() {
+  const f = $("projForm"), isNew = f.elements.cliente.value === NEW_CLIENT;
+  $("projNewClient").hidden = !isNew;
+  f.elements.clienteNuevo.required = isNew; f.elements.iniciales.required = isNew;
+  const { iniciales } = clientFromForm();
+  $("projInitials").textContent = iniciales ? `Los códigos de documentos de este proyecto empiezan con ${iniciales}- (ej. ${iniciales}-FS-PC027971-7000-AP-INF-0001).` : "";
+}
+function clientFromForm() {
+  const f = $("projForm"), v = f.elements.cliente.value;
+  if (v === NEW_CLIENT) return { cliente: f.elements.clienteNuevo.value.trim(), iniciales: f.elements.iniciales.value.trim().toUpperCase() };
+  const c = knownClients().find((x) => x.codigo === v);
+  return c ? { cliente: c.nombre, iniciales: c.codigo } : { cliente: "", iniciales: "" };
+}
+// Propone 2 iniciales a partir del nombre del cliente nuevo (Minera Escondida -> ME).
+function suggestInitials(name) {
+  const words = String(name).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().match(/[A-Z]+/g) || [];
+  if (!words.length) return "";
+  return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).slice(0, 2);
+}
+
 // ---------- gestionar proyectos ----------
 function openProjects() {
   $("projectsDlg").showModal();
@@ -179,7 +233,7 @@ function renderProjectsDlg() {
     note.textContent = "No se pudo leer la lista de proyectos: " + (reg.error || "error desconocido");
   } else { note.hidden = true; }
   const canEdit = reg.status === "ok";
-  $("projForm").querySelectorAll("input,button").forEach((el) => { el.disabled = !canEdit; });
+  $("projForm").querySelectorAll("input,button,select").forEach((el) => { el.disabled = !canEdit; });
   $("projRows").innerHTML = state.allProjects.length ? state.allProjects.map((p) => `<li>
       <div class="pinfo"><b>${esc(projLabel(p))}</b> <span class="code">${esc(p.codigo)}</span>
         <div class="muted purl">${esc(p.url || [p.sitio, p.biblioteca, p.carpeta].filter(Boolean).join(" / "))}</div></div>
@@ -199,6 +253,7 @@ function resetProjectForm(p = null, focusFolder = false) {
   f.reset();
   f.elements.id.value = p?.id || "";
   if (p) { f.elements.nombre.value = p.nombre; f.elements.codigo.value = p.codigo; f.elements.url.value = p.url || ""; }
+  fillClientSelect(p);
   $("projFormTitle").textContent = !p ? "Agregar proyecto" : focusFolder ? `Cambiar carpeta de ${p.nombre}` : `Editar ${p.nombre}`;
   if (focusFolder) {
     f.scrollIntoView({ block: "nearest" });
@@ -211,10 +266,10 @@ function resetProjectForm(p = null, focusFolder = false) {
 async function saveProjectForm(e) {
   e.preventDefault();
   const f = e.target, msg = $("projMsg");
-  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value };
+  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value, ...clientFromForm() };
   msg.className = "muted"; msg.textContent = "Comprobando la carpeta…";
   try {
-    const saved = await state.registry.save(data, state.allProjects.filter((p) => p.origen === "lista"));
+    const saved = await state.registry.save(data, state.allProjects.filter((p) => p.origen === "lista"), knownClients());
     await reloadProjects(saved.codigo);
     renderProjectsDlg(); resetProjectForm();
     msg.textContent = `✓ Guardado: ${saved.nombre}`;
@@ -238,7 +293,7 @@ async function projectsDlgClick(e) {
   if (fileFolder) {
     // Proyecto del archivo de configuración: se guarda en la lista con el mismo código (la lista gana).
     const p = state.allProjects.find((x) => x.origen !== "lista" && x.codigo === fileFolder.dataset.pfilefolder);
-    if (p) resetProjectForm({ nombre: p.nombre, codigo: p.codigo, url: "" }, true);
+    if (p) resetProjectForm({ nombre: p.nombre, codigo: p.codigo, url: "", cliente: p.cliente, iniciales: p.iniciales }, true);
   }
   if (del) {
     const p = state.allProjects.find((x) => x.id === del.dataset.pdel);
@@ -254,6 +309,7 @@ async function projectsDlgClick(e) {
 // Relee los proyectos. selectCode: undefined = quedarse en el actual; null = el primero; código = ese.
 async function reloadProjects(selectCode) {
   state.allProjects = await state.registry.load();
+  syncClients();
   state.projects = visibleProjects(state.me, state.allProjects);
   if (selectCode !== undefined) {
     renderProjectSelect();
@@ -935,9 +991,22 @@ function clearSearch() {
 async function uploadFiles(files) {
   if (!files.length) return;
   if (!can().upload) { banner("Tu rol no permite subir archivos en este proyecto.", true); return; }
+  const folder = currentFolderId();
+  // PDF y Word: pantalla de carga con casillas que arma el nombre con el código.
+  const assisted = files.filter((f) => (iso.codigo.asistente || []).includes(splitExt(f.name).ext));
+  if (assisted.length) {
+    files = files.filter((f) => !assisted.includes(f));
+    const picked = await openUploadWizard({
+      cfg: iso, files: assisted, projectCode: state.project?.codigo,
+      folderLabel: [state.project ? projLabel(state.project) : "Biblioteca", ...state.path.map((p) => p.name)].join(" / "),
+      defaults: { proyecto: projectSegmentValue(iso, state.project?.codigo), disciplina: folderRules(iso, relFolder()).disciplina },
+      lookup: (prefix) => sameCodeFiles(prefix),
+    });
+    if (picked) await uploadAssisted(folder, picked);
+  }
+  if (!files.length) return;
   const box = $("uploads"), list = $("uploadList");
   box.hidden = false;
-  const folder = currentFolderId();
   for (const file of files) {
     // Nombre repetido en esta carpeta: preguntar si es una versión nueva o una copia aparte.
     const same = !state.query && state.items.find((i) => !i.isFolder && i.name.toLowerCase() === file.name.toLowerCase());
@@ -967,6 +1036,29 @@ async function uploadFiles(files) {
       const up = await state.lib.upload(folder, upFile, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
       li.querySelector(".muted").textContent = "✓ subido";
       if (parsed && up?.id) await writeCodeFields(up.id, parsed);
+    } catch (e) {
+      li.classList.add("err");
+      li.querySelector(".muted").textContent = "✗ " + e.message;
+    }
+  }
+  if (folder === currentFolderId()) load();
+}
+
+// Sube lo que devolvió la pantalla de carga: con el nombre del código y las columnas completas.
+async function uploadAssisted(folder, picked) {
+  const box = $("uploads"), list = $("uploadList");
+  box.hidden = false;
+  for (const p of picked) {
+    if (p.version) { await doNewVersion(p.version, p.file, true); continue; }
+    const upFile = new File([p.file], p.name, { type: p.file.type, lastModified: p.file.lastModified });
+    const li = document.createElement("li");
+    li.innerHTML = `${esc(p.name)} <span class="muted">${fmtSize(p.file.size)}</span><div class="bar"><span></span></div>`;
+    list.prepend(li);
+    const bar = li.querySelector(".bar span");
+    try {
+      const up = await state.lib.upload(folder, upFile, (x) => { bar.style.width = `${Math.round(x * 100)}%`; });
+      li.querySelector(".muted").textContent = "✓ subido";
+      if (up?.id) await writeCodeFields(up.id, p.parsed, { Title: p.original, Revision: p.revision });
     } catch (e) {
       li.classList.add("err");
       li.querySelector(".muted").textContent = "✗ " + e.message;
@@ -1104,10 +1196,11 @@ async function isoCheck(name, opts = {}) {
 function askIso(name, first, { mode = "upload", selfId = null } = {}) {
   const dlg = $("isoDlg"), input = $("isoName");
   const rules = folderRules(iso, relFolder());
-  const fill = (sel, list, val) => { sel.innerHTML = list.map((x) => `<option value="${esc(x.codigo)}">${esc(x.codigo)} · ${esc(x.nombre)}</option>`).join(""); if (val) sel.value = val; };
+  // Una casilla por segmento del código (menos el correlativo, que se asigna solo).
   const p0 = first.parsed;
-  fill($("isoDisc"), iso.codigo.disciplinas, p0?.discipline || rules.disciplina || "");
-  fill($("isoType"), iso.codigo.tipos, p0?.docType || "");
+  const start = p0?.values || { proyecto: projectSegmentValue(iso, state.project?.codigo), disciplina: rules.disciplina };
+  $("isoAssignFields").innerHTML = isoSegments(iso).filter((sg) => sg.tipo !== "fijo" && sg.tipo !== "numero")
+    .map((sg) => segmentControl(sg, start[sg.clave] || "", { compact: false })).join("");
   $("isoTitle").textContent = mode === "rename" ? "Renombrar (ISO 9001)" : "Revisar el nombre (ISO 9001)";
   input.value = name;
   let current = first, seq = 0;
@@ -1133,10 +1226,12 @@ function askIso(name, first, { mode = "upload", selfId = null } = {}) {
   let t;
   input.oninput = () => { clearTimeout(t); t = setTimeout(recheck, 350); };
   $("isoAssign").onclick = async () => {
-    const parts = { project: state.project.codigo, discipline: $("isoDisc").value, docType: $("isoType").value };
+    const parts = {};
+    $("isoAssignFields").querySelectorAll("[data-k]").forEach((el) => { parts[el.dataset.k] = el.value.trim().toUpperCase(); });
+    const prefix = codePrefix(iso, parts);
+    if (prefix == null) { $("isoHint").textContent = "Completa todas las casillas del código para asignar el número."; return; }
     $("isoAssign").disabled = true;
     try {
-      const prefix = codePrefix(iso, parts);
       const files = await sameCodeFiles(prefix);
       input.value = withCode(iso, input.value.trim() || name, buildCode(iso, parts, nextNumber(iso, files, parts)));
       await recheck();
@@ -1154,14 +1249,22 @@ function askIso(name, first, { mode = "upload", selfId = null } = {}) {
   });
 }
 
-// Completa Codigo, Proyecto, Disciplina y TipoDocumento si la biblioteca tiene esas columnas.
-async function writeCodeFields(itemId, parsed) {
-  const fields = codeFields(parsed);
+// Completa Codigo y la columna de cada segmento (Fase, Servicio, WBS, Disciplina, TipoDocumento…) si la biblioteca
+// las tiene. Proyecto = código del proyecto de la plataforma (lo usa el control documental). extra = { Title, Revision }.
+async function writeCodeFields(itemId, parsed, extra = {}) {
+  const fields = codeFields(parsed, iso);
+  if (state.project?.codigo && parsed) fields.Proyecto = state.project.codigo;
+  for (const [k, v] of Object.entries(extra)) if (v) fields[k] = v;
   if (!Object.keys(fields).length || !state.lib.setFieldsById) return;
   try {
     const cols = await state.lib.columnDefs();
-    const patch = Object.fromEntries(Object.entries(fields).filter(([k]) => !cols.size || (cols.has(k) && !cols.get(k).readOnly)));
-    if (Object.keys(patch).length) await state.lib.setFieldsById(itemId, patch);
+    const ok = ([k]) => !cols.size || (cols.has(k) && !cols.get(k).readOnly);
+    const main = Object.fromEntries(Object.entries(fields).filter((e) => e[0] !== "Revision" && ok(e)));
+    if (Object.keys(main).length) await state.lib.setFieldsById(itemId, main);
+    // La revisión aparte: si la columna es numérica y la revisión es una letra, no se pierde lo demás.
+    if (fields.Revision && ok(["Revision"])) {
+      await state.lib.setFieldsById(itemId, { Revision: fields.Revision }).catch((e) => console.warn("No se pudo guardar la revisión", e));
+    }
   } catch (e) { console.warn("No se pudieron guardar las columnas del código", e); }
 }
 
@@ -1842,6 +1945,7 @@ async function main() {
   state.account = DEMO ? { email: demoUser.correo, name: demoUser.nombre } : { email: acc.username, name: acc.name };
   const [projects, who] = await Promise.all([state.registry.load(), state.roles.whoAmI(state.account)]);
   state.allProjects = projects; state.me = who.user; state.users = who.users;
+  syncClients();
   state.projects = visibleProjects(state.me, state.allProjects);
   if (DEMO) setupActAs();
   const saved = savedProjectCode();
@@ -1863,6 +1967,17 @@ async function main() {
   $("btnProjects").addEventListener("click", openProjects);
   $("projClose").addEventListener("click", () => $("projectsDlg").close());
   $("projForm").addEventListener("submit", saveProjectForm);
+  $("projForm").elements.cliente.addEventListener("change", () => { renderClientFields(); if ($("projForm").elements.cliente.value === NEW_CLIENT) $("projForm").elements.clienteNuevo.focus(); });
+  $("projForm").elements.clienteNuevo.addEventListener("input", (e) => {
+    const ini = $("projForm").elements.iniciales;
+    if (!ini.dataset.touched) ini.value = suggestInitials(e.target.value);
+    renderClientFields();
+  });
+  $("projForm").elements.iniciales.addEventListener("input", (e) => {
+    e.target.dataset.touched = e.target.value ? "1" : "";
+    e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
+    renderClientFields();
+  });
   $("projCancel").addEventListener("click", () => resetProjectForm());
   $("projectsDlg").addEventListener("click", projectsDlgClick);
   if (!state.project && !wholeLibraryAllowed()) { noProjects(); return; }

@@ -32,5 +32,8 @@ window.ABSOLUTE_PROYECTOS = [
     sitio: "/sites/Tovaku",
     biblioteca: "Documentos compartidos",
     carpeta: "1.- PROYECTO",
+    // Cliente y sus 2 iniciales: inician el código de documentos (TO-FS-…).
+    cliente: "Tovaku",
+    iniciales: "TO",
   },
 ];
