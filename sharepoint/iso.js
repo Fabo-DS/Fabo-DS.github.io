@@ -30,10 +30,40 @@ export const ISO_DEFAULTS = {
   },
 };
 
+// Formato antiguo expresado como segmentos: ABS-PROYECTO-DISC-TIPO-0001.
+function legacySegments(k) {
+  return [
+    { clave: "empresa", tipo: "fijo", valor: k.empresa },
+    { clave: "proyecto", etiqueta: "Proyecto", tipo: "texto", obligatorio: true, columna: "Proyecto", placeholder: "PROYECTO" },
+    { clave: "disciplina", etiqueta: "Disciplina", tipo: "lista", obligatorio: true, columna: "Disciplina", opciones: k.disciplinas, placeholder: "DISC" },
+    { clave: "tipo", etiqueta: "Tipo de documento", tipo: "lista", obligatorio: true, columna: "TipoDocumento", opciones: k.tipos, placeholder: "TIPO" },
+    { clave: "correlativo", etiqueta: "Correlativo", tipo: "numero", obligatorio: true, digitos: k.digitos },
+  ];
+}
+
+// Deja cada segmento con códigos en mayúsculas y texto (los WBS vienen como números).
+function normSegments(list) {
+  return list.map((sg) => ({
+    ...sg,
+    tipo: sg.tipo || (sg.opciones ? "lista" : "texto"),
+    valor: sg.valor != null ? up(sg.valor) : undefined,
+    opciones: sg.opciones ? sg.opciones.map((o) => ({ ...o, codigo: up(o.codigo), nombre: o.nombre || String(o.codigo) })) : undefined,
+  }));
+}
+
 export function isoConfig(w = typeof window !== "undefined" ? window : {}) {
   const c = w.ABSOLUTE_ISO || {};
+  const codigo = { ...ISO_DEFAULTS.codigo, ...(c.codigo || {}) };
+  codigo.segmentos = normSegments(Array.isArray(codigo.segmentos) && codigo.segmentos.length ? codigo.segmentos : legacySegments(codigo));
+  const corr = codigo.segmentos.find((sg) => sg.tipo === "numero");
+  if (corr) codigo.digitos = corr.digitos || codigo.digitos;
+  // disciplinas y tipos del formato activo (los usa el diálogo de revisión y los avisos).
+  const seg = (k) => codigo.segmentos.find((sg) => sg.clave === k);
+  if (seg("disciplina")?.opciones) codigo.disciplinas = seg("disciplina").opciones;
+  if (seg("tipo")?.opciones) codigo.tipos = seg("tipo").opciones;
+  codigo.revision = codigo.revision || null;
   return {
-    codigo: { ...ISO_DEFAULTS.codigo, ...(c.codigo || {}) },
+    codigo,
     estructura: Array.isArray(c.estructura) ? c.estructura : ISO_DEFAULTS.estructura,
     acceso: { ...ISO_DEFAULTS.acceso, ...(c.acceso || {}) },
   };
@@ -50,33 +80,97 @@ export const splitExt = (name) => {
 };
 
 // ---------- código ----------
-export function codePrefix(cfg, { project, discipline, docType }) {
-  const k = cfg.codigo;
-  return [k.empresa, up(project), up(discipline), up(docType)].join(k.separador);
-}
-export function buildCode(cfg, parts, number) {
-  return codePrefix(cfg, parts) + cfg.codigo.separador + String(number).padStart(cfg.codigo.digitos, "0");
+// El código se arma con codigo.segmentos (en orden, unidos por el separador; el correlativo va al final).
+export const segments = (cfg) => cfg.codigo.segmentos;
+export const segment = (cfg, clave) => cfg.codigo.segmentos.find((sg) => sg.clave === clave);
+const isNum = (sg) => sg.tipo === "numero";
+
+// Admite { proyecto, fase, … } (claves de los segmentos) o el formato antiguo { project, discipline, docType }.
+function valuesOf(parts = {}) {
+  return { proyecto: parts.project, disciplina: parts.discipline, tipo: parts.docType, ...parts };
 }
 
-// Busca un código al comienzo del nombre. Devuelve { code, project, discipline, docType, number, title } o null.
+// Todo el código salvo el correlativo, o null si falta algún segmento.
+export function codePrefix(cfg, parts) {
+  const v = valuesOf(parts), out = [];
+  for (const sg of segments(cfg)) {
+    if (isNum(sg)) continue;
+    const val = sg.tipo === "fijo" ? sg.valor : up(v[sg.clave]);
+    if (!val) return null;
+    out.push(val);
+  }
+  return out.join(cfg.codigo.separador);
+}
+export function buildCode(cfg, parts, number) {
+  const prefix = codePrefix(cfg, parts);
+  if (prefix == null) return null;
+  const sg = segments(cfg).find(isNum);
+  return sg ? prefix + cfg.codigo.separador + String(number).padStart(sg.digitos || cfg.codigo.digitos, "0") : prefix;
+}
+
+const segRe = (sg) => sg.tipo === "fijo" ? `(${reEsc(sg.valor)})` : isNum(sg) ? "(\\d+)" : "([A-Z0-9]+)";
+
+// Busca un código al comienzo del nombre. Devuelve { code, values, project, discipline, docType, number, digits, title } o null.
 // Admite cualquier texto después del código separado por espacio, "_" o " - ".
 export function parseNameCode(cfg, name) {
-  const k = cfg.codigo, sep = reEsc(k.separador);
+  const k = cfg.codigo, segs = segments(cfg);
   const { base } = splitExt(name);
-  const re = new RegExp(`^\\s*(${reEsc(k.empresa)})${sep}([A-Z0-9]+)${sep}([A-Z0-9]+)${sep}([A-Z0-9]+)${sep}(\\d+)(?=$|[\\s_]|\\s?-\\s)(.*)$`, "i");
+  const re = new RegExp(`^\\s*${segs.map(segRe).join(reEsc(k.separador))}(?=$|[\\s_]|\\s?-\\s)(.*)$`, "i");
   const m = re.exec(base);
   if (!m) return null;
+  const values = {};
+  let number = null, digits = 0;
+  segs.forEach((sg, i) => {
+    values[sg.clave] = up(m[i + 1]);
+    if (isNum(sg)) { number = parseInt(m[i + 1], 10); digits = m[i + 1].length; }
+  });
   return {
-    code: [m[1], m[2], m[3], m[4], m[5]].map(up).join(k.separador),
-    project: up(m[2]), discipline: up(m[3]), docType: up(m[4]), number: parseInt(m[5], 10), digits: m[5].length,
-    title: m[6].replace(/^[\s_-]+/, "").trim(),
+    code: segs.map((sg) => values[sg.clave]).join(k.separador), values,
+    project: values.proyecto || null, discipline: values.disciplina || null, docType: values.tipo || null, number, digits,
+    title: m[segs.length + 1].replace(/^[\s_-]+/, "").trim(),
   };
 }
 
-// ¿El nombre empieza con algo que parece un código pero no cumple el formato? (ej. "ABS-TOV-MEC-1")
+// ¿El nombre empieza con algo que parece un código pero no cumple el formato? (ej. "ABS-TOV-MEC-1" o "TO-FS-12")
 export function looksLikeCode(cfg, name) {
   const { base } = splitExt(name);
-  return new RegExp(`^\\s*${reEsc(cfg.codigo.empresa)}${reEsc(cfg.codigo.separador)}`, "i").test(base);
+  const first = segments(cfg)[0], sep = reEsc(cfg.codigo.separador);
+  if (first?.tipo === "fijo") return new RegExp(`^\\s*${reEsc(first.valor)}${sep}`, "i").test(base);
+  if (first?.opciones) return new RegExp(`^\\s*(${first.opciones.map((o) => reEsc(o.codigo)).join("|")})${sep}[A-Z0-9]+${sep}`, "i").test(base);
+  return new RegExp(`^\\s*[A-Z0-9]+${sep}[A-Z0-9]+${sep}`, "i").test(base);
+}
+
+// Valor del segmento "proyecto" que corresponde a un proyecto de la plataforma (ej. TOVAKU -> TO), o null si no se sabe.
+export function projectSegmentValue(cfg, projectCode) {
+  const sg = segment(cfg, "proyecto");
+  if (!sg || !projectCode) return null;
+  const pc = up(projectCode);
+  if (sg.opciones) {
+    const o = sg.opciones.find((x) => (x.proyectos || []).map(up).includes(pc)) || sg.opciones.find((x) => x.codigo === pc);
+    return o ? o.codigo : null;
+  }
+  return pc;
+}
+
+// Problemas de un juego de valores (pantalla de carga): { clave: "mensaje" } por cada casilla mal o vacía.
+export function checkValues(cfg, values = {}) {
+  const errs = {};
+  for (const sg of segments(cfg)) {
+    if (sg.tipo === "fijo") continue;
+    const v = String(values[sg.clave] ?? "").trim().toUpperCase();
+    if (!v) { if (sg.obligatorio !== false) errs[sg.clave] = "Obligatorio"; continue; }
+    if (isNum(sg)) {
+      const d = sg.digitos || cfg.codigo.digitos;
+      if (!/^\d+$/.test(v) || parseInt(v, 10) < 1) errs[sg.clave] = "Solo números (desde 1)";
+      else if (v.length > d) errs[sg.clave] = `Máximo ${d} dígitos`;
+    } else if (sg.opciones) {
+      if (!sg.opciones.some((o) => o.codigo === v)) errs[sg.clave] = "No está en la lista";
+    } else {
+      const pat = sg.patron || "[A-Z0-9]+";
+      if (!new RegExp(`^(?:${pat})$`).test(v)) errs[sg.clave] = "Solo letras y números, sin guiones ni espacios";
+    }
+  }
+  return errs;
 }
 
 export function copySignals(cfg, name) {
@@ -151,7 +245,7 @@ export function checkFile(cfg, name, ctx = {}) {
   if ((k.ignorar || []).includes(ext)) return { parsed: null, issues, blocking: false };
   const rules = folderRules(cfg, ctx.folderPath);
   const parsed = parseNameCode(cfg, name);
-  const fmt = `${k.empresa}${k.separador}PROYECTO${k.separador}DISC${k.separador}TIPO${k.separador}${"0".repeat(k.digitos)}`;
+  const fmt = formatHint(cfg);
   if (!parsed) {
     if (!rules.externo) {
       issues.push(looksLikeCode(cfg, name)
@@ -159,16 +253,21 @@ export function checkFile(cfg, name, ctx = {}) {
         : { kind: "sin-codigo", msg: `El nombre no empieza con un código de documento (${fmt}).` });
     }
   } else {
-    if (ctx.projectCode && parsed.project !== up(ctx.projectCode)) {
-      issues.push({ kind: "proyecto", msg: `El código es del proyecto ${parsed.project}, pero la carpeta es del proyecto ${up(ctx.projectCode)}.` });
+    const expected = projectSegmentValue(cfg, ctx.projectCode);
+    if (expected && parsed.project && parsed.project !== expected) {
+      issues.push({ kind: "proyecto", msg: `El código es del proyecto ${parsed.project}, pero la carpeta es del proyecto ${expected}.` });
     }
-    if (!k.disciplinas.some((d) => up(d.codigo) === parsed.discipline)) {
-      issues.push({ kind: "disciplina-desconocida", msg: `La disciplina ${parsed.discipline} no está en la lista (${k.disciplinas.map((d) => d.codigo).join(", ")}).` });
-    } else if (rules.disciplina && rules.disciplina !== parsed.discipline) {
-      issues.push({ kind: "disciplina", msg: `La carpeta es de ${rules.disciplina} y el código dice ${parsed.discipline}.` });
-    }
-    if (!k.tipos.some((t) => up(t.codigo) === parsed.docType)) {
-      issues.push({ kind: "tipo-desconocido", msg: `El tipo ${parsed.docType} no está en la lista (${k.tipos.map((t) => t.codigo).join(", ")}).` });
+    const short = (l) => l.length > 12 ? l.slice(0, 12).map((x) => x.codigo).join(", ") + "…" : l.map((x) => x.codigo).join(", ");
+    for (const sg of segments(cfg)) {
+      const v = parsed.values[sg.clave];
+      if (sg.opciones && !sg.opciones.some((o) => o.codigo === v)) {
+        const kind = sg.clave === "disciplina" ? "disciplina-desconocida" : sg.clave === "tipo" ? "tipo-desconocido" : "valor-desconocido";
+        issues.push({ kind, msg: `${sg.etiqueta || sg.clave} ${v} no está en la lista (${short(sg.opciones)}).` });
+      } else if (sg.tipo === "texto" && sg.patron && !new RegExp(`^(?:${sg.patron})$`).test(v)) {
+        issues.push({ kind: "codigo-invalido", msg: `${sg.etiqueta || sg.clave} ${v} no cumple el formato.` });
+      } else if (sg.clave === "disciplina" && rules.disciplina && rules.disciplina !== v) {
+        issues.push({ kind: "disciplina", msg: `La carpeta es de ${rules.disciplina} y el código dice ${v}.` });
+      }
     }
     if (parsed.digits !== k.digitos) {
       issues.push({ kind: "codigo-invalido", msg: `El correlativo debe tener ${k.digitos} dígitos (${String(parsed.number).padStart(k.digitos, "0")}).` });
@@ -188,10 +287,24 @@ export function checkFile(cfg, name, ctx = {}) {
   return { parsed, issues, blocking };
 }
 
+// "TO-FS-XXXXXXXX-WBS-…-0000": cómo se ve el formato, para los mensajes.
+export function formatHint(cfg) {
+  const k = cfg.codigo;
+  return segments(cfg).map((sg) => sg.tipo === "fijo" ? sg.valor : isNum(sg) ? "0".repeat(sg.digitos || k.digitos)
+    : sg.placeholder || up(sg.clave)).join(k.separador);
+}
+
 // Siguiente correlativo libre para un prefijo, mirando nombres y columnas Codigo.
-export function nextNumber(cfg, files, parts) {
+// taken = códigos ya reservados (otros archivos de la misma carga).
+export function nextNumber(cfg, files, parts, taken = []) {
   const prefix = codePrefix(cfg, parts);
+  if (prefix == null) return null;
   let max = 0;
+  for (const c of taken) {
+    if (!c || !up(c).startsWith(prefix + cfg.codigo.separador)) continue;
+    const n = parseInt(up(c).slice(prefix.length + 1), 10);
+    if (Number.isFinite(n)) max = Math.max(max, n);
+  }
   for (const f of files || []) {
     for (const c of [parseNameCode(cfg, f.name)?.code, up(f.code)]) {
       if (!c || !c.startsWith(prefix + cfg.codigo.separador)) continue;
@@ -210,10 +323,17 @@ export function withCode(cfg, name, code) {
   return `${code}${rest ? " " + rest : ""}${ext ? "." + ext : ""}`;
 }
 
-// Columnas que se completan al subir un archivo con código válido.
-export function codeFields(parsed) {
+// Columnas que se completan al subir un archivo con código válido: Codigo y la columna de cada segmento.
+export function codeFields(parsed, cfg = null) {
   if (!parsed) return {};
-  return { Codigo: parsed.code, Proyecto: parsed.project, Disciplina: parsed.discipline, TipoDocumento: parsed.docType };
+  const out = { Codigo: parsed.code };
+  const segs = cfg ? segments(cfg) : null;
+  if (segs) {
+    for (const sg of segs) if (sg.columna && parsed.values?.[sg.clave]) out[sg.columna] = parsed.values[sg.clave];
+  } else {
+    Object.assign(out, { Proyecto: parsed.project, Disciplina: parsed.discipline, TipoDocumento: parsed.docType });
+  }
+  return out;
 }
 
 // ---------- informe del proyecto ----------
@@ -229,7 +349,7 @@ export function reviewReport(cfg, files, projectCode) {
     const r = checkFile(cfg, f.name, { projectCode, folderPath: f.parentPath });
     const kinds = new Set(r.issues.map((i) => i.kind));
     if (kinds.has("sin-codigo")) out.sinCodigo.push({ ...f, issues: r.issues });
-    if (kinds.has("codigo-invalido") || kinds.has("proyecto") || kinds.has("disciplina-desconocida") || kinds.has("tipo-desconocido")) out.invalidos.push({ ...f, issues: r.issues });
+    if (kinds.has("codigo-invalido") || kinds.has("proyecto") || kinds.has("disciplina-desconocida") || kinds.has("tipo-desconocido") || kinds.has("valor-desconocido")) out.invalidos.push({ ...f, issues: r.issues });
     if (kinds.has("disciplina")) out.fueraDeCarpeta.push({ ...f, issues: r.issues });
     if (kinds.has("copia")) out.copias.push({ ...f, issues: r.issues });
     if (r.parsed) {

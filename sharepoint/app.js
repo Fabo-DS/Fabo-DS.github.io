@@ -9,8 +9,9 @@ import {
 } from "./roles.js";
 import {
   isoConfig, parseNameCode, checkFile, folderRules, templatePaths, missingFolders, nextNumber, buildCode,
-  codePrefix, withCode, codeFields, reviewReport, BLOCKING,
+  codePrefix, withCode, codeFields, reviewReport, BLOCKING, projectSegmentValue, segments as isoSegments, splitExt,
 } from "./iso.js";
+import { openUploadWizard, segmentControl } from "./carga.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import * as off from "/compartido/sin-conexion.js";
 
@@ -935,9 +936,22 @@ function clearSearch() {
 async function uploadFiles(files) {
   if (!files.length) return;
   if (!can().upload) { banner("Tu rol no permite subir archivos en este proyecto.", true); return; }
+  const folder = currentFolderId();
+  // PDF y Word: pantalla de carga con casillas que arma el nombre con el código.
+  const assisted = files.filter((f) => (iso.codigo.asistente || []).includes(splitExt(f.name).ext));
+  if (assisted.length) {
+    files = files.filter((f) => !assisted.includes(f));
+    const picked = await openUploadWizard({
+      cfg: iso, files: assisted, projectCode: state.project?.codigo,
+      folderLabel: [state.project ? projLabel(state.project) : "Biblioteca", ...state.path.map((p) => p.name)].join(" / "),
+      defaults: { proyecto: projectSegmentValue(iso, state.project?.codigo), disciplina: folderRules(iso, relFolder()).disciplina },
+      lookup: (prefix) => sameCodeFiles(prefix),
+    });
+    if (picked) await uploadAssisted(folder, picked);
+  }
+  if (!files.length) return;
   const box = $("uploads"), list = $("uploadList");
   box.hidden = false;
-  const folder = currentFolderId();
   for (const file of files) {
     // Nombre repetido en esta carpeta: preguntar si es una versión nueva o una copia aparte.
     const same = !state.query && state.items.find((i) => !i.isFolder && i.name.toLowerCase() === file.name.toLowerCase());
@@ -967,6 +981,29 @@ async function uploadFiles(files) {
       const up = await state.lib.upload(folder, upFile, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
       li.querySelector(".muted").textContent = "✓ subido";
       if (parsed && up?.id) await writeCodeFields(up.id, parsed);
+    } catch (e) {
+      li.classList.add("err");
+      li.querySelector(".muted").textContent = "✗ " + e.message;
+    }
+  }
+  if (folder === currentFolderId()) load();
+}
+
+// Sube lo que devolvió la pantalla de carga: con el nombre del código y las columnas completas.
+async function uploadAssisted(folder, picked) {
+  const box = $("uploads"), list = $("uploadList");
+  box.hidden = false;
+  for (const p of picked) {
+    if (p.version) { await doNewVersion(p.version, p.file, true); continue; }
+    const upFile = new File([p.file], p.name, { type: p.file.type, lastModified: p.file.lastModified });
+    const li = document.createElement("li");
+    li.innerHTML = `${esc(p.name)} <span class="muted">${fmtSize(p.file.size)}</span><div class="bar"><span></span></div>`;
+    list.prepend(li);
+    const bar = li.querySelector(".bar span");
+    try {
+      const up = await state.lib.upload(folder, upFile, (x) => { bar.style.width = `${Math.round(x * 100)}%`; });
+      li.querySelector(".muted").textContent = "✓ subido";
+      if (up?.id) await writeCodeFields(up.id, p.parsed, { Title: p.original, Revision: p.revision });
     } catch (e) {
       li.classList.add("err");
       li.querySelector(".muted").textContent = "✗ " + e.message;
@@ -1104,10 +1141,11 @@ async function isoCheck(name, opts = {}) {
 function askIso(name, first, { mode = "upload", selfId = null } = {}) {
   const dlg = $("isoDlg"), input = $("isoName");
   const rules = folderRules(iso, relFolder());
-  const fill = (sel, list, val) => { sel.innerHTML = list.map((x) => `<option value="${esc(x.codigo)}">${esc(x.codigo)} · ${esc(x.nombre)}</option>`).join(""); if (val) sel.value = val; };
+  // Una casilla por segmento del código (menos el correlativo, que se asigna solo).
   const p0 = first.parsed;
-  fill($("isoDisc"), iso.codigo.disciplinas, p0?.discipline || rules.disciplina || "");
-  fill($("isoType"), iso.codigo.tipos, p0?.docType || "");
+  const start = p0?.values || { proyecto: projectSegmentValue(iso, state.project?.codigo), disciplina: rules.disciplina };
+  $("isoAssignFields").innerHTML = isoSegments(iso).filter((sg) => sg.tipo !== "fijo" && sg.tipo !== "numero")
+    .map((sg) => segmentControl(sg, start[sg.clave] || "", { compact: false })).join("");
   $("isoTitle").textContent = mode === "rename" ? "Renombrar (ISO 9001)" : "Revisar el nombre (ISO 9001)";
   input.value = name;
   let current = first, seq = 0;
@@ -1133,10 +1171,12 @@ function askIso(name, first, { mode = "upload", selfId = null } = {}) {
   let t;
   input.oninput = () => { clearTimeout(t); t = setTimeout(recheck, 350); };
   $("isoAssign").onclick = async () => {
-    const parts = { project: state.project.codigo, discipline: $("isoDisc").value, docType: $("isoType").value };
+    const parts = {};
+    $("isoAssignFields").querySelectorAll("[data-k]").forEach((el) => { parts[el.dataset.k] = el.value.trim().toUpperCase(); });
+    const prefix = codePrefix(iso, parts);
+    if (prefix == null) { $("isoHint").textContent = "Completa todas las casillas del código para asignar el número."; return; }
     $("isoAssign").disabled = true;
     try {
-      const prefix = codePrefix(iso, parts);
       const files = await sameCodeFiles(prefix);
       input.value = withCode(iso, input.value.trim() || name, buildCode(iso, parts, nextNumber(iso, files, parts)));
       await recheck();
@@ -1154,14 +1194,22 @@ function askIso(name, first, { mode = "upload", selfId = null } = {}) {
   });
 }
 
-// Completa Codigo, Proyecto, Disciplina y TipoDocumento si la biblioteca tiene esas columnas.
-async function writeCodeFields(itemId, parsed) {
-  const fields = codeFields(parsed);
+// Completa Codigo y la columna de cada segmento (Fase, Servicio, WBS, Disciplina, TipoDocumento…) si la biblioteca
+// las tiene. Proyecto = código del proyecto de la plataforma (lo usa el control documental). extra = { Title, Revision }.
+async function writeCodeFields(itemId, parsed, extra = {}) {
+  const fields = codeFields(parsed, iso);
+  if (state.project?.codigo && parsed) fields.Proyecto = state.project.codigo;
+  for (const [k, v] of Object.entries(extra)) if (v) fields[k] = v;
   if (!Object.keys(fields).length || !state.lib.setFieldsById) return;
   try {
     const cols = await state.lib.columnDefs();
-    const patch = Object.fromEntries(Object.entries(fields).filter(([k]) => !cols.size || (cols.has(k) && !cols.get(k).readOnly)));
-    if (Object.keys(patch).length) await state.lib.setFieldsById(itemId, patch);
+    const ok = ([k]) => !cols.size || (cols.has(k) && !cols.get(k).readOnly);
+    const main = Object.fromEntries(Object.entries(fields).filter((e) => e[0] !== "Revision" && ok(e)));
+    if (Object.keys(main).length) await state.lib.setFieldsById(itemId, main);
+    // La revisión aparte: si la columna es numérica y la revisión es una letra, no se pierde lo demás.
+    if (fields.Revision && ok(["Revision"])) {
+      await state.lib.setFieldsById(itemId, { Revision: fields.Revision }).catch((e) => console.warn("No se pudo guardar la revisión", e));
+    }
   } catch (e) { console.warn("No se pudieron guardar las columnas del código", e); }
 }
 

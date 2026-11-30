@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=18">
+  <link rel="stylesheet" href="styles.css?v=19">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -261,8 +261,7 @@
       <label class="iso-name">Nombre del archivo<input id="isoName" name="nombre" required spellcheck="false"></label>
       <div class="iso-assign">
         <span class="muted">Asignar código:</span>
-        <select id="isoDisc" aria-label="Disciplina"></select>
-        <select id="isoType" aria-label="Tipo de documento"></select>
+        <span id="isoAssignFields" class="iso-assign-fields"></span>
         <button id="isoAssign" class="btn ghost" type="button">Asignar siguiente número</button>
       </div>
       <p id="isoHint" class="muted"></p>
@@ -302,6 +301,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=18"></script>
+  <script type="module" src="app.js?v=19"></script>
 </body>
 </html>
