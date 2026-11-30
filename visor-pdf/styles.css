@@ -65,7 +65,9 @@ main{display:flex;flex:1;min-height:0}
 .side{width:340px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .side-head{display:flex;justify-content:space-between;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
 .side-head select{height:28px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
-.docname{font-weight:600;word-break:break-all}
+.docname{font-weight:600;display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}
+.docname .dn{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.docname .dv{flex:none;font-size:12px;font-weight:600;color:var(--muted);background:color-mix(in srgb,var(--ink) 7%,transparent);border-radius:6px;padding:0 6px}
 .status{padding:8px 12px;font-size:13px;background:#fff6e0;color:#7a5200;border-bottom:1px solid var(--line)}
 .status.err{background:#fde8e8;color:#9b1c1c}
 .comments{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
@@ -180,3 +182,9 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 .color-pop .sw{display:flex;gap:6px;margin-top:6px}
 .color-pop .sw button{width:26px;height:26px;border-radius:50%;border:2px solid var(--panel);outline:1px solid var(--line);background:var(--sc);color:#fff;font-weight:700;font-size:11px;cursor:pointer}
 .color-pop .sw button.on{outline:2px solid var(--accent)}
+
+/* Menú ⋮ */
+.more-pop{display:flex;flex-direction:column;padding:4px;min-width:200px}
+.more-pop button{all:unset;padding:9px 12px;border-radius:6px;cursor:pointer;font-size:14px;color:var(--ink)}
+.more-pop button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.side-head > div:first-child{min-width:0;flex:1}

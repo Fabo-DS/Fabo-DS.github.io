@@ -20,7 +20,7 @@ en una lista de SharePoint, una fila por comentario, ligada al documento.
 - Sin conexión o con la sesión caducada (app móvil): abre la última copia guardada del PDF y sus
   comentarios, en solo lectura. Se guarda en Cache Storage (`visor-pdf-docs-v1`) cada vez que se abre con conexión.
 - `/visor-pdf/?file=<url>` abre un PDF público por URL.
-- `&embed=1`: modo embebido. El explorador lo usa en la vista previa (**Ver**) de los PDF, así los comentarios se ven desde el inicio. Oculta la cabecera de navegación y no redirige a iniciar sesión (usa la sesión ya guardada).
+- `&embed=1`: modo embebido. Dentro de la vista previa del explorador, las acciones del archivo (abrir en pantalla completa, propiedades, versiones, subir nueva versión, descargar) van en el menú **⋮** al final de la barra; el visor las pide al explorador con `postMessage` (mismo origen). Arriba solo quedan el nombre con su versión en una línea y cerrar. El explorador lo usa en la vista previa (**Ver**) de los PDF, así los comentarios se ven desde el inicio. Oculta la cabecera de navegación y no redirige a iniciar sesión (usa la sesión ya guardada).
 - Barra de herramientas compacta con iconos: abrir, SharePoint, páginas, zoom, herramientas de comentario, volver a la carpeta y panel de comentarios (con contador).
 
 ## Modos
