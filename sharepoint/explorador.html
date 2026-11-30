@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=17">
+  <link rel="stylesheet" href="styles.css?v=18">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -83,7 +83,7 @@
         <label class="sort-pick"><span class="sr">Ordenar por</span>
           <select id="sortKey" aria-label="Ordenar por">
             <option value="name">Nombre</option><option value="modified">Fecha</option>
-            <option value="size">Tamaño</option><option value="status">Estado</option><option value="version">Versión</option>
+            <option value="size">Tamaño</option><option value="modifiedBy">Actualizado por</option><option value="status">Estado</option><option value="version">Versión</option>
           </select></label>
         <button id="sortDir" class="sort-dir" type="button" aria-label="Cambiar el orden">↑</button>
         <span id="itemCount" class="muted"></span>
@@ -91,13 +91,15 @@
       <table class="files">
         <thead>
           <tr>
-            <th data-sort="name">Nombre</th>
-            <th data-sort="version">Versión</th>
-            <th data-sort="status">Estado</th>
-            <th data-sort="reviewer">Revisor</th>
-            <th data-sort="modified">Modificado</th>
-            <th data-sort="size" class="num">Tamaño</th>
-            <th class="actions-col"><span class="sr">Acciones</span></th>
+            <th data-sort="name" class="c-name">Nombre</th>
+            <th data-sort="revision" class="c-rev" title="Revisión">Rev.</th>
+            <th data-sort="modified" class="c-mod">Última actualización</th>
+            <th data-sort="description" class="c-desc">Descripción</th>
+            <th data-sort="version" class="c-version">Versión</th>
+            <th data-sort="status" class="c-status">Estado</th>
+            <th data-sort="modifiedBy" class="c-by">Actualizado por</th>
+            <th class="c-cmt" title="Comentarios sin resolver en el visor"><span aria-hidden="true">💬</span><span class="sr">Comentarios sin resolver</span></th>
+            <th class="c-more"><span class="sr">Acciones</span></th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
@@ -300,6 +302,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=17"></script>
+  <script type="module" src="app.js?v=18"></script>
 </body>
 </html>

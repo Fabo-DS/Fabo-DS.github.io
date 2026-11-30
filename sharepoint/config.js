@@ -26,6 +26,9 @@ export const CONFIG = {
     version: "_UIVersionString", // columna estándar de SharePoint
     status: "Estado",            // [SUPUESTO] columna de opción
     reviewer: "Revisor",         // texto: correos separados por ";" (acordado con el flujo)
+    // Descripción del documento: se usa la primera columna con valor. _ExtendedDescription es la
+    // columna "Descripción" estándar de las bibliotecas modernas. [SUPUESTO] "Descripcion" propia.
+    description: ["Descripcion", "_ExtendedDescription", "Description"],
   },
 
   // Propiedades del panel, según el diseño de control documental.
@@ -34,6 +37,7 @@ export const CONFIG = {
   properties: [
     { key: "Codigo", label: "Código", editable: true },
     { key: "Title", label: "Título", editable: true },
+    { key: "Descripcion", label: "Descripción", editable: true, multiline: true },
     { key: "Revision", label: "Revisión", editable: false },
     { key: "Proyecto", label: "Proyecto", editable: true },
     { key: "Disciplina", label: "Disciplina", editable: true },
