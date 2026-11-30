@@ -656,3 +656,5 @@ select[data-k="__rev"].cg-ctl { width: 120px; }
   .cg-hint { width: 100%; margin-left: 0; order: -1; }
   .cg-foot .btn { flex: 1; }
 }
+.proj-newclient { display: grid; grid-template-columns: 1fr 120px; gap: 8px; }
+@media (max-width: 520px) { .proj-newclient { grid-template-columns: 1fr; } }

@@ -13,6 +13,8 @@
 //   Title       Nombre del proyecto
 //   Codigo      Código corto (único)
 //   CarpetaUrl  URL de la carpeta tal como se copia desde SharePoint
+//   Cliente     Nombre del cliente (Tovaku, Oxiquim…)
+//   Iniciales   2 letras del cliente que inician el código de documentos (TO, OX…)
 //   SitioId, BibliotecaId, CarpetaId   ids de Graph resueltos al guardar (no se editan a mano)
 
 export const REGISTRY_DEFAULTS = {
@@ -21,7 +23,7 @@ export const REGISTRY_DEFAULTS = {
   list: "Proyectos",
 };
 
-const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId"];
+const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId", "Cliente", "Iniciales"];
 
 // "u!" + base64url de la URL: formato del endpoint /shares de Graph.
 function shareId(url) {
@@ -46,6 +48,26 @@ export function folderUrlFromInput(input) {
   return `${u.origin}${u.pathname}`.replace(/\/Forms\/[^/]+\.aspx$/i, "");
 }
 
+// Valida cliente e iniciales de un proyecto. clientes = [{ codigo, nombre }] ya conocidos.
+// Devuelve { cliente, iniciales } o lanza un error con el motivo.
+export function checkClient(data, clientes = []) {
+  const cliente = String(data.cliente || "").trim(), iniciales = String(data.iniciales || "").trim().toUpperCase();
+  if (!cliente) throw new Error("Elige el cliente o crea uno nuevo.");
+  if (!/^[A-Z]{2}$/.test(iniciales)) throw new Error("Las iniciales del cliente deben ser 2 letras (ej. TO).");
+  const norm = (x) => String(x).trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const other = clientes.find((c) => c.codigo === iniciales && norm(c.nombre) !== norm(cliente));
+  if (other) throw new Error(`Las iniciales ${iniciales} ya son del cliente ${other.nombre}.`);
+  return { cliente, iniciales };
+}
+
+// Clientes conocidos: los de la lista base + los que traen los proyectos. [{ codigo, nombre }] sin repetir.
+export function clientList(base = [], projects = []) {
+  const out = new Map();
+  for (const c of base) if (c?.codigo) out.set(String(c.codigo).toUpperCase(), { codigo: String(c.codigo).toUpperCase(), nombre: c.nombre || c.codigo });
+  for (const p of projects) if (p?.iniciales && !out.has(p.iniciales)) out.set(p.iniciales, { codigo: p.iniciales, nombre: p.cliente || p.iniciales });
+  return [...out.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
 // Normaliza un proyecto de cualquier origen al formato que usan las páginas.
 function fromListItem(it) {
   const f = it.fields || {};
@@ -53,11 +75,12 @@ function fromListItem(it) {
     id: it.id, origen: "lista",
     codigo: f.Codigo || "", nombre: f.Title || f.Codigo || "", url: f.CarpetaUrl || "",
     siteId: f.SitioId || "", driveId: f.BibliotecaId || "", itemId: f.CarpetaId || "",
+    cliente: f.Cliente || "", iniciales: String(f.Iniciales || "").toUpperCase(),
   };
 }
 function fromFile(p) {
   return { origen: "archivo", codigo: p.codigo, nombre: p.nombre || p.codigo, carpeta: p.carpeta,
-    sitio: p.sitio || "", biblioteca: p.biblioteca || "" };
+    sitio: p.sitio || "", biblioteca: p.biblioteca || "", cliente: p.cliente || "", iniciales: String(p.iniciales || "").toUpperCase() };
 }
 
 export class ProjectRegistry {
@@ -148,17 +171,37 @@ export class ProjectRegistry {
     return { url, name: item.name, siteId: item.parentReference?.siteId || "", driveId: item.parentReference?.driveId, itemId: item.id };
   }
 
-  // Guarda (crea o actualiza) un proyecto. data = { id?, codigo, nombre, url }.
-  async save(data, all = []) {
+  // Agrega a una lista existente las columnas que le falten (Cliente e Iniciales llegaron después).
+  async ensureColumns() {
+    if (this._colsOk) return;
+    const site = await this._site(), list = await this._list();
+    if (!list) return;
+    const have = new Set(((await this.graph(`/sites/${site}/lists/${list}/columns?$select=name`)).value || []).map((c) => c.name));
+    for (const name of COLS.filter((c) => !have.has(c))) {
+      await this.graph(`/sites/${site}/lists/${list}/columns`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, text: {} }),
+      });
+    }
+    this._colsOk = true;
+  }
+
+  // Guarda (crea o actualiza) un proyecto. data = { id?, codigo, nombre, url, cliente, iniciales }.
+  // clientes = clientes conocidos (para no repetir iniciales).
+  async save(data, all = [], clientes = []) {
     const codigo = String(data.codigo || "").trim(), nombre = String(data.nombre || "").trim();
     if (!/^[A-Za-z0-9_-]{2,20}$/.test(codigo)) throw new Error("El código debe tener de 2 a 20 letras, números, guion o guion bajo, sin espacios.");
     if (!nombre) throw new Error("Falta el nombre del proyecto.");
     if (all.some((p) => p.id !== data.id && p.codigo.toLowerCase() === codigo.toLowerCase())) throw new Error(`Ya existe un proyecto con el código ${codigo}.`);
+    const cli = checkClient(data, clientes);
     const folder = await this.resolveFolder(data.url);
     const list = await this._list();
     if (!list) throw new Error(`No existe la lista "${this.listName}" en ${this.hostname}${this.sitePath}.`);
     const site = await this._site();
-    const fields = { Title: nombre, Codigo: codigo, CarpetaUrl: folder.url, SitioId: folder.siteId, BibliotecaId: folder.driveId, CarpetaId: folder.itemId };
+    try { await this.ensureColumns(); } catch (e) {
+      throw new Error(`No pude agregar las columnas Cliente e Iniciales a la lista "${this.listName}" (${e.message}). Un propietario del sitio puede crearlas como columnas de texto.`);
+    }
+    const fields = { Title: nombre, Codigo: codigo, CarpetaUrl: folder.url, SitioId: folder.siteId, BibliotecaId: folder.driveId, CarpetaId: folder.itemId,
+      Cliente: cli.cliente, Iniciales: cli.iniciales };
     if (data.id) {
       await this.graph(`/sites/${site}/lists/${list}/items/${data.id}/fields`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
@@ -186,8 +229,9 @@ export class MockProjectRegistry {
     this._id = () => "r" + ++n;
     // Un proyecto con archivo: true simula uno de /config/proyectos.js (sólo lectura).
     this.items = initial.filter((p) => !p.archivo).map((p) => ({ id: this._id(), origen: "lista", codigo: p.codigo, nombre: p.nombre,
-      url: `https://demo.sharepoint.com/sites/Demo/Documentos/${p.carpeta}`, carpeta: p.carpeta }));
-    this.fileItems = initial.filter((p) => p.archivo).map((p) => ({ origen: "archivo", codigo: p.codigo, nombre: p.nombre, carpeta: p.carpeta }));
+      url: `https://demo.sharepoint.com/sites/Demo/Documentos/${p.carpeta}`, carpeta: p.carpeta, cliente: p.cliente || "", iniciales: p.iniciales || "" }));
+    this.fileItems = initial.filter((p) => p.archivo).map((p) => ({ origen: "archivo", codigo: p.codigo, nombre: p.nombre, carpeta: p.carpeta,
+      cliente: p.cliente || "", iniciales: p.iniciales || "" }));
   }
   async load() {
     const codes = new Set(this.items.map((p) => p.codigo.toLowerCase()));
@@ -201,13 +245,14 @@ export class MockProjectRegistry {
     if (!folder) throw new Error("No encontré esa carpeta o no tienes acceso. Ábrela en SharePoint y copia la URL desde la barra del navegador.");
     return { url, name: folder.name, carpeta: folder.path };
   }
-  async save(data, all = []) {
+  async save(data, all = [], clientes = []) {
     const codigo = String(data.codigo || "").trim(), nombre = String(data.nombre || "").trim();
     if (!/^[A-Za-z0-9_-]{2,20}$/.test(codigo)) throw new Error("El código debe tener de 2 a 20 letras, números, guion o guion bajo, sin espacios.");
     if (!nombre) throw new Error("Falta el nombre del proyecto.");
     if (all.some((p) => p.id !== data.id && p.codigo.toLowerCase() === codigo.toLowerCase())) throw new Error(`Ya existe un proyecto con el código ${codigo}.`);
+    const cli = checkClient(data, clientes);
     const f = await this.resolveFolder(data.url);
-    const rec = { id: data.id || this._id(), origen: "lista", codigo, nombre, url: f.url, carpeta: f.carpeta };
+    const rec = { id: data.id || this._id(), origen: "lista", codigo, nombre, url: f.url, carpeta: f.carpeta, ...cli };
     this.items = this.items.filter((p) => p.id !== rec.id).concat(rec);
     return rec;
   }
