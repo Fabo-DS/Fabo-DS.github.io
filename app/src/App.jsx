@@ -354,6 +354,7 @@ function Cuenta() {
     <>
       <h1 className="titulo-vista">Cuenta y app</h1>
       <TarjetaInstalar />
+      <TarjetaTema />
       <section className="tarjeta">
         <h2>Datos en este dispositivo</h2>
         {espacio && (
@@ -398,7 +399,6 @@ function Encabezado() {
         </span>
       </div>
       <div className="sesion">
-        <BotonTema />
         {autenticado ? (
           <>
             <span className="usuario" title={account?.username}>
@@ -420,18 +420,38 @@ function Encabezado() {
   );
 }
 
-// Alterna tema claro/oscuro con /config/tema.js (compartido con los demás módulos).
-function BotonTema() {
+const OPCIONES_TEMA = [
+  { valor: "light", texto: "Claro" },
+  { valor: "dark", texto: "Oscuro" },
+  { valor: "sistema", texto: "Automático" },
+];
+
+// Tema claro/oscuro con /config/tema.js: la elección vale para todos los módulos
+// (explorador, visor, control documental) en este dispositivo.
+function TarjetaTema() {
   const tema = typeof window !== "undefined" ? window.AbsoluteTema : null;
-  const [actual, setActual] = useState(() => tema?.actual() || "light");
-  useEffect(() => (tema ? tema.alCambiar(setActual) : undefined), [tema]);
+  const [elegido, setElegido] = useState(() => tema?.elegido?.() || "sistema");
+  useEffect(() => (tema ? tema.alCambiar(() => setElegido(tema.elegido())) : undefined), [tema]);
   if (!tema) return null;
-  const oscuro = actual === "dark";
-  const etiqueta = oscuro ? "Cambiar a tema claro" : "Cambiar a tema oscuro";
   return (
-    <button type="button" className="boton-tema" title={etiqueta} aria-label={etiqueta} onClick={tema.alternar}>
-      {oscuro ? "☀" : "☾"}
-    </button>
+    <section className="tarjeta">
+      <h2>Apariencia</h2>
+      <p className="nota">Se aplica en toda la plataforma en este dispositivo. Automático sigue el modo claro u oscuro del equipo.</p>
+      <div className="opciones-tema" role="radiogroup" aria-label="Tema">
+        {OPCIONES_TEMA.map((o) => (
+          <button
+            key={o.valor}
+            type="button"
+            role="radio"
+            aria-checked={elegido === o.valor}
+            className="opcion-tema"
+            onClick={() => tema.fijar(o.valor)}
+          >
+            {o.texto}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

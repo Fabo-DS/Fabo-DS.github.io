@@ -166,13 +166,17 @@ button.modulo:hover { border-color: var(--azul); }
 @media (display-mode: standalone) {
   .encabezado { position: sticky; top: 0; z-index: 5; }
 }
-.boton-tema {
-  flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0;
-  border: 1px solid var(--borde); border-radius: 8px; background: transparent; color: var(--texto);
-  font-size: 18px; line-height: 1; cursor: pointer;
+.opciones-tema {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 10px;
+  padding: 4px; border: 1px solid var(--borde); border-radius: 10px;
 }
-.boton-tema:hover { background: var(--azul-claro); }
-.boton-tema:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+.opcion-tema {
+  min-height: 40px; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--texto); font: inherit; font-size: 0.92rem; cursor: pointer;
+}
+.opcion-tema:hover { background: var(--azul-claro); }
+.opcion-tema[aria-checked="true"] { background: var(--azul); color: var(--tarjeta); font-weight: 600; }
+.opcion-tema:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
 
 /* Documentos guardados para obra */
 .grupo-obra { margin-top: 12px; }
