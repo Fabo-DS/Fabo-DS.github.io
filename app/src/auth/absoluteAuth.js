@@ -1,5 +1,5 @@
-import { InteractionRequiredAuthError } from "@azure/msal-browser";
 import { loginRequest } from "./config.js";
+import { necesitaInteraccion, puedeRedirigir } from "./interaccion.js";
 import { borrarDatosSinConexion } from "../pwa.js";
 
 /**
@@ -31,7 +31,7 @@ export function createAbsoluteAuth(msal) {
         const result = await msal.acquireTokenSilent({ scopes, account });
         return result.accessToken;
       } catch (error) {
-        if (error instanceof InteractionRequiredAuthError) {
+        if (navigator.onLine && necesitaInteraccion(error) && puedeRedirigir()) {
           await msal.acquireTokenRedirect({ scopes, account });
           return new Promise(() => {});
         }
