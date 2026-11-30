@@ -516,6 +516,7 @@ async function layoutPages() {
     div.className = "page"; div.dataset.page = n;
     div.style.width = vp.width + "px"; div.style.height = vp.height + "px";
     div.dataset.aspect = vp.height / vp.width;
+    div.dataset.bw = vp.width / state.scale; div.dataset.bh = vp.height / state.scale;
     div.innerHTML = `<span class="num">${n}</span><svg class="shapes" viewBox="0 0 1000 ${Math.round(1000 * vp.height / vp.width)}" preserveAspectRatio="none" aria-hidden="true"></svg>`;
     div.addEventListener("pointerdown", onPagePointerDown);
     host.appendChild(div);
@@ -532,7 +533,8 @@ async function renderPage(div) {
   const ratio = window.devicePixelRatio || 1;
   const canvas = document.createElement("canvas");
   canvas.width = Math.floor(vp.width * ratio); canvas.height = Math.floor(vp.height * ratio);
-  canvas.style.width = vp.width + "px"; canvas.style.height = vp.height + "px";
+  // Ocupa toda la página: durante un zoom se estira hasta que se vuelve a dibujar nítida.
+  canvas.style.width = "100%"; canvas.style.height = "100%";
   await page.render({
     canvasContext: canvas.getContext("2d"), viewport: vp,
     transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null,
@@ -541,24 +543,94 @@ async function renderPage(div) {
   div.prepend(canvas);
 }
 
-function setZoom(s) {
+// Zoom del documento. anchor = punto de pantalla que queda fijo (bajo el dedo o el ratón);
+// sin anchor, el centro del visor. Ajusta el tamaño al instante y redibuja al terminar.
+let zoomRenderT;
+function setZoom(s, anchor) {
   if (!state.pdf) return;
+  const ns = Math.min(4, Math.max(0.3, s));
+  if (Math.abs(ns - state.scale) < 1e-4) return;
   const viewer = $("viewer");
-  const rel = viewer.scrollTop / (viewer.scrollHeight || 1);
-  state.scale = Math.min(4, Math.max(0.3, s));
+  const pages = [...document.querySelectorAll(".page")];
+  if (!pages.length) return;
+  const vr = viewer.getBoundingClientRect();
+  const ax = anchor?.x ?? vr.left + vr.width / 2, ay = anchor?.y ?? vr.top + vr.height / 2;
+  const dist = (d) => { const r = d.getBoundingClientRect(); return ay < r.top ? r.top - ay : ay > r.bottom ? ay - r.bottom : 0; };
+  const ref = pages.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  const r0 = ref.getBoundingClientRect();
+  const fx = (ax - r0.left) / r0.width, fy = (ay - r0.top) / r0.height;
+  state.scale = ns;
   updateZoomLabel();
-  for (const div of document.querySelectorAll(".page")) {
-    const n = +div.dataset.page;
-    state.pdf.getPage(n).then((p) => {
-      const vp = p.getViewport({ scale: state.scale });
-      div.style.width = vp.width + "px"; div.style.height = vp.height + "px";
+  for (const div of pages) {
+    if (!div.dataset.bw) continue;
+    div.style.width = div.dataset.bw * ns + "px"; div.style.height = div.dataset.bh * ns + "px";
+  }
+  const r1 = ref.getBoundingClientRect();
+  viewer.scrollLeft += r1.left + fx * r1.width - ax;
+  viewer.scrollTop += r1.top + fy * r1.height - ay;
+  clearTimeout(zoomRenderT);
+  zoomRenderT = setTimeout(() => {
+    for (const div of document.querySelectorAll(".page")) {
       const r = div.getBoundingClientRect();
       if (r.bottom > -800 && r.top < innerHeight + 800) renderPage(div);
       else { delete div.dataset.rendered; div.querySelector("canvas")?.remove(); }
-    });
-  }
-  requestAnimationFrame(() => (viewer.scrollTop = rel * viewer.scrollHeight));
+    }
+  }, 150);
 }
+
+// Pellizco (tablet/celular) y Ctrl+rueda o pellizco del trackpad (PC) sobre el documento:
+// zoom del PDF, no de la página. Fuera del visor (barra, cabecera) el navegador hace su zoom.
+// Dos dedos = zoom; un dedo o el lápiz siguen dibujando.
+(function setupPinchZoom() {
+  const viewer = $("viewer"), host = $("pages");
+  let wheelK = 1, wheelAt = null, wheelRaf = 0;
+  viewer.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey || !state.pdf) return;
+    e.preventDefault();
+    wheelK *= Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
+    wheelAt = { x: e.clientX, y: e.clientY };
+    if (!wheelRaf) wheelRaf = requestAnimationFrame(() => {
+      wheelRaf = 0; const k = wheelK; wheelK = 1;
+      setZoom(state.scale * k, wheelAt);
+    });
+  }, { passive: false });
+  // Con dos dedos en pantalla no se dibuja: se descarta el trazo del primero y el segundo no empieza otro.
+  const touchIds = new Set();
+  viewer.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") return;
+    touchIds.add(e.pointerId);
+    if (touchIds.size >= 2) { state.cancelDraw?.(); e.stopPropagation(); }
+  }, true);
+  for (const t of ["pointerup", "pointercancel"]) viewer.addEventListener(t, (e) => touchIds.delete(e.pointerId), true);
+  let pinch = null;
+  const mid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+  const gap = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+  viewer.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 2 || !state.pdf) return;
+    state.cancelDraw?.();        // el primer dedo pudo empezar un trazo: se descarta
+    const m = mid(e.touches), hr = host.getBoundingClientRect();
+    pinch = { d0: gap(e.touches), m, k: 1 };
+    host.style.transformOrigin = `${m.x - hr.left}px ${m.y - hr.top}px`;
+    e.preventDefault();
+  }, { passive: false });
+  viewer.addEventListener("touchmove", (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const lim = Math.min(4, Math.max(0.3, state.scale * gap(e.touches) / pinch.d0)) / state.scale;
+    pinch.k = lim; pinch.m = mid(e.touches);
+    host.style.transform = `scale(${lim})`;
+  }, { passive: false });
+  const endPinch = (e) => {
+    if (!pinch || e.touches.length >= 2) return;
+    const { k, m } = pinch; pinch = null;
+    host.style.transform = ""; host.style.transformOrigin = "";
+    setZoom(state.scale * k, m);
+  };
+  viewer.addEventListener("touchend", endPinch);
+  viewer.addEventListener("touchcancel", endPinch);
+  // Safari (iPad/Mac): evita su zoom de página sobre el documento.
+  for (const t of ["gesturestart", "gesturechange"]) viewer.addEventListener(t, (e) => e.preventDefault());
+})();
 function updateZoomLabel() { $("zoomLabel").textContent = Math.round(state.scale / 1.2 * 100) + "%"; }
 
 function goToPage(n) {
@@ -1086,7 +1158,7 @@ function onPagePointerDown(ev) {
     redraw();
   };
   const up = () => {
-    state.drawing = false;
+    state.drawing = false; state.cancelDraw = null;
     div.removeEventListener("pointermove", move);
     div.removeEventListener("pointerup", up);
     div.removeEventListener("pointercancel", up);
@@ -1122,6 +1194,14 @@ function onPagePointerDown(ev) {
   div.addEventListener("pointermove", move);
   div.addEventListener("pointerup", up);
   div.addEventListener("pointercancel", up);
+  // Un segundo dedo (pellizco) descarta el trazo en curso.
+  state.cancelDraw = () => {
+    state.cancelDraw = null; state.drawing = false;
+    div.removeEventListener("pointermove", move);
+    div.removeEventListener("pointerup", up);
+    div.removeEventListener("pointercancel", up);
+    preview?.remove();
+  };
 }
 
 // Reduce los puntos de un trazo libre (Ramer–Douglas–Peucker) para que quepa holgado en SharePoint.
