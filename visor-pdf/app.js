@@ -725,7 +725,7 @@ function drawShape(svg, aspect, c, color) {
   return g;
 }
 async function eraseInk(c) {
-  if (state.readOnly || state.adding) return;
+  if (state.readOnly || state.adding || Date.now() - (state.erasedAt || 0) < 600) return;
   if (!confirm(`¿Borrar este ${c.shape === "highlight" ? "destacado" : "trazo de lápiz"}${c.author ? " de " + c.author : ""}?`)) return;
   try {
     await state.store.remove(c.id);
@@ -828,7 +828,7 @@ function drawMarks() {
     g.setAttribute("class", "shape inkmark" + (c.pending ? " pending" : ""));
     g.dataset.id = c.id;
     const t = svgEl("title", {}); t.textContent = `${SHAPES[c.shape]}${c.author ? " · " + c.author : ""}${state.readOnly ? "" : " (clic para borrar)"}`; g.appendChild(t);
-    g.addEventListener("pointerdown", (ev) => { if (!state.adding) ev.stopPropagation(); });
+    g.addEventListener("pointerdown", (ev) => { if (!state.adding && !penErases(ev)) ev.stopPropagation(); });
     g.addEventListener("click", (ev) => { ev.stopPropagation(); eraseInk(c); });
   }
   for (const c of visible()) {
@@ -845,7 +845,7 @@ function drawMarks() {
       const g = drawShape(div.querySelector("svg.shapes"), +div.dataset.aspect || 1.414, c, color);
       g.setAttribute("class", "shape" + cls);
       const t = svgEl("title", {}); t.textContent = title; g.appendChild(t);
-      g.addEventListener("pointerdown", (ev) => { if (!state.adding) ev.stopPropagation(); });
+      g.addEventListener("pointerdown", (ev) => { if (!state.adding && !penErases(ev)) ev.stopPropagation(); });
       g.addEventListener("click", pick);
     }
     const at = anchorOf(c);
@@ -855,7 +855,7 @@ function drawMarks() {
     tag.style.setProperty("--c", color);
     tag.innerHTML = `<b>${numberOf(c)}</b>${c.author ? `<span>${esc(shortName(c.author))}</span>` : ""}`;
     tag.title = title;
-    tag.addEventListener("pointerdown", (ev) => { if (!state.adding) ev.stopPropagation(); });
+    tag.addEventListener("pointerdown", (ev) => { if (!state.adding && !penErases(ev)) ev.stopPropagation(); });
     tag.onclick = pick;
     div.appendChild(tag);
   }
@@ -989,8 +989,14 @@ function select(id, scroll) {
 
 // Dibuja con la herramienta activa. Con "marcador", clic = punto y arrastrar = rectángulo.
 // Funciona con ratón y con el dedo.
+// Botón lateral del lápiz (S Pen de Samsung y similares) o punta de goma: borra mientras
+// se mantiene presionado, con cualquier herramienta. buttons: 2 = botón lateral, 32 = goma.
+const penErases = (ev) => ev.pointerType === "pen" && !!((ev.buttons & 2) || (ev.buttons & 32) || ev.button === 2 || ev.button === 5);
+
 function onPagePointerDown(ev) {
-  if (!state.adding) return;
+  state.lastPointer = ev.pointerType;
+  const penEraser = penErases(ev) && !!state.pdf && !state.readOnly;
+  if (!state.adding && !penEraser) return;
   ev.preventDefault();
   const div = ev.currentTarget;
   const svg = div.querySelector("svg.shapes");
@@ -998,7 +1004,7 @@ function onPagePointerDown(ev) {
   const r = div.getBoundingClientRect();
   const fx = (x) => Math.min(1, Math.max(0, (x - r.left) / r.width));
   const fy = (y) => Math.min(1, Math.max(0, (y - r.top) / r.height));
-  const tool = state.tool;
+  const tool = penEraser ? "eraser" : state.tool;
   state.drawing = true;
   if (tool === "eraser") {
     const page = +div.dataset.page, gone = new Set();
@@ -1012,11 +1018,12 @@ function onPagePointerDown(ev) {
     };
     const end = () => {
       state.drawing = false;
+      state.erasedAt = Date.now();   // evita que el clic al soltar abra "¿Borrar este trazo?"
       div.removeEventListener("pointermove", rub); div.removeEventListener("pointerup", end); div.removeEventListener("pointercancel", end);
       eraseMany(gone);
     };
     rub(ev);
-    div.setPointerCapture?.(ev.pointerId);
+    safe(() => div.setPointerCapture(ev.pointerId));
     div.addEventListener("pointermove", rub); div.addEventListener("pointerup", end); div.addEventListener("pointercancel", end);
     return;
   }
@@ -1090,7 +1097,7 @@ function onPagePointerDown(ev) {
     $("commentDialog").showModal();
     $("commentText").focus();
   };
-  div.setPointerCapture?.(ev.pointerId);
+  safe(() => div.setPointerCapture(ev.pointerId));
   div.addEventListener("pointermove", move);
   div.addEventListener("pointerup", up);
   div.addEventListener("pointercancel", up);
@@ -1408,6 +1415,8 @@ $("tools").addEventListener("pointerdown", (e) => {
   pressTimer = setTimeout(() => { longPressed = true; openColorPicker(b); }, 450);
 });
 ["pointerup", "pointerleave", "pointercancel"].forEach((t) => $("tools").addEventListener(t, () => clearTimeout(pressTimer)));
+// El botón lateral del lápiz también abre el menú contextual: sobre las páginas se evita.
+$("viewer").addEventListener("contextmenu", (e) => { if (e.target.closest(".page") && (e.pointerType === "pen" || state.lastPointer === "pen")) e.preventDefault(); });
 $("tools").addEventListener("contextmenu", (e) => {
   const b = e.target.closest("[data-tool]"); if (!hasColor(b)) return;
   e.preventDefault(); clearTimeout(pressTimer); longPressed = true; openColorPicker(b);
