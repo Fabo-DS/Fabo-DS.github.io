@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Biblioteca de documentos · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=21">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
@@ -62,19 +62,16 @@
     <h1 id="folderTitle" class="folder-title"></h1>
 
     <div class="toolbar">
-      <div class="search-box">
-        <input id="search" type="search" placeholder="Filtrar o buscar (Enter)…" title="Escribe para filtrar esta carpeta; Enter busca en toda la biblioteca" aria-label="Buscar" enterkeyhint="search">
-        <button id="btnSearch" class="btn ghost" title="Buscar en toda la biblioteca">🔍<span class="lbl"> Buscar</span></button>
-      </div>
-      <select id="statusFilter" aria-label="Filtrar por estado">
-        <option value="">Todos los estados</option>
-      </select>
-      <span class="spacer"></span>
-      <button id="btnOffline" class="btn ghost off-folder" type="button" hidden>📥<span class="lbl"> Guardar carpeta</span></button>
-      <button id="btnIso" class="btn ghost" title="ISO 9001: carpetas estándar, revisión de códigos y permisos" hidden>✓<span class="lbl"> ISO</span></button>
-      <button id="btnNewFolder" class="btn ghost" title="Nueva carpeta" hidden>＋<span class="lbl"> Carpeta</span></button>
-      <label id="btnUpload" class="btn primary" for="fileInput" hidden>⇪ Subir</label>
+      <button id="btnSearchOpen" class="btn ghost search-btn" type="button" title="Buscar (tecla /)" aria-label="Buscar" aria-haspopup="dialog" aria-controls="searchDlg"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span id="searchDot" class="search-dot" hidden></span></button>
+      <span id="filterChip" class="filter-chip" hidden><button id="filterChipEdit" type="button" class="fc-text" title="Cambiar la búsqueda"></button><button id="filterChipClear" type="button" class="fc-x" aria-label="Quitar filtros" title="Quitar filtros">✕</button></span>
+      <span class="tb-right">
+        <button id="btnOffline" class="btn ghost off-folder" type="button" hidden>📥<span class="lbl"> Guardar carpeta</span></button>
+        <button id="btnIso" class="btn ghost" title="Auditoría ISO 9001: carpetas estándar, revisión de códigos y permisos (sólo administradores)" hidden>✓<span class="lbl"> ISO</span></button>
+        <button id="btnAdd" class="btn primary add-btn" type="button" aria-haspopup="menu" aria-controls="addMenu" hidden><span aria-hidden="true" class="add-plus">＋</span> Agregar</button>
+      </span>
       <input id="fileInput" type="file" multiple hidden>
+      <input id="photoInput" type="file" accept="image/*" multiple hidden>
+      <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
       <input id="versionInput" type="file" hidden>
     </div>
 
@@ -116,6 +113,65 @@
       <ul id="uploadList"></ul>
     </aside>
   </main>
+
+  <!-- Búsqueda: se abre con la lupa. Básica (texto) y avanzada (estado, tipo, código, autor y fechas). -->
+  <dialog id="searchDlg" class="search-dlg" aria-labelledby="searchTitle">
+    <form id="searchForm" autocomplete="off">
+      <div id="searchTitle" class="sr">Buscar archivos</div>
+      <div class="sd-input"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        <input id="search" type="search" placeholder="Nombre, código o texto…" aria-label="Buscar" enterkeyhint="search">
+        <button id="searchClose" type="button" class="sd-close" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="sd-scope" role="radiogroup" aria-label="Dónde buscar">
+        <label><input type="radio" name="scope" value="folder" checked><span>Esta carpeta</span></label>
+        <label><input type="radio" name="scope" value="all"><span id="scopeAllLbl">Todo el proyecto</span></label>
+      </div>
+      <details id="advSearch" class="sd-adv">
+        <summary>Búsqueda avanzada</summary>
+        <div class="sd-grid">
+          <label>Estado<select id="statusFilter"><option value="">Todos los estados</option></select></label>
+          <label>Tipo de archivo<select id="typeFilter">
+            <option value="">Todos</option><option value="folder">Carpetas</option><option value="pdf">PDF</option>
+            <option value="word">Word</option><option value="excel">Excel</option><option value="img">Fotos e imágenes</option>
+            <option value="cad">Planos y modelos</option></select></label>
+          <label>Código contiene<input id="codeFilter" placeholder="TO-FS-…" spellcheck="false" autocapitalize="characters"></label>
+          <label>Actualizado por<input id="byFilter" placeholder="Nombre"></label>
+          <label>Desde<input id="fromFilter" type="date"></label>
+          <label>Hasta<input id="toFilter" type="date"></label>
+        </div>
+      </details>
+      <div class="sd-foot">
+        <span id="searchCount" class="muted" aria-live="polite"></span>
+        <button id="searchClear" type="button" class="btn ghost">Limpiar</button>
+        <button id="btnSearch" type="submit" class="btn primary">Buscar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Botón único "Agregar": en el celular sale desde abajo; en pantallas grandes, como menú junto al botón. -->
+  <dialog id="addMenu" class="sheet add-menu" aria-labelledby="addTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head"><div id="addTitle" class="sheet-title">Agregar</div><div id="addWhere" class="muted"></div></div>
+    <ul class="sheet-acts add-acts">
+      <li><button type="button" data-add="folder"><span class="si" aria-hidden="true">📁</span><span class="al"><b>Nueva carpeta</b></span></button></li>
+      <li><button type="button" data-add="upload"><span class="si" aria-hidden="true">📄</span><span class="al"><b>Subir documentos</b><small>PDF y Word se nombran con el código</small></span></button></li>
+      <li><button type="button" data-add="excel"><span class="si" aria-hidden="true">📗</span><span class="al"><b>Crear Excel</b></span></button></li>
+      <li><button type="button" data-add="word"><span class="si" aria-hidden="true">📘</span><span class="al"><b>Crear Word</b><small>Se nombra con el código</small></span></button></li>
+      <li><button type="button" data-add="photo"><span class="si" aria-hidden="true">🖼️</span><span class="al"><b>Subir foto</b></span></button></li>
+      <li><button type="button" data-add="camera"><span class="si" aria-hidden="true">📷</span><span class="al"><b>Sacar foto</b><small>Con fecha, iniciales y marca Absolute Control</small></span></button></li>
+    </ul>
+    <form method="dialog"><button class="sheet-cancel" type="submit">Cancelar</button></form>
+  </dialog>
+
+  <!-- Computador sin cámara del sistema: se usa la cámara web desde la página. -->
+  <dialog id="camDlg" class="projects cam" aria-labelledby="camTitle">
+    <div class="preview-head"><div class="preview-title" id="camTitle">Sacar foto</div><button id="camClose" class="btn" aria-label="Cerrar">✕</button></div>
+    <div class="proj-body">
+      <video id="camVideo" playsinline muted></video>
+      <p id="camMsg" class="muted"></p>
+      <div class="row-actions"><button id="camShot" class="btn primary" type="button">📷 Tomar foto</button></div>
+    </div>
+  </dialog>
 
   <dialog id="preview" class="preview" aria-labelledby="previewTitle">
     <div class="preview-head">
@@ -307,6 +363,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=20"></script>
+  <script type="module" src="app.js?v=21"></script>
 </body>
 </html>
