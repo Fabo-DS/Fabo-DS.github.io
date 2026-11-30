@@ -21,6 +21,25 @@ function loadScript(src) {
   });
 }
 
+// Errores de acquireTokenSilent que se arreglan iniciando sesión de nuevo.
+// "timed_out" aparece cuando el refresh token caducó (24 h en una SPA) y el
+// iframe oculto de renovación falla porque el navegador bloquea cookies de terceros.
+const CODIGOS_INTERACCION = new Set(["timed_out", "monitor_window_timeout", "block_iframe_reload",
+  "no_tokens_found", "refresh_token_expired", "login_required", "consent_required",
+  "interaction_required", "native_account_unavailable"]);
+function necesitaInteraccion(e) {
+  return e instanceof window.msal.InteractionRequiredAuthError || CODIGOS_INTERACCION.has(e && e.errorCode);
+}
+// Evita un bucle de redirecciones si el error se repite al volver de Microsoft.
+function puedeRedirigir() {
+  try {
+    const ultimo = Number(sessionStorage.getItem("absolute.reintentoLogin") || 0);
+    if (Date.now() - ultimo < 60000) return false;
+    sessionStorage.setItem("absolute.reintentoLogin", String(Date.now()));
+  } catch (_) { /* sin sessionStorage */ }
+  return true;
+}
+
 class FallbackMsalAuth {
   async init() {
     if (!window.msal) await loadScript(MSAL_CDN);
@@ -50,7 +69,7 @@ class FallbackMsalAuth {
       const r = await this.pca.acquireTokenSilent({ scopes, account });
       return r.accessToken;
     } catch (e) {
-      if (e instanceof window.msal.InteractionRequiredAuthError) {
+      if (navigator.onLine && necesitaInteraccion(e) && puedeRedirigir()) {
         await this.pca.acquireTokenRedirect({ scopes, account });
         return new Promise(() => {}); // la página se va a redirigir
       }
