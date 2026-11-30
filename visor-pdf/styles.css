@@ -162,3 +162,11 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
   #userName,.brand .badge{display:none}
   .zoom{min-width:36px}
 }
+
+/* Rayado: destacador y lápiz */
+.shape.inkmark{cursor:pointer}
+.shape.inkmark.pending{opacity:.6}
+#tools .sep{width:1px;align-self:stretch;margin:4px 3px;background:var(--line)}
+.ink-sum{padding:8px 12px!important;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:default}
+.ink-sum a{color:var(--accent);cursor:pointer;font-weight:600}
+.ink-sum .hlchip{width:14px;height:10px;border-radius:2px;background:#ffd43b;opacity:.8}

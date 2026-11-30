@@ -633,7 +633,12 @@ function sortComments() {
     (a.created || "").localeCompare(b.created || ""));
 }
 
-const topLevel = () => state.comments.filter((c) => !c.parentId);
+// Rayado (destacador y lápiz): marcas sin texto. No llevan número ni van en la lista;
+// el panel solo dice en qué páginas hay.
+const INK = new Set(["highlight", "ink"]);
+const isInk = (c) => INK.has(c.shape);
+const topLevel = () => state.comments.filter((c) => !c.parentId && !isInk(c));
+const inks = () => state.comments.filter((c) => isInk(c) && inVersion(c));
 const repliesOf = (c) => state.comments.filter((r) => r.parentId === c.id)
   .sort((a, b) => (a.created || "").localeCompare(b.created || ""));
 
@@ -651,7 +656,7 @@ function numberOf(c) { return topLevel().indexOf(c) + 1; }
 // shape: pin (marcador), highlight (destacador amarillo), rect, ellipse, line, arrow, pen (trazo libre).
 // rect/ellipse/pen: x,y,w,h = caja (0–1). line/arrow: x,y = inicio; w,h = desplazamiento (puede ser negativo).
 const SHAPES = {
-  pin: "marcador", highlight: "destacado", rect: "rectángulo", ellipse: "círculo", line: "línea", arrow: "flecha", pen: "trazo libre",
+  pin: "marcador", highlight: "destacado", ink: "lápiz", rect: "rectángulo", ellipse: "círculo", line: "línea", arrow: "flecha", pen: "trazo libre",
 };
 const shapeOf = (c) => c.shape || (c.w > 0 && c.h > 0 ? "rect" : "pin");
 // Sin verdes: el verde indica "resuelto".
@@ -679,8 +684,15 @@ function drawShape(svg, aspect, c, color) {
   const kind = shapeOf(c);
   const add = (el) => { el.setAttribute("vector-effect", "non-scaling-stroke"); g.appendChild(el); return el; };
   const hit = (el) => { el.setAttribute("class", "hit"); el.setAttribute("stroke-width", 14); return add(el); };
-  if (kind === "highlight") {
-    // Destacador: amarillo translúcido, igual para todos; el autor va en la etiqueta.
+  if ((kind === "highlight" || kind === "ink") && c.points?.length) {
+    // Rayado: el grosor escala con la página (sin non-scaling-stroke). Destacador amarillo
+    // translúcido y ancho; lápiz fino del color de su autor.
+    const d = c.points.map(([px, py], i) => `${i ? "L" : "M"}${X(px).toFixed(1)},${Y(py).toFixed(1)}`).join(" ");
+    const hl = kind === "highlight";
+    g.appendChild(svgEl("path", { d, class: hl ? "hl" : "ink", stroke: hl ? "#ffd43b" : color, "stroke-width": hl ? 18 : 2.6, "stroke-opacity": hl ? 0.5 : 1 }));
+    g.appendChild(svgEl("path", { d, class: "hit", "stroke-width": hl ? 18 : 12 }));
+  } else if (kind === "highlight") {
+    // Destacados antiguos (rectángulo).
     const a = { x: X(c.x), y: Y(c.y), width: X(c.w), height: Y(c.h) };
     add(svgEl("rect", { ...a, fill: "#ffd43b", "fill-opacity": 0.45, stroke: "none", class: "hl" })); hit(svgEl("rect", { ...a, stroke: "transparent" }));
   } else if (kind === "rect") {
@@ -704,6 +716,28 @@ function drawShape(svg, aspect, c, color) {
   svg.appendChild(g);
   return g;
 }
+async function eraseInk(c) {
+  if (state.readOnly || state.adding) return;
+  if (!confirm(`¿Borrar este ${c.shape === "highlight" ? "destacado" : "trazo de lápiz"}${c.author ? " de " + c.author : ""}?`)) return;
+  try {
+    await state.store.remove(c.id);
+    state.comments = state.comments.filter((x) => x.id !== c.id);
+    renderList(); drawMarks(); live.notify();
+  } catch (e) { failSave(e); }
+}
+// Guarda un trazo de destacador o lápiz al soltar, sin pedir comentario.
+async function saveInk(p) {
+  const draft = {
+    page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points, status: "Abierto",
+    text: p.shape === "highlight" ? "Destacado" : "Lápiz",
+    docId: state.doc.id, docName: state.doc.name, version: state.doc.version || null,
+  };
+  try {
+    const saved = await state.store.add(draft);
+    state.comments.push(saved);
+    renderList(); drawMarks(); live.notify();
+  } catch (e) { failSave(e); drawMarks(); }
+}
 // Punto donde va la etiqueta (número + autor) de cada forma.
 function anchorOf(c) {
   const k = shapeOf(c);
@@ -714,6 +748,15 @@ function anchorOf(c) {
 function drawMarks() {
   document.querySelectorAll(".pin,.who,.area").forEach((p) => p.remove());
   document.querySelectorAll(".page svg.shapes").forEach((svg) => { svg.innerHTML = ""; });
+  for (const c of inks()) {
+    const div = document.querySelector(`.page[data-page="${c.page}"]`);
+    if (!div) continue;
+    const g = drawShape(div.querySelector("svg.shapes"), +div.dataset.aspect || 1.414, c, authorColor(c.author));
+    g.setAttribute("class", "shape inkmark" + (c.pending ? " pending" : ""));
+    const t = svgEl("title", {}); t.textContent = `${SHAPES[c.shape]}${c.author ? " · " + c.author : ""}${state.readOnly ? "" : " (clic para borrar)"}`; g.appendChild(t);
+    g.addEventListener("pointerdown", (ev) => { if (!state.adding) ev.stopPropagation(); });
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); eraseInk(c); });
+  }
   for (const c of visible()) {
     const div = document.querySelector(`.page[data-page="${c.page}"]`);
     if (!div) continue;
@@ -753,7 +796,15 @@ function renderList() {
   ol.innerHTML = "";
   const list = visible();
   if (!state.doc) { ol.innerHTML = `<li class="empty-list">Abre un documento para ver sus comentarios.</li>`; return; }
-  if (!list.length) { ol.innerHTML = `<li class="empty-list">Sin comentarios. Elige una herramienta de comentario arriba y dibuja sobre la página.</li>`; return; }
+  const inkPages = [...new Set(inks().map((c) => c.page))].sort((a, b) => a - b);
+  if (inkPages.length) {
+    const li = document.createElement("li");
+    li.className = "ink-sum";
+    li.innerHTML = `<span class="hlchip"></span><span>Rayado en pág. ` + inkPages.map((n) => `<a data-page="${n}">${n}</a>`).join(", ") + `</span>`;
+    li.onclick = (ev) => { const n = ev.target.dataset.page; if (n) { goToPage(+n); if (isNarrow()) $("side").classList.remove("open"); } };
+    ol.appendChild(li);
+  }
+  if (!list.length) { ol.insertAdjacentHTML("beforeend", `<li class="empty-list">Sin comentarios. Elige una herramienta de comentario arriba y dibuja sobre la página.</li>`); return; }
   const ro = state.readOnly;
   for (const c of list) {
     const li = document.createElement("li");
@@ -881,7 +932,14 @@ function onPagePointerDown(ev) {
   const round = (v) => +v.toFixed(4);
   const me = auth.account?.name || "Yo";
   let preview = null;
+  const inkTool = tool === "highlight" || tool === "ink" || tool === "inkline";
   const geom = () => {
+    if (inkTool) {
+      const P = tool === "inkline" ? [[x0, y0], [x1, y1]] : pts;
+      const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
+      const mx = Math.min(...xs), my = Math.min(...ys);
+      return { shape: tool === "highlight" ? "highlight" : "ink", x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my, points: P };
+    }
     const kind = tool === "pin" ? "rect" : tool;
     if (kind === "line" || kind === "arrow") return { shape: kind, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     if (kind === "pen") {
@@ -898,7 +956,7 @@ function onPagePointerDown(ev) {
   };
   const move = (e) => {
     x1 = fx(e.clientX); y1 = fy(e.clientY);
-    if (tool === "pen") {
+    if (tool === "pen" || tool === "highlight" || tool === "ink") {
       const [lx, ly] = pts[pts.length - 1];
       if (Math.hypot((x1 - lx) * r.width, (y1 - ly) * r.height) < 3) return;
       pts.push([+x1.toFixed(4), +y1.toFixed(4)]);
@@ -912,6 +970,15 @@ function onPagePointerDown(ev) {
     div.removeEventListener("pointercancel", up);
     const g = geom();
     const size = Math.hypot(g.w * r.width, g.h * r.height);
+    if (inkTool) {
+      // Destacador y lápiz: se guarda al soltar y la herramienta sigue activa.
+      if (size < 4) { preview?.remove(); return; }
+      const P = tool === "inkline" ? g.points : simplify(g.points, 0.0015);
+      saveInk({ page: +div.dataset.page, shape: g.shape, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
+        points: P.map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
+      preview?.remove();
+      return;
+    }
     const small = g.shape === "line" || g.shape === "arrow" || g.shape === "pen"
       ? size < 10 : (Math.abs(g.w) * r.width < 10 || Math.abs(g.h) * r.height < 10);
     let pending;
@@ -926,9 +993,6 @@ function onPagePointerDown(ev) {
     state.pending = { ...pending, page: +div.dataset.page, box: preview };
     $("dlgPage").textContent = `· página ${state.pending.page}${pending.shape !== "pin" ? " · " + SHAPES[pending.shape] : ""}`;
     $("commentText").value = "";
-    // En el destacador el texto es opcional.
-    $("commentText").required = pending.shape !== "highlight";
-    $("commentText").placeholder = pending.shape === "highlight" ? "Nota opcional para lo destacado…" : "Escribe tu comentario…";
     $("commentDialog").showModal();
     $("commentText").focus();
   };
@@ -957,7 +1021,6 @@ $("commentDialog").addEventListener("close", async () => {
   let text = $("commentText").value.trim();
   const p = state.pending; state.pending = null;
   p?.box?.remove();
-  if (p?.shape === "highlight" && !text) text = "Destacado";
   if (dlg.returnValue !== "ok" || !text || !p) return;
   const draft = {
     page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points || null, text,
