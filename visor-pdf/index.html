@@ -22,6 +22,8 @@
     <symbol id="i-zin" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M12 9v6M9 12h6"/></symbol>
     <symbol id="i-hl" viewBox="0 0 24 24"><path d="m9 15 7.5-7.5a2.1 2.1 0 0 0-3-3L6 12l-1 4 4-1Z"/><path d="M4 20h16" stroke="#f5c400" stroke-width="3"/></symbol>
+    <symbol id="i-ink" viewBox="0 0 24 24"><path d="M3 21c3-1 4-4 7-4s2 3 5 3 3-2 4-3"/><path d="m14 4 3 3-7 7H7v-3z"/></symbol>
+    <symbol id="i-inkline" viewBox="0 0 24 24"><path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.6" fill="currentColor"/><circle cx="20" cy="4" r="1.6" fill="currentColor"/></symbol>
     <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/></symbol>
     <symbol id="i-ellipse" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
     <symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19 19 5"/></symbol>
@@ -49,9 +51,12 @@
       <span id="zoomLabel" class="zoom">100%</span>
       <button id="zoomIn" class="btn icon" title="Acercar"><svg class="ic"><use href="#i-zin"/></svg></button>
     </span>
-    <span id="tools" class="grp seg" role="group" aria-label="Comentar">
+    <span id="tools" class="grp seg" role="group" aria-label="Rayar y comentar">
+      <button class="btn icon" data-tool="highlight" title="Destacador amarillo: pinta libre, sin comentario"><svg class="ic"><use href="#i-hl"/></svg></button>
+      <button class="btn icon" data-tool="ink" title="Lápiz libre: escribe o dibuja, sin comentario"><svg class="ic"><use href="#i-ink"/></svg></button>
+      <button class="btn icon" data-tool="inkline" title="Lápiz en línea recta, sin comentario"><svg class="ic"><use href="#i-inkline"/></svg></button>
+      <span class="sep" aria-hidden="true"></span>
       <button id="addModeBtn" class="btn icon" data-tool="pin" title="Comentario: clic en un punto (o arrastra para un rectángulo)"><svg class="ic"><use href="#i-pin"/></svg></button>
-      <button class="btn icon" data-tool="highlight" title="Destacador amarillo: arrastra sobre la zona"><svg class="ic"><use href="#i-hl"/></svg></button>
       <button class="btn icon" data-tool="rect" title="Rectángulo"><svg class="ic"><use href="#i-rect"/></svg></button>
       <button class="btn icon" data-tool="ellipse" title="Círculo o elipse"><svg class="ic"><use href="#i-ellipse"/></svg></button>
       <button class="btn icon" data-tool="line" title="Línea"><svg class="ic"><use href="#i-line"/></svg></button>
