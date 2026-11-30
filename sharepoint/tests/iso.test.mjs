@@ -132,7 +132,10 @@ test("guía Tovaku: avisos", () => {
   assert.deepEqual(kinds(checkFile(cfg, "Informe.pdf", { projectCode: "TOVAKU" })), ["sin-codigo"]);
   assert.deepEqual(kinds(checkFile(cfg, "TO-FS-12.pdf", { projectCode: "TOVAKU" })), ["codigo-invalido"]);
   assert.deepEqual(kinds(checkFile(cfg, "OX-FS-PC027971-7000-AP-INF-0001.pdf", { projectCode: "TOVAKU" })), ["proyecto"]);
-  assert.deepEqual(kinds(checkFile(cfg, "TO-ZZ-PC027971-7777-AP-XXX-0001.pdf", { projectCode: "TOVAKU" })), ["tipo-desconocido", "valor-desconocido", "valor-desconocido"]);
+  assert.deepEqual(kinds(checkFile(cfg, "TO-ZZ-PC027971-7777-AP-XXX-0001.pdf", { projectCode: "TOVAKU" })), ["valor-desconocido", "valor-desconocido"]);
+  // Tipo de documento libre: se acepta un código fuera de la lista (ej. EEC) si son 2 a 8 letras o números.
+  assert.deepEqual(checkFile(cfg, "TO-FS-PC027971-7000-AP-EEC-0001.pdf", { projectCode: "TOVAKU" }).issues, []);
+  assert.deepEqual(kinds(checkFile(cfg, "TO-FS-PC027971-7000-AP-ABCDEFGHI-0001.pdf", { projectCode: "TOVAKU" })), ["codigo-invalido"]);
   assert.deepEqual(kinds(checkFile(cfg, "TO-FS-PC027971-7000-EL-INF-0001.pdf", { projectCode: "TOVAKU", folderPath: "01 Ingeniería/MEC Mecánica" })), ["disciplina"]);
   assert.deepEqual(checkFile(cfg, "TO-FS-PC027971-7000-ME-PLA-0001.pdf", { projectCode: "TOVAKU", folderPath: "01 Ingeniería/MEC Mecánica" }).issues, []);
 });
@@ -143,6 +146,8 @@ test("guía Tovaku: casillas de la pantalla de carga", () => {
   const e = checkValues(cfg, { proyecto: "TO", fase: "", servicio: "PC-02", wbs: "7000", disciplina: "AP", tipo: "INF", correlativo: "12345" });
   assert.deepEqual(Object.keys(e).sort(), ["correlativo", "fase", "servicio"]);
   assert.deepEqual(checkValues(cfg, { proyecto: "TO", fase: "FS", servicio: "PC027971", wbs: "7000", disciplina: "AP", tipo: "INF", correlativo: "1" }), {});
+  assert.deepEqual(checkValues(cfg, { proyecto: "TO", fase: "FS", servicio: "PC027971", wbs: "7000", disciplina: "AP", tipo: "EEC", correlativo: "1" }), {});
+  assert.deepEqual(Object.keys(checkValues(cfg, { proyecto: "TO", fase: "FS", servicio: "PC027971", wbs: "7000", disciplina: "AP", tipo: "E-1", correlativo: "1" })), ["tipo"]);
   const v = { proyecto: "TO", fase: "FS", servicio: "PC027971", wbs: "7000", disciplina: "AP", tipo: "INF" };
   const files = [{ name: "TO-FS-PC027971-7000-AP-INF-0004.pdf" }, { name: "x.pdf", code: "TO-FS-PC027971-7000-AP-INF-0002" }];
   assert.equal(nextNumber(cfg, files, v), 5);

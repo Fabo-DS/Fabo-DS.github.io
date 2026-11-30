@@ -21,6 +21,12 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin alm
 export function segmentControl(sg, value = "", { compact = true, listId = "" } = {}) {
   const v = up(value);
   const ph = sg.placeholder || "Seleccionar";
+  // Lista abierta: se elige de las sugerencias o se escribe otro código.
+  if (sg.opciones && sg.libre) {
+    const id = ensureDatalist(sg);
+    return `<input data-k="${esc(sg.clave)}" aria-label="${esc(sg.etiqueta)}" value="${esc(v)}" placeholder="${compact ? "Elegir o escribir" : esc(sg.etiqueta)}"
+      list="${id}" autocapitalize="characters" spellcheck="false" autocomplete="off"${compact ? ' class="cg-ctl"' : ""}>`;
+  }
   if (sg.opciones) {
     const opt = (o) => `<option value="${esc(o.codigo)}"${o.codigo === v ? " selected" : ""}>${esc(o.codigo)} · ${esc(o.nombre)}</option>`;
     const groups = [];
@@ -36,6 +42,18 @@ export function segmentControl(sg, value = "", { compact = true, listId = "" } =
   const num = sg.tipo === "numero";
   return `<input data-k="${esc(sg.clave)}" aria-label="${esc(sg.etiqueta)}" value="${esc(v)}" placeholder="${esc(num ? sg.placeholder || "####" : ph)}"
     ${num ? 'inputmode="numeric"' : 'autocapitalize="characters"'} spellcheck="false" autocomplete="off"${listId ? ` list="${listId}"` : ""}${compact ? ' class="cg-ctl"' : ""}>`;
+}
+
+// Un <datalist> por segmento de lista abierta, compartido por todas las filas y diálogos.
+function ensureDatalist(sg) {
+  const id = `cg-dl-${sg.clave}`;
+  if (typeof document !== "undefined" && !document.getElementById(id)) {
+    const dl = document.createElement("datalist");
+    dl.id = id;
+    dl.innerHTML = sg.opciones.map((o) => `<option value="${esc(o.codigo)}" label="${esc(o.nombre)}">${esc(o.codigo)} · ${esc(o.nombre)}</option>`).join("");
+    document.body.append(dl);
+  }
+  return id;
 }
 
 const fileIcon = (name) => {

@@ -163,7 +163,7 @@ export function checkValues(cfg, values = {}) {
       const d = sg.digitos || cfg.codigo.digitos;
       if (!/^\d+$/.test(v) || parseInt(v, 10) < 1) errs[sg.clave] = "Solo números (desde 1)";
       else if (v.length > d) errs[sg.clave] = `Máximo ${d} dígitos`;
-    } else if (sg.opciones) {
+    } else if (sg.opciones && !sg.libre) {
       if (!sg.opciones.some((o) => o.codigo === v)) errs[sg.clave] = "No está en la lista";
     } else {
       const pat = sg.patron || "[A-Z0-9]+";
@@ -260,10 +260,10 @@ export function checkFile(cfg, name, ctx = {}) {
     const short = (l) => l.length > 12 ? l.slice(0, 12).map((x) => x.codigo).join(", ") + "…" : l.map((x) => x.codigo).join(", ");
     for (const sg of segments(cfg)) {
       const v = parsed.values[sg.clave];
-      if (sg.opciones && !sg.opciones.some((o) => o.codigo === v)) {
+      if (sg.opciones && !sg.libre && !sg.opciones.some((o) => o.codigo === v)) {
         const kind = sg.clave === "disciplina" ? "disciplina-desconocida" : sg.clave === "tipo" ? "tipo-desconocido" : "valor-desconocido";
         issues.push({ kind, msg: `${sg.etiqueta || sg.clave} ${v} no está en la lista (${short(sg.opciones)}).` });
-      } else if (sg.tipo === "texto" && sg.patron && !new RegExp(`^(?:${sg.patron})$`).test(v)) {
+      } else if ((sg.tipo === "texto" || sg.libre) && sg.patron && !new RegExp(`^(?:${sg.patron})$`).test(v)) {
         issues.push({ kind: "codigo-invalido", msg: `${sg.etiqueta || sg.clave} ${v} no cumple el formato.` });
       } else if (sg.clave === "disciplina" && rules.disciplina && rules.disciplina !== v) {
         issues.push({ kind: "disciplina", msg: `La carpeta es de ${rules.disciplina} y el código dice ${v}.` });

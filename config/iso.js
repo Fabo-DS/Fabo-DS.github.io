@@ -164,7 +164,8 @@ window.ABSOLUTE_ISO = {
           {"codigo": "VC", "nombre": "Ventilación y Climatización"},
           {"codigo": "BI", "nombre": "BIM"},
         ] },
-      { clave: "tipo", etiqueta: "Tipo de documento", tipo: "lista", obligatorio: true, columna: "TipoDocumento",
+      // libre: se puede elegir de la lista o escribir otro código (ej. EEC, que en la guía tiene dos significados).
+      { clave: "tipo", etiqueta: "Tipo de documento", tipo: "lista", libre: true, patron: "[A-Z0-9]{2,8}", obligatorio: true, columna: "TipoDocumento",
         opciones: [
           {"codigo": "ACT", "nombre": "Acta", "grupo": "Tovaku · Documentos"},
           {"codigo": "ADD", "nombre": "Adenda", "grupo": "Tovaku · Documentos"},
@@ -195,7 +196,6 @@ window.ABSOLUTE_ISO = {
           {"codigo": "DIR", "nombre": "Presentaciones al Directorio", "grupo": "Tovaku · Documentos"},
           {"codigo": "EDM", "nombre": "Estudio de Mercado", "grupo": "Tovaku · Documentos"},
           {"codigo": "EDP", "nombre": "Estados de Pago", "grupo": "Tovaku · Documentos"},
-          {"codigo": "EEC", "nombre": "Estudio Económico / Especificación Económica", "grupo": "Tovaku · Documentos"},
           {"codigo": "ELP", "nombre": "Estudio de Mercados Patentamiento", "grupo": "Tovaku · Documentos"},
           {"codigo": "EMT", "nombre": "Estudio de Mercados Targets", "grupo": "Tovaku · Documentos"},
           {"codigo": "EST", "nombre": "Estudio / Estandar", "grupo": "Tovaku · Documentos"},
