@@ -482,7 +482,8 @@ async function openPdf(data, doc) {
   state.doc = doc;
   state.selected = null; state.replyTo = null;
   $("emptyState").hidden = true;
-  $("docName").textContent = doc.name;
+  $("docName").innerHTML = `<span class="dn">${esc(doc.name)}</span>${doc.version ? `<span class="dv">v${esc(doc.version)}</span>` : ""}`;
+  $("docName").title = doc.name + (doc.version ? ` · v${doc.version}` : "");
   $("docMeta").textContent = `${state.pdf.numPages} páginas` + (doc.meta ? ` · ${doc.meta}` : "");
   $("pageCount").textContent = state.pdf.numPages;
   $("pageInput").max = state.pdf.numPages;
@@ -1363,6 +1364,41 @@ $("nextBtn").onclick = () => goToPage(Math.min(state.pdf?.numPages || 1, +$("pag
 $("pageInput").onchange = (e) => goToPage(+e.target.value);
 $("zoomIn").onclick = () => setZoom(state.scale * 1.2);
 $("zoomOut").onclick = () => setZoom(state.scale / 1.2);
+// ---------- Menú ⋮ (modo embebido) ----------
+// Dentro de la vista previa del explorador, las acciones del archivo (propiedades,
+// versiones, subir nueva versión, descargar…) viven aquí y las ejecuta el explorador.
+const MORE_LABELS = {
+  full: "Abrir en pantalla completa", props: "Propiedades", versions: "Versiones",
+  newVersion: "Subir nueva versión", download: "Descargar",
+};
+let moreItems = [];
+if (EMBED && window.parent !== window) {
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.source !== window.parent || !Array.isArray(e.data?.visorMenuItems)) return;
+    moreItems = e.data.visorMenuItems.filter((a) => MORE_LABELS[a]);
+    $("moreBtn").hidden = !moreItems.length;
+  });
+  safe(() => window.parent.postMessage({ visorMenu: "hello" }, location.origin));
+}
+$("moreBtn").onclick = () => {
+  if ($("morePop")) return $("morePop").remove();
+  const pop = document.createElement("div");
+  pop.id = "morePop"; pop.className = "color-pop more-pop"; pop.setAttribute("role", "menu");
+  pop.innerHTML = moreItems.map((a) => `<button type="button" role="menuitem" data-a="${a}">${MORE_LABELS[a]}</button>`).join("");
+  document.body.appendChild(pop);
+  const r = $("moreBtn").getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + "px";
+  pop.style.top = r.bottom + 6 + "px";
+  pop.onclick = (e) => {
+    const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
+    pop.remove();
+    safe(() => window.parent.postMessage({ visorMenu: a }, location.origin));
+  };
+  setTimeout(() => document.addEventListener("pointerdown", function off(e) {
+    if (!pop.contains(e.target) && e.target.closest("#moreBtn") == null) { pop.remove(); document.removeEventListener("pointerdown", off, true); }
+  }, true));
+};
+
 // Mantener presionado (o clic derecho) el destacador o el lápiz abre el selector de color.
 let pressTimer = null, longPressed = false;
 const hasColor = (b) => ["highlight", "ink", "inkline"].includes(b?.dataset.tool);

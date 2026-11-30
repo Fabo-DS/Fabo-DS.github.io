@@ -501,6 +501,7 @@ async function preview(id) {
   frame.hidden = true; frame.src = "about:blank";
   dlg.showModal();
   // PDF: la vista previa es el visor (embebido), así se ven los comentarios desde el inicio.
+  dlg.classList.toggle("embedded", !!vurl);
   if (vurl) {
     frame.src = vurl + "&embed=1"; frame.hidden = false; $("previewMsg").hidden = true;
     return;
@@ -1575,6 +1576,21 @@ function wire() {
   });
   $("btnSearch").addEventListener("click", startSearch);
   $("previewClose").addEventListener("click", () => $("preview").close());
+  // Visor PDF embebido: sus acciones de archivo van en su menú ⋮ y se ejecutan aquí.
+  window.addEventListener("message", (e) => {
+    const frame = $("previewFrame");
+    if (e.origin !== location.origin || e.source !== frame.contentWindow || !e.data?.visorMenu) return;
+    const a = e.data.visorMenu;
+    if (a === "hello") {
+      const items = ["full", "props", "versions", ...($("previewNewVer").hidden ? [] : ["newVersion"]), "download"];
+      return e.source.postMessage({ visorMenuItems: items }, location.origin);
+    }
+    if (a === "props") toggleProps();
+    else if (a === "versions") toggleVersions();
+    else if (a === "newVersion") $("previewNewVer").click();
+    else if (a === "download") $("previewDl").click();
+    else if (a === "full") location.href = $("previewViewer").href;
+  });
   $("previewVersionsBtn").addEventListener("click", toggleVersions);
   $("versionInput").addEventListener("change", (e) => uploadNewVersion(e.target.files[0]));
   $("previewPropsBtn").addEventListener("click", toggleProps);

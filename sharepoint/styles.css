@@ -495,3 +495,12 @@ html.is-offline .off-btn:not(.on), html.is-offline #btnOffline:not(.on) { displa
   .preview.panel-open .preview-main { display: none; }
   .preview.panel-open .versions { flex: 1; max-height: none; border-top: 0; width: auto; }
 }
+
+/* Vista previa con el visor PDF embebido: las acciones van en el menú ⋮ del visor;
+   arriba solo queda el nombre con la versión en una línea y el botón cerrar. */
+.preview.embedded .preview-actions > :not(#previewClose) { display: none !important; }
+.preview.embedded .preview-head { flex-wrap: nowrap; padding-top: 6px; padding-bottom: 6px; }
+.preview.embedded .preview-info { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.preview.embedded .preview-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.preview.embedded #previewMeta { flex: none; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.preview.embedded .preview-actions { flex: none; }
