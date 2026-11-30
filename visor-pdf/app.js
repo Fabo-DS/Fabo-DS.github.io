@@ -152,7 +152,7 @@ function parseTrazo(t) {
   const v = safe(() => JSON.parse(t || "null"));
   if (v && !Array.isArray(v)) return {
     points: v.p || null, color: /^#[0-9a-f]{6}$/i.test(v.c || "") ? v.c : null,
-    width: Number.isFinite(+v.w) && +v.w > 0 && +v.w <= 60 ? +v.w : null,
+    width: Number.isFinite(+v.w) && +v.w > 0 && +v.w <= 100 ? +v.w : null,
   };
   return { points: v, color: null, width: null };
 }
@@ -857,11 +857,17 @@ const INK_COLORS = {
 const colorKey = (tool) => (tool === "inkline" ? "ink" : tool);
 const toolColors = safe(() => JSON.parse(localStorage.getItem("visor.colores") || "{}"), {}) || {};
 const colorOf = (tool) => toolColors[colorKey(tool)] ?? null;
-// Grosor (en milésimas del ancho de la página): fino, medio, grueso, muy grueso.
-const INK_WIDTHS = { highlight: [10, 18, 28, 40], ink: [1.5, 2.6, 4.5, 7] };
+// Grosor (en milésimas del ancho de la página), elegido con un deslizador continuo.
+// La escala es logarítmica para tener mucho detalle en los finos y llegar a muy anchos.
+const INK_RANGE = { highlight: [4, 80, 18], ink: [0.4, 24, 2.6] };   // [mín, máx, por defecto]
+const w2v = (key, w) => { const [a, b] = INK_RANGE[key]; return Math.round(100 * Math.log(w / a) / Math.log(b / a)); };
+const v2w = (key, v) => { const [a, b] = INK_RANGE[key]; return +(a * Math.pow(b / a, v / 100)).toFixed(2); };
+// Libre o recta: vale para el destacador y el lápiz; se recuerda en el equipo.
+let straightMode = safe(() => localStorage.getItem("visor.recto") === "1", false);
 const toolWidths = safe(() => JSON.parse(localStorage.getItem("visor.grosores") || "{}"), {}) || {};
 const widthOf = (tool) => toolWidths[colorKey(tool)] ?? null;
 function paintToolColors() {
+  $("tools").classList.toggle("straight", straightMode);
   document.querySelectorAll('#tools [data-tool="highlight"],#tools [data-tool="ink"],#tools [data-tool="inkline"]').forEach((b) => {
     const c = colorOf(b.dataset.tool) || (b.dataset.tool === "highlight" ? "#ffd43b" : authorColor(auth.account?.name || "Yo"));
     b.style.setProperty("--tc", c);
@@ -874,29 +880,47 @@ function openColorPicker(btn) {
   pop.id = "colorPop"; pop.className = "color-pop";
   pop.innerHTML = `<div class="small muted">${key === "highlight" ? "Color del destacador" : "Color del lápiz"}</div><div class="sw">` +
     INK_COLORS[key].map((c) => `<button type="button" data-c="${c || ""}" class="${(colorOf(tool) || null) === c ? "on" : ""}" title="${c ? c : "Color de autor"}" style="--sc:${c || authorColor(auth.account?.name || "Yo")}">${c ? "" : "A"}</button>`).join("") + `</div>` +
-    `<div class="small muted" style="margin-top:8px">Grosor</div><div class="wd">` +
-    INK_WIDTHS[key].map((w, i) => {
-      const on = (widthOf(tool) ?? INK_WIDTHS[key][1]) === w;
-      const px = key === "highlight" ? 4 + i * 4 : 1.5 + i * 2;
-      return `<button type="button" data-w="${w}" class="${on ? "on" : ""}" title="${["Fino", "Medio", "Grueso", "Muy grueso"][i]}"><i style="height:${px}px;background:${colorOf(tool) || (key === "highlight" ? "#ffd43b" : authorColor(auth.account?.name || "Yo"))}"></i></button>`;
-    }).join("") + `</div>`;
+    `<div class="small muted" style="margin-top:10px">Grosor <b class="wv"></b></div>` +
+    `<svg class="wprev" viewBox="0 0 220 44" aria-hidden="true"><path d="M12 30 C 50 6, 90 40, 120 22 S 190 8, 208 22" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+    `<input class="wsl" type="range" min="0" max="100" step="1" aria-label="Grosor">` +
+    `<div class="small muted" style="margin-top:8px">Trazo</div>` +
+    `<div class="mode" role="group"><button type="button" data-m="free">〰 Libre</button><button type="button" data-m="straight">／ Recta</button></div>`;
   document.body.appendChild(pop);
   const r = btn.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + "px";
   pop.style.top = r.bottom + 6 + "px";
+  // Vista previa: el trazo con el grosor tal como se verá en la página con el zoom actual.
+  const pageW = (document.querySelector(".page")?.getBoundingClientRect().width) || 800;
+  const sl = pop.querySelector(".wsl"), path = pop.querySelector(".wprev path");
+  const paint = () => {
+    const w = widthOf(tool) ?? INK_RANGE[key][2];
+    sl.value = w2v(key, w);
+    path.setAttribute("stroke", colorOf(tool) || (key === "highlight" ? "#ffd43b" : authorColor(auth.account?.name || "Yo")));
+    path.setAttribute("stroke-opacity", key === "highlight" ? 0.5 : 1);
+    path.setAttribute("stroke-width", Math.max(0.6, Math.min(40, (w / 1000) * pageW)));
+    pop.querySelector(".wv").textContent = (w / 1000 * pageW).toFixed(1) + " px";
+    pop.querySelectorAll("[data-m]").forEach((b) => b.classList.toggle("on", (b.dataset.m === "straight") === straightMode));
+    pop.querySelectorAll("[data-c]").forEach((b) => b.classList.toggle("on", (colorOf(tool) || null) === (b.dataset.c || null)));
+  };
+  paint();
+  sl.oninput = () => {
+    toolWidths[key] = v2w(key, +sl.value);
+    safe(() => localStorage.setItem("visor.grosores", JSON.stringify(toolWidths)));
+    paint();
+  };
+  sl.onchange = () => setAdding(true, tool);
   pop.onclick = (e) => {
-    const bw = e.target.closest("[data-w]");
-    if (bw) {   // grosor: se queda abierto para elegir también el color
-      toolWidths[key] = +bw.dataset.w;
-      safe(() => localStorage.setItem("visor.grosores", JSON.stringify(toolWidths)));
-      pop.querySelectorAll("[data-w]").forEach((x) => x.classList.toggle("on", x === bw));
-      setAdding(true, tool);
+    const bm = e.target.closest("[data-m]");
+    if (bm) {
+      straightMode = bm.dataset.m === "straight";
+      safe(() => localStorage.setItem("visor.recto", straightMode ? "1" : "0"));
+      paintToolColors(); paint(); setAdding(true, tool);
       return;
     }
     const b = e.target.closest("[data-c]"); if (!b) return;
     toolColors[key] = b.dataset.c || null;
     safe(() => localStorage.setItem("visor.colores", JSON.stringify(toolColors)));
-    paintToolColors(); pop.remove();
+    paintToolColors(); paint();
     setAdding(true, tool);
   };
   setTimeout(() => document.addEventListener("pointerdown", function off(e) {
@@ -1127,9 +1151,10 @@ function onPagePointerDown(ev) {
   const me = auth.account?.name || "Yo";
   let preview = null;
   const inkTool = tool === "highlight" || tool === "ink" || tool === "inkline";
+  const straight = tool === "inkline" || (inkTool && straightMode);
   const geom = () => {
     if (inkTool) {
-      const P = tool === "inkline" ? [[x0, y0], [x1, y1]] : pts;
+      const P = straight ? [[x0, y0], [x1, y1]] : pts;
       const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
       const mx = Math.min(...xs), my = Math.min(...ys);
       return { shape: tool === "highlight" ? "highlight" : "ink", color: colorOf(tool), width: widthOf(tool), x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my, points: P };
@@ -1167,7 +1192,7 @@ function onPagePointerDown(ev) {
     if (inkTool) {
       // Destacador y lápiz: se guarda al soltar y la herramienta sigue activa.
       if (size < 4) { preview?.remove(); return; }
-      const P = tool === "inkline" ? g.points : simplify(g.points, 0.0015);
+      const P = straight ? g.points : simplify(g.points, 0.0015);
       saveInk({ page: +div.dataset.page, shape: g.shape, color: g.color, width: g.width, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
         points: P.map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
       preview?.remove();

@@ -192,3 +192,13 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 .color-pop .wd button{width:40px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0 6px}
 .color-pop .wd button i{display:block;width:100%;border-radius:4px}
 .color-pop .wd button.on{outline:2px solid var(--accent);border-color:transparent}
+.color-pop{width:244px}
+.color-pop .sw{flex-wrap:wrap}
+.color-pop .wprev{display:block;width:100%;height:44px;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:8px}
+.color-pop .wsl{width:100%;margin:6px 0 0;accent-color:var(--accent)}
+.color-pop .wv{font-weight:600;color:var(--ink)}
+.color-pop .mode{display:flex;margin-top:6px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.color-pop .mode button{flex:1;border:0;background:var(--panel);color:var(--ink);padding:7px 0;cursor:pointer;font:inherit;font-size:13px}
+.color-pop .mode button.on{background:var(--accent);color:var(--accent-ink)}
+/* Modo recta: una rayita diagonal en el destacador y el lápiz */
+#tools.straight [data-tool="highlight"]::before,#tools.straight [data-tool="ink"]::before{content:"／";position:absolute;top:0;right:1px;font-size:9px;font-weight:700;color:var(--accent);line-height:1}
