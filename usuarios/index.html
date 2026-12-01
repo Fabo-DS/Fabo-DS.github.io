@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f4c81">
+  <title>Gestión de usuarios · Absolute</title>
+  <link rel="stylesheet" href="styles.css?v=1">
+  <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
+  <script src="/config/tema.js"></script>
+  <!-- Iconos de línea monocromáticos -->
+  <script src="/compartido/iconos.js"></script>
+  <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js')"></script>
+  <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
+  <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
+  <!-- Logo y botón Inicio, como en los demás módulos -->
+  <script src="/config/marca.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▣</span>
+      <div>
+        <div class="title">Gestión de usuarios</div>
+        <div class="subtitle" id="sub">Conectando…</div>
+      </div>
+    </div>
+    <div class="user">
+      <a class="btn ghost" id="toDocs" href="/sharepoint/explorador.html"><svg class="ic" aria-hidden="true"><use href="#ic-folders"/></svg><span class="lbl"> Gestión documental</span></a>
+      <span id="userName" class="user-name"></span>
+    </div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">Administración</p>
+        <h1>Gestión de usuarios</h1>
+        <p class="lead">Quién entra a la plataforma, con qué rol, en qué proyectos y cuánto ha trabajado con los documentos.</p>
+      </div>
+      <button id="btnAdd" class="btn primary" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Agregar usuario</button>
+    </header>
+
+    <div id="setup" class="setup" hidden></div>
+
+    <section id="panel" hidden>
+      <div class="kpi-head">
+        <h2 class="section-title">Actividad</h2>
+        <div class="seg" role="radiogroup" aria-label="Periodo">
+          <button type="button" role="radio" data-periodo="semana" aria-checked="true">Últimos 7 días</button>
+          <button type="button" role="radio" data-periodo="mes" aria-checked="false">Últimos 30 días</button>
+        </div>
+      </div>
+      <div class="kpis" id="kpis"></div>
+      <p id="actNote" class="note" hidden></p>
+
+      <div class="filters">
+        <label class="search"><svg class="ic" aria-hidden="true"><use href="#ic-search"/></svg>
+          <input id="q" type="search" placeholder="Buscar por nombre o correo" aria-label="Buscar usuario"></label>
+        <select id="fRol" aria-label="Filtrar por rol"><option value="">Todos los roles</option></select>
+        <select id="fProy" aria-label="Filtrar por proyecto"><option value="">Todos los proyectos</option></select>
+        <span id="count" class="muted"></span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="users">
+          <thead>
+            <tr>
+              <th data-sort="nombre">Usuario</th>
+              <th data-sort="rol">Rol</th>
+              <th>Proyectos</th>
+              <th data-sort="subidos" class="num" title="Documentos subidos en el periodo">Subidos</th>
+              <th data-sort="modificados" class="num" title="Documentos modificados (nueva versión o propiedades) en el periodo">Modificados</th>
+              <th data-sort="vistos" class="num" title="Documentos abiertos en el periodo">Vistos</th>
+              <th data-sort="ultima">Última actividad</th>
+              <th><span class="sr">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div id="empty" class="empty" hidden>No hay usuarios que coincidan con el filtro.</div>
+      </div>
+
+      <details class="roles-help">
+        <summary>¿Qué puede hacer cada rol?</summary>
+        <ul id="rolesHelp"></ul>
+      </details>
+    </section>
+  </main>
+
+  <dialog id="userDlg" class="dlg" aria-labelledby="dlgTitle">
+    <form id="userForm" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgTitle">Agregar usuario</h2>
+        <button type="button" class="icon-btn" id="dlgClose" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body">
+        <input type="hidden" name="id">
+        <label>Nombre<input name="nombre" required placeholder="Ana Pérez"></label>
+        <label>Correo de Microsoft 365<input name="correo" type="email" required placeholder="ana.perez@abscontrol.cl"></label>
+        <label>Rol<select name="rol"></select></label>
+        <p id="rolInfo" class="note"></p>
+        <fieldset id="projBox"><legend>Proyectos asignados</legend><div id="projList" class="checks"></div></fieldset>
+        <p id="formMsg" class="note" role="status"></p>
+      </div>
+      <div class="dlg-foot">
+        <button type="button" id="btnRemove" class="btn danger" hidden>Quitar de la plataforma</button>
+        <span class="grow"></span>
+        <button type="button" id="btnCancel" class="btn">Cancelar</button>
+        <button type="submit" class="btn primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="app.js?v=1"></script>
+</body>
+</html>

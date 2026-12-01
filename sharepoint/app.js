@@ -14,6 +14,7 @@ import {
 import { openUploadWizard, segmentControl } from "./carga.js";
 import { blankDocx, blankXlsx, initialsOf, stampPhoto } from "./agregar.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
+import { ActivityLog, MockActivity, ACCIONES } from "./actividad.js";
 import * as off from "/compartido/sin-conexion.js";
 import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "/compartido/pdf-comentarios.js";
 
@@ -38,6 +39,13 @@ const state = {
   offIx: null,         // índice de lo guardado en el equipo (/compartido/sin-conexion.js)
   offJob: null,        // { nombre, hechos, total, cancelar } mientras se guarda una carpeta
 };
+
+// Registro de actividad para las métricas de Gestión de usuarios (/usuarios/). No bloquea ni falla.
+function track(accion, it) {
+  if (!state.activity || !it?.id || it.isFolder) return;
+  state.activity.registrar({ accion, usuario: state.account?.email, proyecto: state.project?.codigo || "",
+    elementoId: it.id, nombre: it.name || "" });
+}
 
 // Lo que puede hacer el usuario en el proyecto activo.
 const can = () => permissions(state.me, state.project);
@@ -119,6 +127,8 @@ async function connectProject() {
   state.libName = drive.name;
   state.tree?.reset(rootLabel());
   $("siteName").textContent = `${site.displayName} · ${drive.name}${folder ? " / " + folder : ""}`;
+  renderPageHead();
+  if (state.me && permissions(state.me, null).manageUsers && usuariosCambiados()) syncProjectGroups().then(() => marcarGruposSincronizados());
 }
 async function switchProject(code) {
   state.project = state.projects.find((p) => p.codigo === code) || null;
@@ -566,6 +576,7 @@ async function preview(id) {
   $("previewNewVer").onclick = () => pickNewVersion(id);
   $("previewNewVer").hidden = !can().upload;
   state.previewId = id;
+  track(ACCIONES.VER, it);
   setPanel(null);
   $("versionsList").innerHTML = "";
   const vurl = viewerUrl(it);
@@ -663,6 +674,7 @@ async function saveProps(e) {
   msg.textContent = "Guardando…";
   try {
     await state.lib.updateFields(it, patch);
+    track(ACCIONES.MODIFICAR, it);
     await refreshAfterChange();
     $("propsMsg").textContent = "✓ Guardado";
   } catch (err) { msg.textContent = "✗ " + err.message; }
@@ -766,7 +778,16 @@ function applyPermissions() {
   }
 }
 
+// Encabezado de la página: mismo tamaño de título que el portal (/plataforma/).
+function renderPageHead() {
+  const p = state.project;
+  $("pageEyebrow").textContent = p ? `Gestión documental · ${p.codigo}` : "Gestión documental";
+  $("pageTitle").textContent = p ? (p.nombre || p.codigo) : (state.libName || "Toda la biblioteca");
+}
+
 function noProjects() {
+  $("pageEyebrow").textContent = "Gestión documental";
+  $("pageTitle").textContent = "Sin proyectos asignados";
   state.tree.reset("Sin proyectos");
   state.items = []; renderBreadcrumb(); renderRows();
   $("siteName").textContent = "Sin proyectos asignados";
@@ -1209,6 +1230,7 @@ async function uploadFiles(files, opts = {}) {
     try {
       const up = await state.lib.upload(folder, upFile, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
       li.querySelector(".muted").textContent = "✓ subido";
+      track(ACCIONES.SUBIR, { id: up?.id, name: upFile.name });
       if (opts.open) officeLink(li, up);
       if (parsed && up?.id) await writeCodeFields(up.id, parsed);
     } catch (e) {
@@ -1233,6 +1255,7 @@ async function uploadAssisted(folder, picked, opts = {}) {
     try {
       const up = await state.lib.upload(folder, upFile, (x) => { bar.style.width = `${Math.round(x * 100)}%`; });
       li.querySelector(".muted").textContent = "✓ subido";
+      track(ACCIONES.SUBIR, { id: up?.id, name: upFile.name });
       if (opts.open) officeLink(li, up);
       if (up?.id) await writeCodeFields(up.id, p.parsed, { Title: p.original, Revision: p.revision });
     } catch (e) {
@@ -1327,6 +1350,7 @@ async function uploadVersionNow(it, file, approved) {
   const bar = li.querySelector(".bar span");
   try {
     const r = await state.lib.uploadVersion(it.id, file, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
+    track(ACCIONES.MODIFICAR, it);
     if (approved) {
       await state.lib.updateFields(it, { [CONFIG.columns.status]: CONFIG.workflow.draft });
       // Para que el historial del control documental quede completo (acción "Nueva revisión iniciada").
@@ -1632,6 +1656,18 @@ async function applyPermissionsPlan() {
 }
 
 // Tras guardar un usuario: si el proyecto activo ya tiene sus grupos, se ponen al día.
+// /usuarios/ guarda la hora del último cambio de usuarios; aquí, la última sincronización por proyecto.
+function usuariosCambiados() {
+  try {
+    const cambio = Number(localStorage.getItem("absolute.usuariosCambiados") || 0);
+    const hecho = Number(localStorage.getItem("absolute.gruposSincronizados." + (state.project?.codigo || "")) || 0);
+    return cambio > hecho;
+  } catch { return false; }
+}
+function marcarGruposSincronizados() {
+  try { localStorage.setItem("absolute.gruposSincronizados." + (state.project?.codigo || ""), String(Date.now())); } catch {}
+}
+
 async function syncProjectGroups() {
   if (!state.project || !permissions(state.me, null).manageUsers) return;
   try {
@@ -2138,11 +2174,13 @@ async function main() {
   if (DEMO) {
     state.registry = new MockProjectRegistry(state.lib, DEMO_PROJECTS);
     state.roles = new MockRoleRegistry(DEMO_USERS);
+    state.activity = new MockActivity(DEMO_USERS);
   } else {
     state.regLib = new GraphLibrary(state.auth); // sólo para llamadas de las listas
     const api = (u, o) => state.regLib.api(u, o);
     state.registry = new ProjectRegistry(api);
     state.roles = new RoleRegistry(api);
+    state.activity = new ActivityLog(api);
   }
   $("siteName").textContent = "Cargando proyectos…";
   // En demo, ?como=<correo> elige el usuario simulado (por defecto el administrador).
@@ -2159,7 +2197,8 @@ async function main() {
   renderProjectSelect();
   applyPermissions();
   loadRequests().then(() => renderRows());
-  $("btnUsers").addEventListener("click", openUsers);
+  // La administración de usuarios ahora es una página propia (/usuarios/).
+  $("btnUsers").addEventListener("click", () => { location.href = "/usuarios/" + (DEMO ? "?demo=1" : ""); });
   $("usersClose").addEventListener("click", () => $("usersDlg").close());
   $("userForm").addEventListener("submit", saveUserForm);
   $("userForm").elements.rol.addEventListener("change", () => renderUserProjects([...$("userForm").querySelectorAll("input[name=proyectos]:checked")].map((i) => i.value)));
@@ -2196,8 +2235,11 @@ async function main() {
   }
   state.path = restorePathFromHash();
   load();
-  // Enlace directo desde el portal: ?usuarios=1 abre la administración de usuarios.
-  if (new URLSearchParams(location.search).has("usuarios") && permissions(state.me, null).manageUsers) openUsers();
+  // Enlaces antiguos (?usuarios=1) llevan a la página de Gestión de usuarios.
+  if (new URLSearchParams(location.search).has("usuarios") && permissions(state.me, null).manageUsers) {
+    location.replace("/usuarios/" + (DEMO ? "?demo=1" : ""));
+    return;
+  }
 }
 
 // Modo demo: cambiar de usuario para ver cada rol.

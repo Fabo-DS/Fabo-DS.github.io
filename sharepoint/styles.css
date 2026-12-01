@@ -1,19 +1,19 @@
 :root {
-  --bg: #f5f6f8; --surface: #fff; --text: #1d232b; --muted: #677282; --line: #e2e5ea;
-  --accent: #0f6cbd; --accent-soft: #e6f0fa; --danger: #b3261e;
+  --bg: #f7f8fa; --surface: #fff; --text: #18202a; --muted: #5d6875; --line: #e1e5ea;
+  --accent: #0f4c81; --accent-soft: #edf2f7; --on-accent: #fff; --danger: #b3261e;
   --ok-bg: #e5f4ea; --ok: #1d6b38; --rev-bg: #fff4d6; --rev: #7a5600;
   --draft-bg: #eceff3; --draft: #4a5563; --rej-bg: #fde7e6; --rej: #9b1c16;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --bg: #14171c; --surface: #1c2027; --text: #e7eaee; --muted: #9aa4b2; --line: #2c323b;
-    --accent: #5aa7f0; --accent-soft: #1d3247; --danger: #ff8a80;
+  :root:not([data-theme="light"]) { --bg: #0f141a; --surface: #151c24; --text: #e7ebf0; --muted: #a3adb9; --line: #27313c;
+    --accent: #7fb3e6; --accent-soft: #1a2633; --on-accent: #0f141a; --danger: #ff8a80;
     --ok-bg: #173323; --ok: #7fd49c; --rev-bg: #3a2f10; --rev: #f2cc6b;
     --draft-bg: #2a3039; --draft: #b8c1cc; --rej-bg: #3d1a19; --rej: #ff9b94;
     color-scheme: dark; }
 }
-:root[data-theme="dark"] { --bg: #14171c; --surface: #1c2027; --text: #e7eaee; --muted: #9aa4b2; --line: #2c323b;
-    --accent: #5aa7f0; --accent-soft: #1d3247; --danger: #ff8a80;
+:root[data-theme="dark"] { --bg: #0f141a; --surface: #151c24; --text: #e7ebf0; --muted: #a3adb9; --line: #27313c;
+    --accent: #7fb3e6; --accent-soft: #1a2633; --on-accent: #0f141a; --danger: #ff8a80;
     --ok-bg: #173323; --ok: #7fd49c; --rev-bg: #3a2f10; --rev: #f2cc6b;
     --draft-bg: #2a3039; --draft: #b8c1cc; --rej-bg: #3d1a19; --rej: #ff9b94;
     color-scheme: dark; }
@@ -759,3 +759,22 @@ tr:hover .name-cell .ico .fico { color: var(--text); }
 .fc-x svg.ic, .sd-close svg.ic { width: 16px; height: 16px; }
 .clear-search svg.ic { width: 14px; height: 14px; }
 .iso-tree svg.ic, .missing svg.ic { width: 14px; height: 14px; }
+
+/* ---------- Alineado con el portal (/plataforma/): mismos tonos, cabecera y tamaño de título ---------- */
+body { -webkit-font-smoothing: antialiased; }
+.topbar { padding: 10px 24px; }
+.title { font-size: 1rem; font-weight: 600; letter-spacing: 0.01em; }
+.subtitle { font-size: 0.8rem; }
+.btn { border-radius: 8px; }
+.btn.primary { color: var(--on-accent); }
+.page-head { margin: 8px 0 24px; }
+.page-head .eyebrow { margin: 0; color: var(--muted); font-size: 0.75rem; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; }
+.page-head h1 { margin: 6px 0 0; font-size: 1.9rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2;
+  overflow-wrap: anywhere; }
+.table-wrap, .tree { border-radius: 10px; }
+@media (max-width: 720px) {
+  .topbar { padding: 10px 16px; }
+  .page-head { margin: 4px 0 14px; }
+  .page-head h1 { font-size: 1.5rem; }
+}

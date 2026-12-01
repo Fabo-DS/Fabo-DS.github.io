@@ -25,7 +25,7 @@ export const APLICACIONES = [
     id: "gestion-usuarios",
     titulo: "Gestión de usuarios",
     descripcion: "Usuarios, roles y acceso a cada proyecto.",
-    href: "/sharepoint/explorador.html?usuarios=1",
+    href: "/usuarios/",
     icono: "usuarios",
     soloAdmin: true,
     etiqueta: "Administración",
