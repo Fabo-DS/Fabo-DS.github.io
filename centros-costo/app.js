@@ -1,7 +1,9 @@
 // Centros de costo: proyectos ganados, sus gastos y la utilidad contra lo cotizado y lo adjudicado.
 //
-// Los centros nacen en Cotizaciones al marcar una oferta como Ganada (lista CentrosCosto del sitio Cotizaciones).
-// Aquí se registran sus gastos (lista GastosCC) con el respaldo en la carpeta del proyecto, y se enlaza
+// Los centros nacen en Cotizaciones al marcar una oferta como Ganada. Las listas CentrosCosto y GastosCC y las
+// facturas viven en el sitio de ADMINISTRACIÓN (datos de dinero, ver CLAUDE.md); hasta el 2026-12-01 estaban en el
+// sitio Cotizaciones y un administrador las copia desde aquí (botón "Copiar a Administración").
+// Aquí se registran sus gastos (lista GastosCC) con su respaldo, y se enlaza
 // la carpeta, la cotización, el Word enviado y la gestión documental del proyecto.
 // Modo demo: ?demo=1 (datos simulados, nada se guarda).
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
@@ -373,12 +375,35 @@ async function crearCarpeta(cc, btn) {
 // ---------- inicio ----------
 function renderSetup(estado) {
   const partes = [];
-  if (estado.centros === "missing") partes.push(`<div class="setup-row">Aún no existe la lista de centros de costo. Se crea en <a href="/cotizaciones/">Cotizaciones</a> (botón "Crear listas") y se llena al marcar ofertas como Ganadas.</div>`);
-  if (estado.gastos === "missing") partes.push(`<div class="setup-row"><div><b>Primera vez: falta la lista de gastos.</b> Se crea <b>${esc(cfg.listas.gastos)}</b> en ${esc(state.store.location)} (hace falta ser propietario del sitio).</div>
+  const migrando = !!state.migracion; // mientras falte copiar, el aviso de copia reemplaza a los de "falta la lista"
+  if (estado.centros === "missing" && !migrando) partes.push(`<div class="setup-row">Aún no existe la lista de centros de costo. Se crea en <a href="/cotizaciones/">Cotizaciones</a> (botón "Crear listas") y se llena al marcar ofertas como Ganadas.</div>`);
+  if (estado.gastos === "missing" && !migrando) partes.push(`<div class="setup-row"><div><b>Primera vez: falta la lista de gastos.</b> Se crea <b>${esc(cfg.listas.gastos)}</b> en ${esc(state.store.location)} (hace falta ser propietario del sitio).</div>
       <button class="btn primary" type="button" data-setup="gastos">Crear lista</button></div>`);
   for (const x of state.store.columnasFaltan()) partes.push(`<div class="setup-row err">A la lista <b>${esc(x.lista)}</b> le faltan columnas (${x.columnas.map(esc).join(", ")}) y no pude crearlas. Un propietario del sitio debe entrar a esta página para que se creen solas.</div>`);
-  for (const k of ["centros", "gastos", "cotizaciones"]) if (estado[k] === "error") partes.push(`<div class="setup-row err">No se pudo leer la lista ${esc(cfg.listas[k])}: ${esc(state.store.error(k))}</div>`);
+  for (const k of ["centros", "gastos", "cotizaciones"]) if (estado[k] === "error" && !(migrando && k !== "cotizaciones")) partes.push(`<div class="setup-row err">No se pudo leer la lista ${esc(cfg.listas[k])}: ${esc(state.store.error(k))}</div>`);
+  if (state.migracion) {
+    const m = state.migracion;
+    partes.push(`<div class="setup-row"><div><b>Los centros de costo ahora se guardan en el sitio de administración</b> (${esc(state.store.location)}), que es más privado.
+      En el sitio anterior (${esc(m.sitioAnterior)}) quedan ${m.centros} centro${m.centros === 1 ? "" : "s"} y ${m.gastos} gasto${m.gastos === 1 ? "" : "s"} sin copiar.
+      Se copian con sus facturas y no se borra nada allá.<span id="migProg" class="muted"></span></div>
+      <button class="btn primary" type="button" data-setup="migrar">Copiar a Administración</button></div>`);
+  }
   $("setup").innerHTML = partes.join(""); $("setup").hidden = !partes.length;
+}
+async function migrar(b) {
+  if (!confirm("¿Copiar los centros de costo, gastos y facturas del sitio Cotizaciones al sitio de administración? No se borra nada en el sitio anterior.")) { b.disabled = false; return; }
+  const prog = (t) => { const x = $("migProg"); if (x) x.textContent = " " + t; };
+  try {
+    const r = await state.store.migrar(prog);
+    state.migracion = await state.store.pendientesMigracion();
+    const estado = await state.store.estado();
+    renderSetup(estado);
+    const [centros, gastos] = await Promise.all([state.store.centros(), state.store.gastos()]);
+    Object.assign(state, { centros, gastos, cots: await state.store.cotizaciones().catch(() => state.cots) });
+    render();
+    toast(`Copiados ${r.centros} centros, ${r.gastos} gastos y ${r.archivos} facturas.`);
+    if (r.errores.length) banner("Copiado con avisos: " + r.errores.join(" · "), true);
+  } catch (e) { b.disabled = false; prog(""); banner("No se pudo copiar: " + e.message, true); }
 }
 async function cargarValoresHoy() {
   const monedas = [...new Set(state.centros.map((c) => c.moneda))].filter((x) => x && x !== "CLP");
@@ -414,6 +439,7 @@ function wire() {
   $("setup").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-setup]"); if (!b) return;
     b.disabled = true;
+    if (b.dataset.setup === "migrar") return migrar(b);
     try { await state.store.crearListaGastos(); renderSetup(await state.store.estado()); toast("Lista creada."); }
     catch (err) { b.disabled = false; banner("No se pudo crear la lista: " + err.message, true); }
   });
@@ -446,6 +472,8 @@ async function main() {
   const [who, estado] = await Promise.all([state.roles.whoAmI(state.account).catch(() => null), state.store.estado()]);
   state.me = { email: state.account.email, name: who?.user?.name || state.account.name || state.account.email, role: who?.user?.role };
   state.usuarios = (who?.users || []).map((u) => ({ correo: normEmail(u.correo), nombre: u.nombre || u.correo }));
+  // Sólo un administrador ve (y puede usar) el aviso para copiar los datos del sitio anterior.
+  if (state.me.role === "Administrador") state.migracion = await state.store.pendientesMigracion();
   renderSetup(estado);
   // Por ahora (pedido de Ignacio, 2026-12-01) todos los usuarios de la plataforma ven la utilidad y registran gastos.
   try {

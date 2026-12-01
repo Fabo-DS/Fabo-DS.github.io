@@ -17,9 +17,10 @@ Antes de crear una lista, columna o biblioteca de SharePoint, elige el sitio seg
   columnas nuevas con montos en listas existentes de Tovaku.
 - La ruta del sitio de administración se lee siempre de `window.ABSOLUTE_SITIO_ADMIN.sitio`
   (`/config/sitio-admin.js`). No la escribas a mano en otro archivo y no uses Tovaku como respaldo si falla.
-- Las listas con montos anteriores a esta regla (`Cotizaciones`, `PlantillasCotizacion`, `CentrosCosto`,
-  `GastosCC` en `/sites/Cotizaciones`) siguen ahí hasta que el dueño del proyecto decida moverlas. No muevas ni
-  copies datos entre sitios sin su confirmación explícita.
+- `CentrosCosto` y `GastosCC` (proyectos ganados, gastos) y sus facturas ya están en `/sites/Administracion`
+  (`cfg.sitioCentros` en `cotizaciones/datos.js`; se copiaron desde `/sites/Cotizaciones` con el botón de
+  Centros de costo). `Cotizaciones` y `PlantillasCotizacion` siguen en `/sites/Cotizaciones` hasta que el dueño
+  del proyecto decida moverlas. No muevas ni copies datos entre sitios sin su confirmación explícita.
 - Si no está claro si un dato es financiero, trátalo como financiero.
 
 ## Otras convenciones

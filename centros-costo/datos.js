@@ -3,7 +3,10 @@
 // Parte pura (se prueba con `node --test centros-costo/tests/*.test.mjs`):
 //   CATEGORIAS_GASTO, grupoPresupuesto, convertirGasto, validarGasto, resumenCentro, nivelMargen, tablero.
 // Parte SharePoint:
-//   CentrosStore (listas CentrosCosto y Cotizaciones del sitio Cotizaciones, más la lista nueva GastosCC)
+//   CentrosStore: CentrosCosto y GastosCC en el sitio de ADMINISTRACIÓN (regla del repo, CLAUDE.md: los datos de
+//   dinero no van en Tovaku y se guardan en el sitio más privado); Cotizaciones sigue en su sitio. Los respaldos
+//   (facturas, boletas) se suben a la biblioteca del sitio de administración.
+//   Hasta el 2026-12-01 CentrosCosto y GastosCC estaban en el sitio Cotizaciones: migrar() los copia (no borra nada).
 //   MockCentrosStore (modo ?demo=1)
 //
 // Reglas acordadas con Ignacio (2026-12-01):
@@ -13,14 +16,15 @@
 //     también la equivalencia en pesos chilenos.
 //   - Por ahora todos los usuarios de la plataforma ven la utilidad y registran gastos.
 
-import { CotStore, Lista, calcular, fmtMonto, cotConfig, hoyISO, carpetaProyecto, CFG_DEFAULTS as COT_DEFAULTS } from "../cotizaciones/datos.js";
+import { CotStore, Lista, calcular, fmtMonto, cotConfig, hoyISO, carpetaProyecto, cotACampos, CFG_DEFAULTS as COT_DEFAULTS } from "../cotizaciones/datos.js";
 
 export const CFG_DEFAULTS = {
   ...COT_DEFAULTS,
   listas: { ...COT_DEFAULTS.listas, gastos: "GastosCC" },
   centrosCosto: {
     margenAviso: 15,            // % de margen bajo el cual la utilidad se marca en amarillo (bajo 0, en rojo)
-    carpetaRespaldos: "Gastos", // subcarpeta de la carpeta del proyecto donde se suben facturas y boletas
+    carpetaSitio: "Centros de costo", // carpeta de la biblioteca del sitio de administración con una subcarpeta por centro
+    carpetaRespaldos: "Gastos", // subcarpeta de cada centro donde se suben facturas y boletas
     tipoCambio: { fuente: "https://mindicador.cl/api" },
   },
 };
@@ -129,11 +133,30 @@ export function tablero(centros, gastos, cots = [], { filtro = {}, cfg = CFG_DEF
   return { filas, totales };
 }
 
-// Ruta del respaldo de un gasto: <carpeta del proyecto>/Gastos/<AAAA-MM-DD> <archivo>.
+// Ruta del respaldo de un gasto en la biblioteca del sitio de administración:
+//   Centros de costo/<CC-código - nombre>/Gastos/<AAAA-MM-DD> <archivo>.
+// (La carpeta del proyecto, con sus documentos técnicos, sigue en el sitio Cotizaciones.)
 const limpiar = (x) => String(x || "").replace(/["*:<>?/\\|#%~&{}]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 100);
 export function rutaRespaldo(cc, fecha, nombreArchivo, cfg = CFG_DEFAULTS) {
-  return `${carpetaProyecto(cc, cfg)}/${limpiar(cfg.centrosCosto?.carpetaRespaldos || "Gastos")}/${limpiar(`${fecha} ${nombreArchivo}`)}`;
+  const c = cfg.centrosCosto || {};
+  return [c.carpetaSitio || "Centros de costo", `${cc.codigo} - ${cc.nombre}`, c.carpetaRespaldos || "Gastos", `${fecha} ${nombreArchivo}`].map(limpiar).filter(Boolean).join("/");
 }
+
+// ---------- migración desde el sitio Cotizaciones ----------
+// Clave de un gasto para no copiarlo dos veces (el id cambia al copiarlo de sitio).
+export const claveGasto = (f) => JSON.stringify(["Title", "Centro", "Fecha", "Monto", "Moneda", "Documento", "RegistradoPor"].map((c) => String(f?.[c] ?? "").trim()));
+// Campos de una fila de CentrosCosto/GastosCC copiada al sitio nuevo: mismas columnas; en un gasto, el centro con su id nuevo.
+export function filaCopiada(f, cols, idsCentro = {}) {
+  const out = { Title: f.Title ?? "" };
+  for (const c of cols) if (f[c] != null && f[c] !== "") out[c] = String(f[c]);
+  if (f.CentroId != null && idsCentro[f.CentroId]) {
+    out.CentroId = idsCentro[f.CentroId];
+    if (out.Datos) { const d = parse(out.Datos, null); if (d && "centroId" in d) out.Datos = JSON.stringify({ ...d, centroId: idsCentro[f.CentroId] }); }
+  }
+  return out;
+}
+// Enlace de compartir de Graph para leer un archivo por su URL (https://learn.microsoft.com/graph/api/shares-get).
+export const shareId = (url) => "u!" + btoa(unescape(encodeURIComponent(url))).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
 
 // ---------- SharePoint ----------
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
@@ -146,12 +169,108 @@ export const gastoACampos = (g) => { const { id, creado, ...datos } = g;
     Proveedor: g.proveedor || "", Documento: g.documento || "", Moneda: g.moneda || "", Monto: String(g.monto ?? ""), MontoCLP: String(g.montoCLP ?? ""),
     MontoCentro: String(g.montoCentro ?? ""), Respaldo: g.respaldo?.url || "", RegistradoPor: g.registradoPor || "", Datos: JSON.stringify(datos) }; };
 
+const COLS_CENTROS = ["Codigo", "Cotizacion", "Numero", "Cliente", "Moneda", "Monto", "JefeProyecto", "OrdenCompra", "FechaInicio", "Estado", "Proyecto", { name: "Datos", multi: true }];
+const nombres = (cols) => cols.map((c) => c.name || c);
+
+// Todas las filas de una lista con todos sus campos.
+async function filas(lista) {
+  const list = await lista.list();
+  if (!list) return [];
+  const site = await lista.site(), out = [];
+  let url = `/sites/${site}/lists/${list}/items?$expand=fields&$top=500`;
+  while (url) { const page = await lista.graph(url); out.push(...(page.value || []).map((it) => ({ id: it.id, ...(it.fields || {}) }))); url = page["@odata.nextLink"] || null; }
+  return out;
+}
+
 export class CentrosStore {
   constructor(graph, cfg = centrosConfig()) {
     this.cfg = cfg;
+    this.graph = graph;
     this.cot = new CotStore(graph, cfg);
-    this.gastosL = new Lista(graph, cfg, cfg.listas.gastos, COLS_GASTOS);
-    this.location = this.cot.location;
+    this.gastosL = new Lista(graph, cfg, cfg.listas.gastos, COLS_GASTOS, cfg.sitioCentros);
+    this.location = this.gastosL.location;
+    // Donde estaban antes (sitio Cotizaciones), para copiar los datos.
+    this.anterior = cfg.sitioCentros && cfg.sitioCentros !== cfg.sitio
+      ? { centros: new Lista(graph, cfg, cfg.listas.centros, COLS_CENTROS, cfg.sitio), gastos: new Lista(graph, cfg, cfg.listas.gastos, COLS_GASTOS, cfg.sitio) }
+      : null;
+  }
+  // Cuántas filas quedan en el sitio Cotizaciones que aún no están en el de administración.
+  // { centros, gastos, sitioAnterior } o null si no hay nada que copiar. No lanza.
+  async pendientesMigracion() {
+    if (!this.anterior) return null;
+    try {
+      const [vc, vg, nc, ng] = await Promise.all([filas(this.anterior.centros), filas(this.anterior.gastos), filas(this.cot.l.centros).catch(() => []), filas(this.gastosL).catch(() => [])]);
+      const codigos = new Set(nc.map((f) => String(f.Codigo || "")));
+      const claves = new Set(ng.map(claveGasto));
+      const r = { centros: vc.filter((f) => !codigos.has(String(f.Codigo || ""))).length, gastos: vg.filter((f) => !claves.has(claveGasto(f))).length,
+        sitioAnterior: this.anterior.centros.location };
+      return r.centros || r.gastos ? r : null;
+    } catch (e) { console.warn("No se pudo revisar el sitio anterior de centros de costo", e); return null; }
+  }
+  // Copia CentrosCosto y GastosCC del sitio Cotizaciones al de administración, con sus facturas, y actualiza el
+  // enlace de cada cotización ganada a su centro. No borra nada en el sitio anterior. Se puede repetir: lo que
+  // ya está copiado se salta. progreso(texto). Devuelve { centros, gastos, archivos, yaEstaban, errores: [] }.
+  async migrar(progreso = () => {}) {
+    if (!this.anterior) throw new Error("Los centros de costo ya están en el sitio de administración.");
+    const res = { centros: 0, gastos: 0, archivos: 0, yaEstaban: 0, errores: [] };
+    const destC = this.cot.l.centros, destG = this.gastosL;
+    progreso("Creando las listas en el sitio de administración…");
+    await destC.create(); await destC.asegurarColumnas();
+    await destG.create(); await destG.asegurarColumnas();
+
+    // 1. Centros: mismo código = mismo centro. Guarda id viejo → id nuevo.
+    const [viejos, nuevos] = await Promise.all([filas(this.anterior.centros), filas(destC)]);
+    const porCodigo = new Map(nuevos.map((f) => [String(f.Codigo || ""), f.id]));
+    const ids = {};
+    for (const f of viejos) {
+      const ya = porCodigo.get(String(f.Codigo || ""));
+      if (ya) { ids[f.id] = ya; res.yaEstaban++; continue; }
+      progreso(`Copiando centro ${f.Codigo || f.Title}…`);
+      const r = await destC.add(filaCopiada(f, nombres(COLS_CENTROS)));
+      ids[f.id] = r.id; porCodigo.set(String(f.Codigo || ""), r.id); res.centros++;
+    }
+
+    // 2. Cotizaciones ganadas: su enlace al centro (centroCosto.id) pasa al id nuevo.
+    progreso("Actualizando los enlaces de las cotizaciones…");
+    for (const c of await this.cot.cotizaciones()) {
+      const nuevo = c.centroCosto?.id && ids[c.centroCosto.id];
+      if (!nuevo || nuevo === c.centroCosto.id) continue;
+      try { await this.cot.l.cotizaciones.patch(c.id, { Datos: cotACampos({ ...c, centroCosto: { ...c.centroCosto, id: nuevo } }, this.cfg).Datos }); }
+      catch (e) { res.errores.push(`Cotización ${c.numero}: ${e.message}`); }
+    }
+
+    // 3. Gastos, con su respaldo copiado a la biblioteca del sitio de administración.
+    const [gv, gn] = await Promise.all([filas(this.anterior.gastos), filas(destG)]);
+    const claves = new Set(gn.map(claveGasto));
+    const centrosPorId = Object.fromEntries(viejos.map((f) => [f.id, f]));
+    for (const f of gv) {
+      if (claves.has(claveGasto(f))) { res.yaEstaban++; continue; }
+      progreso(`Copiando gastos… (${res.gastos + 1} de ${gv.length})`);
+      const campos = filaCopiada(f, nombres(COLS_GASTOS), ids);
+      if (f.Respaldo) {
+        try {
+          const datos = parse(campos.Datos, {});
+          const cc = centrosPorId[f.CentroId] || { codigo: f.Centro, nombre: "" };
+          const nombre = datos.respaldo?.nombre || decodeURIComponent(String(f.Respaldo).split("/").pop() || "respaldo").replace(/^\d{4}-\d{2}-\d{2} /, "");
+          const sub = await this._copiarArchivo(f.Respaldo, rutaRespaldo({ codigo: cc.Codigo || cc.codigo, nombre: cc.Title || cc.nombre }, f.Fecha || "", nombre, this.cfg));
+          campos.Respaldo = sub.webUrl;
+          campos.Datos = JSON.stringify({ ...datos, respaldo: { ...(datos.respaldo || {}), nombre, url: sub.webUrl, anterior: f.Respaldo } });
+          res.archivos++;
+        } catch (e) { res.errores.push(`Respaldo de "${f.Title}": ${e.message} (el gasto se copió con el enlace anterior)`); }
+      }
+      await destG.add(campos);
+      claves.add(claveGasto(f)); res.gastos++;
+    }
+    return res;
+  }
+  // Descarga un archivo por su URL de SharePoint y lo sube a la biblioteca del sitio de administración.
+  async _copiarArchivo(url, ruta) {
+    const it = await this.graph(`/shares/${shareId(url)}/driveItem?$select=id,name,@microsoft.graph.downloadUrl`);
+    const dl = it["@microsoft.graph.downloadUrl"];
+    if (!dl) throw new Error("no se pudo leer el archivo");
+    const r = await fetch(dl);
+    if (!r.ok) throw new Error(`descarga ${r.status}`);
+    return this.cot.guardarArchivo(ruta, await r.blob(), this.gastosL);
   }
   // { centros, cotizaciones, gastos: "ok" | "missing" | "error" }
   async estado() {
@@ -185,7 +304,8 @@ export class CentrosStore {
   }
   async quitarGasto(id) { await this.gastosL.remove(id); }
   crearCarpeta(ruta) { return this.cot.crearCarpeta(ruta); }
-  subirArchivo(ruta, archivo) { return this.cot.guardarArchivo(ruta, archivo); }
+  // Facturas y boletas: a la biblioteca del sitio de administración (no a la carpeta del proyecto).
+  subirArchivo(ruta, archivo) { return this.cot.guardarArchivo(ruta, archivo, this.gastosL); }
 }
 
 export class MockCentrosStore {
@@ -196,6 +316,7 @@ export class MockCentrosStore {
   }
   async estado() { return { centros: "ok", cotizaciones: "ok", gastos: "ok" }; }
   error() { return ""; }
+  async pendientesMigracion() { return null; }
   columnasFaltan() { return []; }
   async crearListaGastos() {}
   _put(k, x) { const v = { ...structuredClone(x), id: x.id || this._id() }; this.d[k] = this.d[k].filter((y) => y.id !== v.id).concat(v); return structuredClone(v); }
@@ -206,7 +327,7 @@ export class MockCentrosStore {
   async guardarGasto(g) { return this._put("gastos", { creado: new Date().toISOString(), ...g }); }
   async quitarGasto(id) { this.d.gastos = this.d.gastos.filter((g) => g.id !== id); }
   async crearCarpeta(ruta) { return { webUrl: `https://demo.sharepoint.com/sites/Cotizaciones/Documentos/${encodeURI(ruta)}`, id: "carpeta-demo" }; }
-  async subirArchivo(ruta) { return { webUrl: `https://demo.sharepoint.com/sites/Cotizaciones/Documentos/${encodeURI(ruta)}`, id: "demo" }; }
+  async subirArchivo(ruta) { return { webUrl: `https://demo.sharepoint.com/sites/Administracion/Documentos/${encodeURI(ruta)}`, id: "demo" }; }
 }
 
 export { hoyISO, carpetaProyecto };

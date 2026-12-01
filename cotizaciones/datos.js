@@ -30,9 +30,13 @@ export const CFG_DEFAULTS = {
   plantillaWord: "/cotizaciones/plantilla-absolute.docx",
   carpetaDocumentos: "Ofertas",
 };
+// Sitio donde van las listas con montos de los proyectos ganados (CentrosCosto y GastosCC): el de administración,
+// por la regla del repo (CLAUDE.md). Se lee de /config/sitio-admin.js; sin ese archivo queda vacío y las listas
+// avisan del error en vez de usar otro sitio.
+export const sitioAdmin = () => (typeof window !== "undefined" && window.ABSOLUTE_SITIO_ADMIN?.sitio) || "";
 export function cotConfig() {
   const w = (typeof window !== "undefined" && window.ABSOLUTE_COTIZACIONES) || {};
-  return { ...CFG_DEFAULTS, ...w, listas: { ...CFG_DEFAULTS.listas, ...(w.listas || {}) },
+  return { ...CFG_DEFAULTS, sitioCentros: sitioAdmin(), ...w, listas: { ...CFG_DEFAULTS.listas, ...(w.listas || {}) },
     numeracion: { ...CFG_DEFAULTS.numeracion, ...(w.numeracion || {}) }, proyectos: { ...CFG_DEFAULTS.proyectos, ...(w.proyectos || {}) },
     alertas: { ...CFG_DEFAULTS.alertas, ...(w.alertas || {}) }, empresa: { ...CFG_DEFAULTS.empresa, ...(w.empresa || {}) } };
 }
@@ -399,10 +403,16 @@ export function rutaArchivo(c, nombre, cfg = CFG_DEFAULTS) {
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
 
 // SpList con columnas de varias líneas (las listas de usuarios sólo usan texto de una línea).
+// sitio: ruta del sitio de la lista (por defecto cfg.sitio, el de Cotizaciones).
 export class Lista extends SpList {
-  constructor(graph, cfg, name, cols) {
-    super(graph, cfg.hostname, cfg.sitio, name, cols.map((c) => c.name || c));
+  constructor(graph, cfg, name, cols, sitio = cfg.sitio) {
+    super(graph, cfg.hostname, sitio, name, cols.map((c) => c.name || c));
     this.defs = cols.map((c) => (typeof c === "string" ? { name: c } : c));
+    this.location = `${cfg.hostname}${sitio || ""}`;
+  }
+  async site() {
+    if (!this.sitePath) throw new Error(`No sé en qué sitio está la lista "${this.name}": falta /config/sitio-admin.js.`);
+    return super.site();
   }
   async create() {
     if (await this.list()) return this.listId;
@@ -484,7 +494,9 @@ const equipoDeItem = (it) => { const f = it.fields || {};
 export class CotStore {
   constructor(graph, cfg = cotConfig()) {
     this.cfg = cfg;
-    this.l = Object.fromEntries(Object.entries(COLS).map(([k, cols]) => [k, new Lista(graph, cfg, cfg.listas[k], cols)]));
+    // CentrosCosto (montos de los proyectos ganados) va en el sitio de administración; el resto, en Cotizaciones.
+    this.l = Object.fromEntries(Object.entries(COLS).map(([k, cols]) =>
+      [k, new Lista(graph, cfg, cfg.listas[k], cols, k === "centros" ? cfg.sitioCentros : cfg.sitio)]));
     this.location = `${cfg.hostname}${cfg.sitio}`;
   }
   // { clientes: "ok" | "missing" | "error", ... }
@@ -497,8 +509,9 @@ export class CotStore {
         if (l.status === "ok") await l.asegurarColumnas().catch((e) => console.warn(e));
       } catch (e) {
         out[k] = "error";
-        l.error = e.status === 404 && !l.siteId ? `no encontré el sitio ${this.location} (revisa "sitio" en /config/cotizaciones.js)`
-          : e.status === 403 ? `sin permiso en el sitio ${this.location}` : e.message;
+        const donde = l.location || this.location;
+        l.error = e.status === 404 && !l.siteId ? `no encontré el sitio ${donde} (revisa /config/cotizaciones.js y /config/sitio-admin.js)`
+          : e.status === 403 ? `sin permiso en el sitio ${donde}` : e.message;
       }
     }));
     return Object.fromEntries(Object.keys(this.l).map((k) => [k, out[k]]));
@@ -576,10 +589,11 @@ export class CotStore {
   }
 
   // Sube un archivo a la biblioteca de documentos del sitio (reemplaza si ya existe). Devuelve { webUrl, id }.
-  async guardarArchivo(ruta, blob) {
-    const site = await this.l.cotizaciones.site();
+  // lista: cualquier lista del sitio donde va el archivo (por defecto, el sitio Cotizaciones).
+  async guardarArchivo(ruta, blob, lista = this.l.cotizaciones) {
+    const site = await lista.site();
     const path = ruta.split("/").map(encodeURIComponent).join("/");
-    const r = await this.l.cotizaciones.graph(`/sites/${site}/drive/root:/${path}:/content?@microsoft.graph.conflictBehavior=replace`, {
+    const r = await lista.graph(`/sites/${site}/drive/root:/${path}:/content?@microsoft.graph.conflictBehavior=replace`, {
       method: "PUT", headers: { "Content-Type": blob.type || "application/octet-stream" }, body: blob,
     });
     return { webUrl: r?.webUrl || "", id: r?.id || "" };

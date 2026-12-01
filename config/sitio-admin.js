@@ -14,8 +14,8 @@
  *
  * REGLA DEL PROYECTO (Fabian, 2026-12-01): toda lista o dato NUEVO sobre presupuesto, dinero, costos, precios,
  * gastos, utilidad, facturas o finanzas va en ESTE sitio, nunca en /sites/Tovaku. Ver CLAUDE.md y CONTRIBUTING.md.
- * Las listas con montos anteriores a la regla (Cotizaciones, PlantillasCotizacion, CentrosCosto, GastosCC en
- * /sites/Cotizaciones) siguen donde están hasta que Fabian decida moverlas.
+ * Aquí van CentrosCosto y GastosCC (y las facturas, carpeta "Centros de costo" de la biblioteca), copiadas desde
+ * /sites/Cotizaciones con el botón de Centros de costo. Cotizaciones y PlantillasCotizacion siguen en su sitio.
  *
  * Siguen junto a los documentos del proyecto (sitio Tovaku): ComentariosPDF (visor) e HistorialDocumental
  * (control documental), porque los necesita la gente de cada proyecto. Cotizaciones tiene su propio sitio
