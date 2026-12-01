@@ -1,0 +1,42 @@
+/**
+ * Aplicaciones que muestra el portal (/plataforma/) en la grilla de inicio.
+ *
+ * Para agregar una aplicación nueva, suma un objeto a esta lista:
+ *   id           identificador único (sin espacios)
+ *   titulo       nombre corto que ve el usuario
+ *   descripcion  una línea que explica para qué sirve
+ *   href         dirección de la aplicación en el sitio (o https://... externa)
+ *   icono        nombre de un icono de ICONOS_APP (mismo trazo que /compartido/iconos.js)
+ *   soloAdmin    true = sólo la ven los administradores (rol de /sharepoint/roles.js)
+ *   etiqueta     texto pequeño opcional junto al título (p. ej. "Administración")
+ *
+ * El control documental (/control-documental/) sigue publicado, pero no aparece en el
+ * portal por ahora (pedido 2026-12-01). Para volver a mostrarlo, agrégalo aquí.
+ */
+export const APLICACIONES = [
+  {
+    id: "gestion-documental",
+    titulo: "Gestión documental",
+    descripcion: "Documentos de los proyectos en SharePoint: consulta, carga y revisión.",
+    href: "/sharepoint/explorador.html",
+    icono: "carpetas",
+  },
+  {
+    id: "gestion-usuarios",
+    titulo: "Gestión de usuarios",
+    descripcion: "Usuarios, roles y acceso a cada proyecto.",
+    href: "/sharepoint/explorador.html?usuarios=1",
+    icono: "usuarios",
+    soloAdmin: true,
+    etiqueta: "Administración",
+  },
+];
+
+/** Trazos de los iconos de línea (24×24, stroke currentColor). */
+export const ICONOS_APP = {
+  carpetas:
+    "M8.5 4h3.2l1.6 1.6h5.2A1.5 1.5 0 0 1 20 7.1v6.4a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 7 13.5v-8A1.5 1.5 0 0 1 8.5 4zM4 8.5v9A1.5 1.5 0 0 0 5.5 19H16",
+  usuarios:
+    "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8",
+  flecha: "m9.5 6 6 6-6 6",
+};
