@@ -12,6 +12,8 @@
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa sharepoint/config.js')"></script>
   <!-- Proyectos y su carpeta raíz, compartido con el control documental: define window.ABSOLUTE_PROYECTOS -->
+  <!-- Sitio de administración (listas sensibles); va antes de proyectos.js y roles.js -->
+  <script src="/config/sitio-admin.js" onerror="console.info('Sin /config/sitio-admin.js')"></script>
   <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
   <!-- Usuarios y roles (Visita, Ingeniero, Jefe de proyecto, Administrador): define window.ABSOLUTE_ROLES -->
   <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>

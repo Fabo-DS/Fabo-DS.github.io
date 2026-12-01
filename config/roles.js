@@ -12,12 +12,12 @@
  *   Administrador     Crea usuarios, asigna roles y proyectos, y crea proyectos. Ve todo.
  *
  * Los usuarios se guardan en la lista de SharePoint "UsuariosPlataforma" y las solicitudes de
- * borrado en "SolicitudesBorrado", las dos en el mismo sitio que la lista de Proyectos.
- * Se administran desde el explorador, botón 👥 Usuarios (sólo administradores).
+ * borrado en "SolicitudesBorrado", las dos en el sitio de ADMINISTRACIÓN (/config/sitio-admin.js),
+ * no en el sitio de los proyectos. Se administran desde Gestión de usuarios (/usuarios/).
  */
 window.ABSOLUTE_ROLES = {
-  hostname: "abscontrolcl.sharepoint.com",
-  sitio: "/sites/Tovaku",
+  // El sitio lo define /config/sitio-admin.js (window.ABSOLUTE_SITIO_ADMIN). Sólo pon aquí "sitio"
+  // si quieres que estas listas vivan en otro sitio distinto del de administración.
   listaUsuarios: "UsuariosPlataforma",
   listaSolicitudes: "SolicitudesBorrado",
 

@@ -14,7 +14,7 @@ Arriba a la derecha se elige el proyecto. Cada proyecto apunta a una carpeta ra�
 
 El botón **⚙ Proyectos** abre la lista de proyectos. Para agregar uno basta con un nombre, un código corto (2 a 20 letras, números, `-` o `_`) y la **URL de la carpeta tal como se copia desde el navegador** al abrirla en SharePoint (sirve la vista `…/Forms/AllItems.aspx?id=…`, la URL directa o un enlace de uso compartido). Al guardar se comprueba que la carpeta exista y que el usuario tenga acceso, y se guardan sus ids de Graph, así que el proyecto puede estar en cualquier sitio o biblioteca del tenant. Quitar un proyecto no toca la carpeta ni sus documentos.
 
-Los proyectos se guardan en la lista de SharePoint **`Proyectos`** del sitio `/sites/Tovaku` (configurable en `window.ABSOLUTE_PROYECTOS_LISTA = { hostname, sitio, lista }` dentro de `/config/proyectos.js`). Columnas, todas de texto (nombres internos):
+Los proyectos se guardan en la lista de SharePoint **`Proyectos`** del **sitio de administración** `/sites/Administracion` (ver *Sitio de administración* más abajo; el nombre de la lista está en `window.ABSOLUTE_PROYECTOS_LISTA` dentro de `/config/proyectos.js`). Columnas, todas de texto (nombres internos):
 
 | Columna | Contenido |
 |---|---|
@@ -61,7 +61,7 @@ Cuatro roles, configurados en `/config/roles.js` (`window.ABSOLUTE_ROLES`) y en 
 - Al aprobar una solicitud, el archivo se borra **con la sesión del jefe de proyecto** y va a la papelera de reciclaje del sitio (se puede restaurar).
 - Demo: `explorador.html?demo=1` trae el selector *Actuar como* con un usuario de cada rol (`&como=<correo>` elige uno al abrir).
 
-Listas (en el sitio de `ABSOLUTE_ROLES.sitio`, por defecto `/sites/Tovaku`; todas las columnas de texto):
+Listas (en el **sitio de administración**, `/config/sitio-admin.js`; todas las columnas de texto):
 
 | Lista | Columnas |
 |---|---|
@@ -69,15 +69,24 @@ Listas (en el sitio de `ABSOLUTE_ROLES.sitio`, por defecto `/sites/Tovaku`; toda
 | `SolicitudesBorrado` | `Title` (archivo), `Proyecto`, `BibliotecaId`, `ElementoId`, `Ruta`, `EnlaceWeb`, `Solicitante`, `SolicitanteNombre`, `Motivo`, `Estado` (Pendiente / Aprobada / Rechazada), `ResueltoPor`, `FechaResolucion`, `ComentarioResolucion` |
 | `ActividadDocumentos` | `Title` (documento), `Usuario` (correo), `Accion` (Subido / Modificado / Visto), `Proyecto`, `ElementoId`, `Fecha` (ISO). La escribe Gestión documental y la lee la página Gestión de usuarios (`/usuarios/`) para las métricas de 7 y 30 días. Se crea desde esa página, botón *Activar registro*. |
 
+### Sitio de administración
+
+Desde 2026-12-01 las listas con información sensible (`UsuariosPlataforma`, `SolicitudesBorrado`, `ActividadDocumentos` y `Proyectos`) viven en **`https://abscontrolcl.sharepoint.com/sites/Administracion`** y no en `/sites/Tovaku`, al que entra mucha gente. Se cambia en un solo lugar: `/config/sitio-admin.js` (`window.ABSOLUTE_SITIO_ADMIN.sitio`). Los documentos, `ComentariosPDF` e `HistorialDocumental` siguen en el sitio de cada proyecto.
+
+En Gestión de usuarios (`/usuarios/`), panel **Sitio de administración** (sólo administradores, que deben ser propietarios de ese sitio):
+
+1. **Copiar datos desde /sites/Tovaku**: crea las listas que falten y copia las filas que aún no estén (se puede repetir sin duplicar). No borra nada en Tovaku; las listas antiguas se borran a mano cuando todo esté revisado. Las solicitudes copiadas toman como fecha la del día de la copia.
+2. **Proteger listas**: crea en el sitio los grupos *Plataforma Usuarios* (todos los registrados) y *Plataforma Administradores*, corta la herencia de cada lista y deja: usuarios y proyectos → todos *Leer*, administradores *Editar*; solicitudes → todos *Colaborar sin eliminar*; actividad → todos *Colaborar sin eliminar* pero cada uno sólo ve y edita sus filas (los administradores ven todo). Los propietarios del sitio conservan *Control total*. Al guardar o quitar usuarios, los grupos se actualizan solos.
+
+Así nadie más que los administradores puede editar `UsuariosPlataforma` (antes, cualquiera con edición en Tovaku podía cambiarse el rol), y quien no está registrado ni siquiera puede leerla: entra como Visita sin proyectos. Requiere el permiso delegado **SharePoint › AllSites.FullControl** (el mismo de *Permisos reales por rol*).
+
 ### Permisos en SharePoint (la protección real)
 
 La página es estática y usa la sesión de cada persona con Microsoft Graph, así que los roles **ordenan la interfaz** pero no impiden que alguien con permiso de edición en SharePoint borre desde SharePoint u otra app. Para que los roles se cumplan de verdad, hay que reflejarlos en los permisos del sitio (una vez, como propietario):
 
 1. **Nivel de permiso "Colaborar sin eliminar"**: Configuración del sitio › Permisos del sitio › Niveles de permisos › copiar *Colaborar* y desmarcar *Eliminar elementos* y *Eliminar versiones*.
 2. **Grupos de SharePoint** por proyecto (o uno general): *Visitas* → Lectura; *Ingenieros* → Colaborar sin eliminar; *Jefes de proyecto* → Editar; *Administradores* → Control total. Si cada proyecto tiene distinta gente, romper la herencia en la carpeta del proyecto y dar esos grupos sólo ahí.
-3. **Lista `UsuariosPlataforma`**: romper herencia; todos *Lectura*, sólo administradores *Editar* (si no, cualquiera con edición en el sitio podría cambiarse el rol).
-4. **Lista `SolicitudesBorrado`**: ingenieros y jefes *Colaborar*; visitas *Lectura*.
-5. **Lista `ActividadDocumentos`**: todos los usuarios *Colaborar* (cada uno agrega sus propias filas); sólo administradores la leen desde `/usuarios/`.
+3. **Listas `UsuariosPlataforma`, `SolicitudesBorrado`, `ActividadDocumentos` y `Proyectos`**: las protege el botón *Proteger listas* de `/usuarios/` (ver *Sitio de administración*).
 
 Así, aunque un ingeniero intente borrar fuera de la plataforma, SharePoint se lo impide, y el borrado sólo ocurre cuando el jefe de proyecto aprueba la solicitud. Mantener los grupos al día a mano con lo que dice 👥 Usuarios es el paso pendiente; se puede automatizar con Power Automate (al cambiar un elemento de `UsuariosPlataforma`, agregar o quitar a la persona del grupo correspondiente).
 
