@@ -291,7 +291,7 @@ export function checkFile(cfg, name, ctx = {}) {
 export function formatHint(cfg) {
   const k = cfg.codigo;
   return segments(cfg).map((sg) => sg.tipo === "fijo" ? sg.valor : isNum(sg) ? "0".repeat(sg.digitos || k.digitos)
-    : sg.placeholder || up(sg.clave)).join(k.separador);
+    : sg.formato ? up(sg.formato) : sg.placeholder || up(sg.clave)).join(k.separador);
 }
 
 // Siguiente correlativo libre para un prefijo, mirando nombres y columnas Codigo.
