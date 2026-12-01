@@ -37,10 +37,18 @@ export const ESTADOS = { BORRADOR: "Borrador", ENVIADA: "Enviada", NEGOCIACION: 
 export const ESTADO_LIST = Object.values(ESTADOS);
 export const ABIERTAS = [ESTADOS.BORRADOR, ESTADOS.ENVIADA, ESTADOS.NEGOCIACION];
 export const esAbierta = (c) => ABIERTAS.includes(c.estado);
-export const PERMISOS = { COTIZADOR: "Cotizador", SUPERVISOR: "Supervisor" };
-export const PERMISO_INFO = {
-  Cotizador: "Crea cotizaciones y edita las suyas. Ve todas, crea clientes y usa las plantillas.",
-  Supervisor: "Todo lo del cotizador, edita cualquier cotización y crea o cambia plantillas.",
+// Acceso a Cotizaciones (se asigna en Gestión de usuarios, lista CotizacionesEquipo):
+//   Administrador     ve y edita todo, también las privadas de otros.
+//   Jefe de proyecto  con acceso: ve las de sus clientes asignados (sin clientes = todos), edita las que ve,
+//                     crea clientes y plantillas.
+//   Ingeniero         con acceso: sólo ve las de sus clientes asignados y las suyas; edita sólo las suyas.
+//   Sin acceso        no ve la aplicación.
+// Una cotización privada sólo la ven quien la creó (responsable) y los administradores.
+export const ROLES_COTIZAN = [ROLES.INGENIERO, ROLES.JEFE];
+export const ACCESO_INFO = {
+  [ROLES.INGENIERO]: "Ve sólo las cotizaciones de los clientes asignados y las suyas; edita sólo las suyas.",
+  [ROLES.JEFE]: "Ve las cotizaciones de los clientes asignados (ninguno marcado = todos) y las puede editar; crea clientes y plantillas.",
+  [ROLES.ADMIN]: "Siempre tiene acceso: ve y edita todas, también las privadas.",
 };
 
 // ---------- fechas (texto AAAA-MM-DD, hora local) ----------
@@ -207,7 +215,7 @@ export function plantillaVacia(cfg = CFG_DEFAULTS) {
 export function nuevaDesdePlantilla(pl, { numero = "", responsable = null, hoy = hoyISO(), cfg = CFG_DEFAULTS } = {}) {
   const p = pl || plantillaVacia(cfg);
   return {
-    numero, revision: 0, titulo: "", estado: ESTADOS.BORRADOR, plantillaId: pl?.id || "", plantillaNombre: pl?.nombre || "",
+    numero, revision: 0, titulo: "", estado: ESTADOS.BORRADOR, privada: false, plantillaId: pl?.id || "", plantillaNombre: pl?.nombre || "",
     clienteId: "", clienteNombre: "", contacto: { nombre: "", cargo: "", correo: "", telefono: "" },
     moneda: p.moneda || cfg.monedaPorDefecto, ivaPct: p.ivaPct ?? cfg.iva, descuentoPct: 0,
     validezDias: p.validezDias ?? cfg.validezDias, fechaEmision: hoy, fechaEnvio: "", fechaSeguimiento: "", fechaCierre: "", motivoCierre: "",
@@ -226,13 +234,31 @@ export const textoSeccion = (txt, c) => String(txt || "").replace(/\{cliente\}/g
 // ---------- permisos ----------
 // me: usuario de la plataforma (resolveUser de /sharepoint/roles.js). equipo: filas de CotizacionesEquipo.
 export function permisosCot(me, equipo = []) {
+  const correo = normEmail(me?.email);
   const admin = me?.role === ROLES.ADMIN;
-  const fila = equipo.find((e) => normEmail(e.correo) === normEmail(me?.email));
-  const permiso = admin ? "Administrador" : fila?.permiso || null;
-  const sup = admin || permiso === PERMISOS.SUPERVISOR;
-  return { permiso, ver: !!permiso, crear: !!permiso, editarTodas: sup, plantillas: sup, equipo: admin };
+  const jefe = me?.role === ROLES.JEFE;
+  const fila = equipo.find((e) => normEmail(e.correo) === correo);
+  const acceso = admin || (!!fila && ROLES_COTIZAN.includes(me?.role));
+  // null = todos los clientes
+  const clientes = admin ? null : jefe && !(fila?.clientes || []).length ? null : new Set(fila?.clientes || []);
+  return {
+    correo, admin, jefe, acceso, ver: acceso, crear: acceso, clientes,
+    permiso: !acceso ? null : admin ? "Administrador" : jefe ? "Jefe de proyecto" : "Ingeniero",
+    editarTodas: acceso && (admin || jefe), plantillas: acceso && (admin || jefe), clientesNuevos: acceso && (admin || jefe),
+    privadaPorDefecto: admin || jefe,
+  };
 }
-export const puedeEditar = (perm, cot, correo) => !!perm.crear && (perm.editarTodas || !cot.responsable || normEmail(cot.responsable) === normEmail(correo));
+const esMia = (cot, correo) => !cot.responsable || normEmail(cot.responsable) === normEmail(correo);
+export function puedeVer(perm, cot) {
+  if (!perm.acceso) return false;
+  if (perm.admin) return true;
+  if (esMia(cot, perm.correo)) return true;
+  if (cot.privada) return false;
+  return perm.clientes === null || perm.clientes.has(cot.clienteId);
+}
+export const puedeEditar = (perm, cot, correo = perm.correo) => puedeVer(perm, cot) && (esMia(cot, correo) || perm.editarTodas);
+// Clientes con los que la persona puede trabajar (para la lista y el selector).
+export const clientesVisibles = (perm, clientes) => (perm.clientes === null ? clientes : clientes.filter((c) => c.id && perm.clientes.has(c.id)));
 
 // ---------- clientes ----------
 // Une los clientes de la lista Clientes con los conocidos por los proyectos ({ codigo, nombre }).
@@ -289,7 +315,7 @@ const COLS = {
   clientes: ["Iniciales", "Rut", "Direccion", { name: "Datos", multi: true }, { name: "Logo", multi: true }],
   plantillas: ["Descripcion", { name: "Datos", multi: true }],
   cotizaciones: ["Numero", "Cliente", "Estado", "Moneda", "Total", "Responsable", "FechaEmision", "FechaVencimiento", "FechaSeguimiento", { name: "Datos", multi: true }],
-  equipo: ["Correo", "Permiso", "Telefono"],
+  equipo: ["Correo", "Telefono", "Clientes"],
 };
 
 const clienteDeItem = (it) => {
@@ -312,7 +338,8 @@ export function cotACampos(c, cfg = CFG_DEFAULTS) {
     Total: String(calcular(c, cfg).neto), Responsable: c.responsable || "", FechaEmision: c.fechaEmision || "",
     FechaVencimiento: vencimiento(c), FechaSeguimiento: c.fechaSeguimiento || "", Datos: JSON.stringify(datos) };
 }
-const equipoDeItem = (it) => { const f = it.fields || {}; return { id: it.id, nombre: f.Title || "", correo: normEmail(f.Correo), permiso: f.Permiso || PERMISOS.COTIZADOR, telefono: f.Telefono || "" }; };
+const equipoDeItem = (it) => { const f = it.fields || {};
+  return { id: it.id, nombre: f.Title || "", correo: normEmail(f.Correo), telefono: f.Telefono || "", clientes: String(f.Clientes || "").split(";").map((x) => x.trim()).filter(Boolean) }; };
 
 export class CotStore {
   constructor(graph, cfg = cotConfig()) {
@@ -337,7 +364,7 @@ export class CotStore {
 
   async equipo() { return this.l.equipo.items(equipoDeItem); }
   async guardarMiembro(m) {
-    const f = { Title: m.nombre || m.correo, Correo: normEmail(m.correo), Permiso: m.permiso || PERMISOS.COTIZADOR, Telefono: m.telefono || "" };
+    const f = { Title: m.nombre || m.correo, Correo: normEmail(m.correo), Telefono: m.telefono || "", Clientes: (m.clientes || []).join("; ") };
     if (m.id) { await this.l.equipo.patch(m.id, f); return { ...m, ...f }; }
     const r = await this.l.equipo.add(f); return { ...m, id: r.id };
   }

@@ -6,9 +6,9 @@
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary } from "/sharepoint/graph.js";
 import { ProjectRegistry, clientList } from "/sharepoint/proyectos.js";
-import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail } from "/sharepoint/roles.js";
+import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail, ROLES } from "/sharepoint/roles.js";
 import {
-  cotConfig, CotStore, MockCotStore, ESTADOS, ESTADO_LIST, ABIERTAS, esAbierta, PERMISOS, PERMISO_INFO, CATEGORIAS,
+  cotConfig, CotStore, MockCotStore, ESTADOS, ESTADO_LIST, ABIERTAS, esAbierta, CATEGORIAS, puedeVer, clientesVisibles,
   hoyISO, sumarDias, diasEntre, vencimiento, fmtMonto, calcular, totalItem, itemCuenta, plazoHitos, pagosHitos,
   siguienteNumero, numeroCompleto, validar, alertas, resumen, plantillaVacia, nuevaDesdePlantilla, permisosCot, puedeEditar,
   unirClientes, validarCliente, uid, rutaArchivo,
@@ -31,7 +31,7 @@ const iniciales = (n) => { const p = String(n || "").trim().split(/\s+/); return
 
 const state = {
   store: null, roles: null, account: null, me: null, perm: null,
-  equipo: [], clientes: [], plantillas: [], cots: [], usuarios: [], conocidos: [],
+  equipo: [], clientes: [], plantillas: [], cots: [], todas: [], usuarios: [], conocidos: [],
   hoy: hoyISO(), draft: null, dirty: false, filtros: { q: "", estado: "abiertas", cliente: "", resp: "" },
 };
 
@@ -49,7 +49,14 @@ const opciones = (list, sel, vacio) => (vacio !== undefined ? `<option value="">
   const [v, t] = Array.isArray(o) ? o : [o, o];
   return `<option value="${esc(v)}"${String(v) === String(sel ?? "") ? " selected" : ""}>${esc(t)}</option>`;
 }).join("");
-const equipoOpts = () => state.equipo.map((m) => [m.correo, m.nombre]);
+const equipoOpts = () => {
+  const out = new Map(state.equipo.map((m) => [m.correo, m.nombre]));
+  for (const u of state.usuarios) if (u.rol === ROLES.ADMIN && !out.has(u.correo)) out.set(u.correo, u.nombre);
+  return [...out].sort((a, b) => a[1].localeCompare(b[1], "es"));
+};
+const misClientes = () => clientesVisibles(state.perm, state.clientes);
+// Clientes para el selector de una cotización: los asignados más el que ya tiene (p. ej. una propia de otro cliente).
+const clientesPara = (d) => state.clientes.filter((c) => c.id && (c.id === d.clienteId || misClientes().includes(c)));
 
 // ---------- navegación ----------
 function ruta() {
@@ -80,7 +87,6 @@ function render() {
     else if (vista === "clientes") v.innerHTML = vistaClientes();
     else if (vista === "plantillas") v.innerHTML = vistaPlantillas();
     else if (vista === "plantilla") editorPlantilla(id);
-    else if (vista === "equipo" && state.perm.equipo) v.innerHTML = vistaEquipo();
     else v.innerHTML = vistaResumen();
   } catch (e) { console.error(e); v.innerHTML = `<p class="empty err">${esc(e.message)}</p>`; }
 }
@@ -151,7 +157,7 @@ function vistaLista() {
     const segAtras = esAbierta(c) && c.fechaSeguimiento && c.fechaSeguimiento <= state.hoy;
     return `<tr data-href="#/cotizacion/${esc(c.id)}">
       <td class="c-num">${esc(c.numero)}<span class="muted"> Rev.${esc(c.revision ?? 0)}</span></td>
-      <td class="c-tit"><a href="#/cotizacion/${esc(c.id)}"><b>${esc(c.titulo || "(sin título)")}</b></a><span class="muted">${esc(c.clienteNombre || "Sin cliente")}</span></td>
+      <td class="c-tit"><a href="#/cotizacion/${esc(c.id)}"><b>${esc(c.titulo || "(sin título)")}</b>${c.privada ? `<span class="priv" title="Privada">${ic("lock")}</span>` : ""}</a><span class="muted">${esc(c.clienteNombre || "Sin cliente")}</span></td>
       <td class="c-est">${estadoBadge(c.estado)}</td>
       <td class="num" data-label="Neto">${esc(fmtMonto(t.neto, c.moneda, cfg))}</td>
       <td data-label="Emisión">${esc(fecha(c.fechaEmision))}</td>
@@ -179,7 +185,8 @@ function vistaLista() {
 
 // ---------- clientes ----------
 function vistaClientes() {
-  const cards = state.clientes.map((c, i) => {
+  const cards = misClientes().map((c) => {
+    const i = state.clientes.indexOf(c);
     const n = state.cots.filter((q) => q.clienteId === c.id || (!c.id && q.clienteNombre === c.nombre)).length;
     const k = c.contactos?.find((x) => x.principal) || c.contactos?.[0];
     return `<button class="ccard" type="button" data-cliente="${i}">
@@ -190,8 +197,8 @@ function vistaClientes() {
     </button>`;
   }).join("");
   return `
-    <div class="bar"><p class="muted">Clientes con su logo, datos y contactos. Las iniciales son las mismas del código de documentos.</p>
-      <button class="btn primary" type="button" id="btnNuevoCliente">${ic("plus")} Nuevo cliente</button></div>
+    <div class="bar"><p class="muted">${state.perm.clientes === null ? "Clientes con su logo, datos y contactos. Las iniciales son las mismas del código de documentos." : "Tus clientes asignados. Para trabajar con otro cliente, pide que te lo asignen en Gestión de usuarios."}</p>
+      ${state.perm.clientesNuevos ? `<button class="btn primary" type="button" id="btnNuevoCliente">${ic("plus")} Nuevo cliente</button>` : ""}</div>
     <div class="ccards">${cards || '<p class="empty">Aún no hay clientes.</p>'}</div>`;
 }
 
@@ -287,58 +294,6 @@ function vistaPlantillas() {
     <div class="bar"><p class="muted">Bases para partir cada cotización: secciones obligatorias u opcionales, ítems de precio, moneda, validez e hitos.</p>
       ${puede ? `<a class="btn primary" href="#/plantilla/nueva">${ic("plus")} Nueva plantilla</a>` : ""}</div>
     <div class="pcards">${cards || `<div class="empty">Aún no hay plantillas.${puede ? ' <a href="#/plantilla/nueva">Crea la primera</a>: parte con el formato de la oferta técnico-económica de Absolute.' : ""}</div>`}</div>`;
-}
-
-// ---------- equipo ----------
-function vistaEquipo() {
-  const filas = state.equipo.map((m) => {
-    const n = state.cots.filter((c) => normEmail(c.responsable) === m.correo).length;
-    return `<tr>
-      <td class="c-user"><div class="c-user-in"><span class="avatar" aria-hidden="true">${esc(iniciales(m.nombre))}</span>
-        <span class="who"><b>${esc(m.nombre)}</b><span class="muted">${esc(m.correo)}</span></span></div></td>
-      <td><span class="role" data-permiso="${esc(m.permiso)}">${esc(m.permiso)}</span></td>
-      <td data-label="Teléfono">${esc(m.telefono || "—")}</td>
-      <td class="num" data-label="Cotizaciones">${n}</td>
-      <td class="c-act"><button class="btn ghost sm" type="button" data-miembro="${esc(m.id)}">${ic("pencil")}<span class="lbl"> Editar</span></button></td></tr>`;
-  }).join("");
-  return `
-    <div class="bar"><p class="muted">Quién puede crear cotizaciones. Los administradores de la plataforma siempre pueden.</p>
-      <button class="btn primary" type="button" id="btnAddMiembro">${ic("plus")} Agregar al equipo</button></div>
-    <div class="table-wrap"><table class="grid equipo"><thead><tr><th>Persona</th><th>Permiso</th><th>Teléfono</th><th class="num">Cotizaciones</th><th><span class="sr">Acciones</span></th></tr></thead>
-      <tbody>${filas}</tbody></table>${state.equipo.length ? "" : '<div class="empty">Nadie en el equipo todavía.</div>'}</div>
-    <ul class="ayuda">${Object.entries(PERMISO_INFO).map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(v)}</li>`).join("")}<li>El teléfono aparece en la tabla de contactos del Word.</li></ul>`;
-}
-
-let miembroEditando = null;
-function abrirMiembro(m = null) {
-  miembroEditando = m;
-  const libres = state.usuarios.filter((u) => !state.equipo.some((e) => e.correo === u.correo));
-  $("dlgMiembroT").textContent = m ? `Editar a ${m.nombre}` : "Agregar al equipo";
-  $("miembroBody").innerHTML = `
-    ${m ? "" : `<label>Usuario de la plataforma<select name="usuario">${opciones(libres.map((u) => [u.correo, `${u.nombre} (${u.correo})`]), "", "Otro correo…")}</select></label>`}
-    <label>Nombre<input name="nombre" value="${esc(m?.nombre)}" required></label>
-    <label>Correo de Microsoft 365<input name="correo" type="email" value="${esc(m?.correo)}" required${m ? " readonly" : ""}></label>
-    <label>Permiso<select name="permiso">${opciones(Object.values(PERMISOS), m?.permiso || PERMISOS.COTIZADOR)}</select></label>
-    <label>Teléfono (para el Word)<input name="telefono" value="${esc(m?.telefono)}" inputmode="tel" placeholder="+56 9 …"></label>
-    <p id="miembroMsg" class="note" role="status"></p>`;
-  const sel = $("miembroBody").querySelector("[name=usuario]");
-  sel?.addEventListener("change", () => {
-    const u = state.usuarios.find((x) => x.correo === sel.value), f = $("formMiembro");
-    f.elements.nombre.value = u?.nombre || ""; f.elements.correo.value = u?.correo || "";
-  });
-  $("btnQuitarMiembro").hidden = !m;
-  $("dlgMiembro").showModal();
-}
-async function guardarMiembro(e) {
-  e.preventDefault();
-  const f = $("formMiembro"), msg = $("miembroMsg");
-  const correo = normEmail(f.elements.correo.value);
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) { msg.className = "note err"; msg.textContent = "Escribe un correo válido."; return; }
-  if (!miembroEditando && state.equipo.some((x) => x.correo === correo)) { msg.className = "note err"; msg.textContent = "Esa persona ya está en el equipo."; return; }
-  try {
-    await state.store.guardarMiembro({ id: miembroEditando?.id, nombre: f.elements.nombre.value.trim(), correo, permiso: f.elements.permiso.value, telefono: f.elements.telefono.value.trim() });
-    await recargar("equipo"); $("dlgMiembro").close(); render(); toast("Equipo actualizado.");
-  } catch (err) { msg.className = "note err"; msg.textContent = err.message; }
 }
 
 // ---------- editor común ----------
@@ -469,7 +424,8 @@ function editorCotizacion(id) {
   let d;
   if (id === "nueva") {
     const pl = state.plantillas.find((p) => p.id === P.get("plantilla")) || state.plantillas.find((p) => p.id === sessionStorage.getItem("cot.plantilla")) || null;
-    d = nuevaDesdePlantilla(pl, { numero: siguienteNumero(state.cots, cfg.numeroInicial), responsable: { email: state.me.email, name: miembro(state.me.email)?.nombre || state.me.name }, hoy: state.hoy, cfg });
+    d = nuevaDesdePlantilla(pl, { numero: siguienteNumero(state.todas, cfg.numeroInicial), responsable: { email: state.me.email, name: miembro(state.me.email)?.nombre || state.me.name }, hoy: state.hoy, cfg });
+    d.privada = state.perm.privadaPorDefecto;
     state.dirty = true;
   } else {
     const c = state.cots.find((x) => x.id === id);
@@ -496,8 +452,8 @@ function editorCotizacion(id) {
         <div class="g3">
           ${campo("Proyecto (título)", "titulo", d.titulo, "span2", `required placeholder="Integración de filtros línea B"${ro(d)}`)}
           <div class="g2 sub">${campo("N° oferta", "numero", d.numero, "", `inputmode="numeric"${ro(d)}`)}${campo("Revisión", "revision", d.revision ?? 0, "", `data-num inputmode="numeric"${ro(d)}`)}</div>
-          <label>Cliente<span class="row"><select data-k="clienteId" id="selCliente"${ro(d)}>${opciones(state.clientes.filter((c) => c.id).map((c) => [c.id, c.nombre]), d.clienteId, "Elige un cliente")}</select>
-            <button type="button" class="icon-btn" id="btnClienteNuevo" title="Nuevo cliente" aria-label="Nuevo cliente"${ro(d)}>${ic("plus")}</button></span></label>
+          <label>Cliente<span class="row"><select data-k="clienteId" id="selCliente"${ro(d)}>${opciones(clientesPara(d).map((c) => [c.id, c.nombre]), d.clienteId, "Elige un cliente")}</select>
+            ${state.perm.clientesNuevos ? `<button type="button" class="icon-btn" id="btnClienteNuevo" title="Nuevo cliente" aria-label="Nuevo cliente"${ro(d)}>${ic("plus")}</button>` : ""}</span></label>
           <label>Atención (contacto)<select id="selContacto"${ro(d)}>${opcionesContacto(cl, d.contacto)}</select></label>
           <div class="contacto-info muted" id="contactoInfo">${infoContacto(d.contacto)}</div>
           <label>Preparada por<select data-k="responsable" id="selResp"${ro(d) || (state.perm.editarTodas ? "" : " disabled")}>${opciones(equipoOpts(), d.responsable, "—")}</select></label>
@@ -506,6 +462,8 @@ function editorCotizacion(id) {
           <label>Validez de la oferta<span class="row"><input class="w-num" data-k="validezDias" data-num value="${esc(d.validezDias)}" inputmode="numeric"${ro(d)}><span class="muted" id="vence">días · vence ${esc(fecha(vencimiento(d), true))}</span></span></label>
           <label>Moneda<select data-k="moneda"${ro(d)}>${opciones(cfg.monedas.map((m) => [m.codigo, `${m.codigo} · ${m.nombre}`]), d.moneda)}</select></label>
           <div class="g2 sub">${campo("IVA %", "ivaPct", d.ivaPct, "", `data-num inputmode="decimal"${ro(d)}`)}${campo("Descuento %", "descuentoPct", d.descuentoPct, "", `data-num inputmode="decimal"${ro(d)}`)}</div>
+          ${state.perm.privadaPorDefecto || d.privada ? `<label class="check privada span3"><input type="checkbox" data-k="privada"${d.privada ? " checked" : ""}${ro(d) || (state.perm.admin || normEmail(d.responsable) === state.perm.correo || !d.responsable ? "" : " disabled")}>
+            ${ic("lock")} Privada: sólo la ven ${esc(normEmail(d.responsable) === state.perm.correo || !d.responsable ? "tú" : d.responsableNombre || d.responsable)} y los administradores</label>` : ""}
         </div>
       </section>
       <section class="card" id="sec-secciones"><h2 class="section-title">Contenido de la oferta</h2><div class="sec-body">${htmlSecciones(d)}</div></section>
@@ -562,7 +520,7 @@ function editorCotizacion(id) {
   });
   $("btnClienteNuevo")?.addEventListener("click", () => abrirCliente(null, (c) => {
     d.clienteId = c.id; d.clienteNombre = c.nombre; d.contacto = { ...(c.contactos?.find((x) => x.principal) || c.contactos?.[0] || {}) };
-    $("selCliente").innerHTML = opciones(state.clientes.filter((x) => x.id).map((x) => [x.id, x.nombre]), d.clienteId, "Elige un cliente");
+    $("selCliente").innerHTML = opciones(clientesPara(d).map((x) => [x.id, x.nombre]), d.clienteId, "Elige un cliente");
     $("selContacto").innerHTML = opcionesContacto(c, d.contacto); $("contactoInfo").innerHTML = infoContacto(d.contacto); state.dirty = true;
   }));
   $("sec-seg").addEventListener("click", (e) => {
@@ -631,7 +589,7 @@ function mostrarFaltan(lista) {
 
 async function guardarCot(d, { silencioso = false } = {}) {
   if (!String(d.titulo || "").trim()) { mostrarFaltan(["Falta el título de la cotización."]); return null; }
-  const dup = state.cots.find((c) => c.id !== d.id && String(c.numero) === String(d.numero) && Number(c.revision ?? 0) === Number(d.revision ?? 0));
+  const dup = state.todas.find((c) => c.id !== d.id && String(c.numero) === String(d.numero) && Number(c.revision ?? 0) === Number(d.revision ?? 0));
   if (dup) { mostrarFaltan([`Ya existe la oferta N°${d.numero} Rev.${d.revision ?? 0} (${dup.titulo}).`]); return null; }
   $("edMsg").textContent = "Guardando…";
   try {
@@ -685,7 +643,7 @@ async function descargarWord(d) {
 
 async function nuevaRevision(d) {
   if (state.dirty && !(await guardarCot(d, { silencioso: true }))) return;
-  const max = Math.max(...state.cots.filter((c) => String(c.numero) === String(d.numero)).map((c) => Number(c.revision ?? 0)));
+  const max = Math.max(...state.todas.filter((c) => String(c.numero) === String(d.numero)).map((c) => Number(c.revision ?? 0)));
   const c = { ...structuredClone(limpiar(d)), id: undefined, creado: undefined, revision: max + 1, estado: ESTADOS.BORRADOR, fechaEmision: state.hoy,
     fechaEnvio: "", fechaCierre: "", motivoCierre: "", alertas: [],
     historial: [{ fecha: new Date().toISOString(), usuario: state.me.name, texto: `Revisión ${max + 1} creada desde la Rev.${d.revision ?? 0}` }] };
@@ -813,7 +771,7 @@ async function recargar(...que) {
     equipo: async () => { state.equipo = await s.equipo(); },
     clientes: async () => { state.clientes = unirClientes(await s.clientes(), state.conocidos); },
     plantillas: async () => { state.plantillas = (await s.plantillas()).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")); },
-    cotizaciones: async () => { state.cots = await s.cotizaciones(); },
+    cotizaciones: async () => { state.todas = await s.cotizaciones(); state.cots = state.todas.filter((c) => puedeVer(state.perm, c)); },
   };
   await Promise.all((que.length ? que : Object.keys(tareas)).map((k) => tareas[k]()));
 }
@@ -822,7 +780,7 @@ function renderSetup(estado) {
   const faltan = state.store.faltan();
   const partes = [];
   if (faltan.length) {
-    partes.push(state.perm.equipo
+    partes.push(state.perm.admin
       ? `<div class="setup-row"><div><b>Primera vez: faltan las listas de cotizaciones.</b> Se crean en ${esc(state.store.location)}: ${faltan.map((x) => `<b>${esc(x)}</b>`).join(", ")} (hace falta ser propietario del sitio).</div>
         <button class="btn primary" type="button" data-setup="listas">Crear listas</button></div>`
       : `<div class="setup-row err">Las listas de cotizaciones aún no existen. Pide a un administrador que entre a esta página y las cree.</div>`);
@@ -849,8 +807,6 @@ function wire() {
     const tr = t.closest("tr[data-href]"); if (tr && !t.closest("a")) location.hash = tr.dataset.href;
     const cc = t.closest("[data-cliente]"); if (cc) abrirCliente(state.clientes[Number(cc.dataset.cliente)]);
     if (t.closest("#btnNuevoCliente")) abrirCliente(null);
-    if (t.closest("#btnAddMiembro")) abrirMiembro(null);
-    const mb = t.closest("[data-miembro]"); if (mb) abrirMiembro(state.equipo.find((m) => m.id === mb.dataset.miembro));
   });
   $("formCliente").addEventListener("submit", guardarCliente);
   $("formCliente").addEventListener("click", async (e) => {
@@ -866,11 +822,6 @@ function wire() {
   $("btnQuitarCliente").addEventListener("click", async () => {
     if (!confirm(`¿Eliminar el cliente ${clienteEditando.nombre}? Sus cotizaciones se conservan.`)) return;
     await state.store.quitarCliente(clienteEditando.id); await recargar("clientes"); $("dlgCliente").close(); render();
-  });
-  $("formMiembro").addEventListener("submit", guardarMiembro);
-  $("btnQuitarMiembro").addEventListener("click", async () => {
-    if (!confirm(`¿Quitar a ${miembroEditando.nombre} del equipo de cotizaciones?`)) return;
-    await state.store.quitarMiembro(miembroEditando.id); await recargar("equipo"); $("dlgMiembro").close(); render();
   });
   $("setup").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-setup]"); if (!b) return;
@@ -913,13 +864,13 @@ async function main() {
   renderSetup(estado);
   if (!state.perm.ver) {
     $("sub").textContent = "Sin acceso";
-    $("view").innerHTML = `<div class="empty">Todavía no estás en el equipo de cotizaciones. Pide a un administrador que te agregue en Cotizaciones › Equipo.</div>`;
+    $("head").hidden = true; $("setup").hidden = true;
+    $("view").innerHTML = `<div class="empty">No tienes acceso a Cotizaciones. Un administrador lo asigna en Gestión de usuarios.</div>`;
     return;
   }
   await recargar().catch((e) => banner("No se pudieron leer las cotizaciones: " + e.message, true));
   $("sub").textContent = state.perm.permiso;
   $("tabs").hidden = false;
-  document.querySelector('#tabs [data-tab="equipo"]').hidden = !state.perm.equipo;
   $("btnNueva").hidden = !state.perm.crear || !!state.store.faltan().length;
   render();
 }

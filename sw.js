@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v30";
+const VERSION = "v31";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -78,11 +78,11 @@ const OPCIONALES = [
   "/sharepoint/permisos.js",
   "/sharepoint/actividad.js",
   "/usuarios/",
-  "/usuarios/app.js?v=1",
-  "/usuarios/styles.css?v=1",
+  "/usuarios/app.js?v=2",
+  "/usuarios/styles.css?v=2",
   "/cotizaciones/",
-  "/cotizaciones/app.js?v=2",
-  "/cotizaciones/styles.css?v=2",
+  "/cotizaciones/app.js?v=3",
+  "/cotizaciones/styles.css?v=3",
   "/cotizaciones/datos.js",
   "/cotizaciones/word.js",
   "/cotizaciones/demo.js",

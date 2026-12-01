@@ -1,7 +1,7 @@
 # Cotizaciones
 
 App de la plataforma para crear ofertas técnico-económicas y hacerles seguimiento. Página: `/cotizaciones/`
-(demo sin SharePoint: `/cotizaciones/?demo=1`, y `&como=carlos` para entrar como cotizador).
+(demo sin SharePoint: `/cotizaciones/?demo=1`, y `&como=ana.perez` para entrar como ingeniero con un cliente asignado).
 
 ## Datos (SharePoint, sitio Cotizaciones: `/sites/Cotizaciones`, ver `/config/cotizaciones.js`)
 
@@ -10,13 +10,23 @@ App de la plataforma para crear ofertas técnico-económicas y hacerles seguimie
 | `Clientes` | Nombre, iniciales (las del código de documentos), RUT, dirección; `Datos` (JSON: giro, ciudad, contactos con cargo, teléfono y correo) y `Logo` (imagen reducida). |
 | `PlantillasCotizacion` | Bases: secciones obligatorias u opcionales, ítems de precio (Servicios, Materiales o Equipos, opcionales), hitos, moneda, validez, IVA. |
 | `Cotizaciones` | Número, revisión, cliente, estado, moneda, total neto, responsable, fechas; el resto en `Datos` (JSON). |
-| `CotizacionesEquipo` | Quién puede cotizar: `Cotizador` (crea y edita las suyas) o `Supervisor` (edita todas y las plantillas). Teléfono para el Word. |
+| `CotizacionesEquipo` | Quién puede cotizar, sus clientes asignados (ids separados por `;`) y su teléfono para el Word. Se edita en **Gestión de usuarios**. |
 
 Cada Word que se descarga también se guarda en la biblioteca de documentos del sitio, en
 `Ofertas/<Cliente>/<N° RevX - Proyecto>/`, y la cotización guarda el enlace.
 
 Las listas se crean con el botón **Crear listas** la primera vez que entra un administrador de la plataforma.
-Los administradores siempre tienen acceso; el resto debe estar en el equipo.
+
+## Acceso
+
+Se asigna en **Gestión de usuarios** (sección Cotizaciones del usuario):
+
+- **Administrador**: siempre entra; ve y edita todas, también las privadas.
+- **Jefe de proyecto** con acceso: ve las de sus clientes asignados (ninguno marcado = todos), las edita y crea clientes y plantillas.
+- **Ingeniero** con acceso: debe tener al menos un cliente; ve sólo las de esos clientes y las suyas, y edita sólo las suyas.
+- **Sin acceso** (o Visita): no ve la aplicación ni el ícono en el inicio.
+
+Las cotizaciones que crea un jefe o un administrador nacen **privadas**: sólo las ven quien la preparó y los administradores. Se puede desmarcar.
 
 ## Word con el formato Absolute
 

@@ -323,3 +323,7 @@ table.items tr.excluido td:not(.c-op) { opacity: .5; }
   table.items td.c-act { grid-column: 3; text-align: right; }
   .w-num, .w-un { width: 100% !important; }
 }
+.priv { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--muted); }
+.priv .ic { width: 15px; height: 15px; }
+.editor label.privada { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; white-space: normal; }
+.editor label.privada .ic { width: 16px; height: 16px; }

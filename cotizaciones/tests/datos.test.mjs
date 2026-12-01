@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ESTADOS, calcular, fmtMonto, siguienteNumero, validar, alertas, resumen, nuevaDesdePlantilla, plantillaVacia,
-  plazoHitos, permisosCot, puedeEditar, unirClientes, validarCliente, porCategoria, sumarDias, vencimiento, textoSeccion,
+  plazoHitos, permisosCot, puedeEditar, puedeVer, clientesVisibles, unirClientes, validarCliente, porCategoria, sumarDias, vencimiento, textoSeccion,
 } from "../datos.js";
 import { datosDemo } from "../demo.js";
 
@@ -78,16 +78,51 @@ test("textoSeccion reemplaza {cliente} y {proyecto}", () => {
   assert.equal(textoSeccion("Para {cliente}: “{proyecto}”", { clienteNombre: "Pucobre", titulo: "TT-120" }), "Para Pucobre: “TT-120”");
 });
 
-test("permisos: admin, supervisor, cotizador y sin equipo", () => {
-  const eq = [{ correo: "sup@x.cl", permiso: "Supervisor" }, { correo: "cot@x.cl", permiso: "Cotizador" }];
-  assert.equal(permisosCot({ role: "Administrador", email: "z@x.cl" }, eq).equipo, true);
-  const sup = permisosCot({ role: "Ingeniero", email: "SUP@x.cl" }, eq);
-  assert.ok(sup.plantillas && sup.editarTodas && !sup.equipo);
-  const cot = permisosCot({ role: "Ingeniero", email: "cot@x.cl" }, eq);
-  assert.ok(cot.crear && !cot.plantillas);
-  assert.equal(puedeEditar(cot, { responsable: "cot@x.cl" }, "cot@x.cl"), true);
-  assert.equal(puedeEditar(cot, { responsable: "otro@x.cl" }, "cot@x.cl"), false);
-  assert.equal(permisosCot({ role: "Visita", email: "v@x.cl" }, eq).ver, false);
+test("permisos: acceso desde Gestión de usuarios, clientes asignados y privadas", () => {
+  const eq = [{ correo: "jefe@x.cl", clientes: [] }, { correo: "jefe2@x.cl", clientes: ["c2"] }, { correo: "ing@x.cl", clientes: ["c1"] }, { correo: "vis@x.cl", clientes: ["c1"] }];
+  const admin = permisosCot({ role: "Administrador", email: "z@x.cl" }, []);
+  const jefe = permisosCot({ role: "Jefe de proyecto", email: "JEFE@x.cl" }, eq);
+  const jefe2 = permisosCot({ role: "Jefe de proyecto", email: "jefe2@x.cl" }, eq);
+  const ing = permisosCot({ role: "Ingeniero", email: "ing@x.cl" }, eq);
+  assert.ok(admin.acceso && admin.privadaPorDefecto && admin.clientes === null);
+  assert.ok(jefe.acceso && jefe.plantillas && jefe.editarTodas && jefe.privadaPorDefecto && jefe.clientes === null);
+  assert.ok(ing.acceso && !ing.plantillas && !ing.editarTodas && !ing.privadaPorDefecto);
+  // sin fila en el equipo, o rol sin acceso (Visita), no entra
+  assert.equal(permisosCot({ role: "Ingeniero", email: "otro@x.cl" }, eq).acceso, false);
+  assert.equal(permisosCot({ role: "Jefe de proyecto", email: "otro@x.cl" }, eq).acceso, false);
+  assert.equal(permisosCot({ role: "Visita", email: "vis@x.cl" }, eq).acceso, false);
+
+  const c1 = { clienteId: "c1", responsable: "otro@x.cl" }, c2 = { clienteId: "c2", responsable: "otro@x.cl" };
+  assert.equal(puedeVer(ing, c1), true);
+  assert.equal(puedeVer(ing, c2), false);
+  assert.equal(puedeVer(ing, { clienteId: "c2", responsable: "ing@x.cl" }), true, "las suyas siempre");
+  assert.equal(puedeVer(jefe2, c1), false);
+  assert.equal(puedeVer(jefe, c2), true);
+  assert.equal(puedeEditar(ing, c1), false);
+  assert.equal(puedeEditar(ing, { clienteId: "c1", responsable: "ing@x.cl" }), true);
+  assert.equal(puedeEditar(jefe, c1), true);
+  // privada: sólo quien la creó y los administradores
+  const priv = { clienteId: "c1", responsable: "jefe@x.cl", privada: true };
+  assert.equal(puedeVer(jefe, priv), true);
+  assert.equal(puedeVer(ing, priv), false);
+  assert.equal(puedeVer(jefe2, { ...priv, clienteId: "c2" }), false);
+  assert.equal(puedeVer(admin, priv), true);
+
+  const clientes = [{ id: "c1", nombre: "A" }, { id: "c2", nombre: "B" }, { id: "", nombre: "Sin guardar" }];
+  assert.deepEqual(clientesVisibles(ing, clientes).map((c) => c.id), ["c1"]);
+  assert.equal(clientesVisibles(jefe, clientes).length, 3);
+});
+
+test("demo: cada usuario ve lo suyo", () => {
+  const d = datosDemo(hoy);
+  const ver = (role, email) => { const p = permisosCot({ role, email }, d.equipo); return d.cotizaciones.filter((c) => puedeVer(p, c)).map((c) => c.numero); };
+  assert.equal(ver("Administrador", "admin@absolute.example").length, d.cotizaciones.length);
+  assert.equal(ver("Jefe de proyecto", "jorge.diaz@absolute.example").length, d.cotizaciones.length, "jefe sin clientes = todos");
+  const ana = ver("Ingeniero", "ana.perez@absolute.example");
+  assert.deepEqual(ana.sort(), ["6926", "6929", "6932"], "sólo Pucobre");
+  const carlos = ver("Ingeniero", "carlos.ruiz@absolute.example");
+  assert.deepEqual(carlos.sort(), ["6930", "6932", "6933"], "Tovaku sin la privada, más la suya de Pucobre");
+  assert.deepEqual(ver("Visita", "visita@cliente.example"), []);
 });
 
 test("clientes: une los de los proyectos y valida iniciales repetidas", () => {
