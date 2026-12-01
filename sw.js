@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v39";
+const VERSION = "v40";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -84,7 +84,7 @@ const OPCIONALES = [
   "/usuarios/app.js?v=3",
   "/usuarios/styles.css?v=3",
   "/cotizaciones/",
-  "/cotizaciones/app.js?v=6",
+  "/cotizaciones/app.js?v=7",
   "/cotizaciones/styles.css?v=5",
   "/cotizaciones/datos.js",
   "/cotizaciones/word.js",
@@ -93,7 +93,7 @@ const OPCIONALES = [
   "/cotizaciones/plantilla-absolute.docx",
   "/config/cotizaciones.js",
   "/centros-costo/",
-  "/centros-costo/app.js?v=1",
+  "/centros-costo/app.js?v=2",
   "/centros-costo/styles.css?v=1",
   "/centros-costo/datos.js",
   "/centros-costo/tipo-cambio.js",

@@ -488,9 +488,10 @@ export class CotStore {
     this.location = `${cfg.hostname}${cfg.sitio}`;
   }
   // { clientes: "ok" | "missing" | "error", ... }
+  // Revisa las listas en paralelo (antes iban de a una: unas 15 consultas seguidas antes de mostrar nada).
   async estado() {
     const out = {};
-    for (const [k, l] of Object.entries(this.l)) {
+    await Promise.all(Object.entries(this.l).map(async ([k, l]) => {
       try {
         await l.list(); out[k] = l.status;
         if (l.status === "ok") await l.asegurarColumnas().catch((e) => console.warn(e));
@@ -499,8 +500,8 @@ export class CotStore {
         l.error = e.status === 404 && !l.siteId ? `no encontré el sitio ${this.location} (revisa "sitio" en /config/cotizaciones.js)`
           : e.status === 403 ? `sin permiso en el sitio ${this.location}` : e.message;
       }
-    }
-    return out;
+    }));
+    return Object.fromEntries(Object.keys(this.l).map((k) => [k, out[k]]));
   }
   faltan() { return Object.values(this.l).filter((l) => l.status === "missing").map((l) => l.name); }
   // Columnas que no se pudieron crear: [{ lista, columnas: [...] }].
