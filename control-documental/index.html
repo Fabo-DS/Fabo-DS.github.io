@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="styles.css">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
+  <script src="/compartido/iconos.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa control-documental/config.js')"></script>
   <!-- Proyectos y su carpeta raíz, compartido con el explorador: define window.ABSOLUTE_PROYECTOS -->
@@ -87,7 +88,7 @@
         <div class="code" id="dCode"></div>
         <h2 id="dTitle"></h2>
       </div>
-      <button class="icon-btn" id="btnClose" aria-label="Cerrar">✕</button>
+      <button class="icon-btn" id="btnClose" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
     </div>
     <div class="drawer-body" id="dBody"></div>
   </aside>

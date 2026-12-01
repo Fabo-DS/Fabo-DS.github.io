@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Absolute Docs</title>
-  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="stylesheet" href="styles.css?v=24">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
+  <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
+  <script src="/compartido/iconos.js"></script>
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa sharepoint/config.js')"></script>
   <!-- Proyectos y su carpeta raíz, compartido con el control documental: define window.ABSOLUTE_PROYECTOS -->
@@ -30,9 +32,9 @@
     <div class="project-pick">
       <label for="projectSelect" class="sr">Proyecto</label>
       <select id="projectSelect" hidden></select>
-      <button id="btnProjects" class="btn ghost" title="Agregar o editar proyectos" hidden>⚙<span class="lbl"> Proyectos</span></button>
-      <button id="btnUsers" class="btn ghost" title="Usuarios, roles y proyectos asignados" hidden>👥<span class="lbl"> Usuarios</span></button>
-      <button id="btnRequests" class="btn ghost" title="Solicitudes de borrado" hidden>🗑<span class="lbl"> Solicitudes</span><span id="reqCount" class="count" hidden></span></button>
+      <button id="btnProjects" class="btn ghost" title="Agregar o editar proyectos" hidden><svg class="ic" aria-hidden="true"><use href="#ic-settings"/></svg><span class="lbl"> Proyectos</span></button>
+      <button id="btnUsers" class="btn ghost" title="Usuarios, roles y proyectos asignados" hidden><svg class="ic" aria-hidden="true"><use href="#ic-users"/></svg><span class="lbl"> Usuarios</span></button>
+      <button id="btnRequests" class="btn ghost" title="Solicitudes de borrado" hidden><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg><span class="lbl"> Solicitudes</span><span id="reqCount" class="count" hidden></span></button>
     </div>
     <div class="user">
       <label id="actAsWrap" class="act-as" hidden title="Actuar como (demo)">Demo:
@@ -55,19 +57,19 @@
     <div id="treeBackdrop" class="tree-backdrop"></div>
     <div class="content">
     <div class="crumb-row">
-      <button id="btnTree" class="btn ghost tree-toggle" type="button" aria-controls="tree" title="Mostrar u ocultar el panel de carpetas">🗂<span class="lbl"> Carpetas</span></button>
-      <button id="btnUp" class="btn ghost up-btn" type="button" title="Subir a la carpeta anterior" aria-label="Carpeta anterior" hidden>←</button>
+      <button id="btnTree" class="btn ghost tree-toggle" type="button" aria-controls="tree" title="Mostrar u ocultar el panel de carpetas"><svg class="ic" aria-hidden="true"><use href="#ic-folders"/></svg><span class="lbl"> Carpetas</span></button>
+      <button id="btnUp" class="btn ghost up-btn" type="button" title="Subir a la carpeta anterior" aria-label="Carpeta anterior" hidden><svg class="ic" aria-hidden="true"><use href="#ic-arrow-left"/></svg></button>
       <nav class="breadcrumb" id="breadcrumb" aria-label="Ruta"></nav>
     </div>
     <h1 id="folderTitle" class="folder-title"></h1>
 
     <div class="toolbar">
-      <button id="btnSearchOpen" class="btn ghost search-btn" type="button" title="Buscar (tecla /)" aria-label="Buscar" aria-haspopup="dialog" aria-controls="searchDlg"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span id="searchDot" class="search-dot" hidden></span></button>
-      <span id="filterChip" class="filter-chip" hidden><button id="filterChipEdit" type="button" class="fc-text" title="Cambiar la búsqueda"></button><button id="filterChipClear" type="button" class="fc-x" aria-label="Quitar filtros" title="Quitar filtros">✕</button></span>
+      <button id="btnSearchOpen" class="btn ghost search-btn" type="button" title="Buscar (tecla /)" aria-label="Buscar" aria-haspopup="dialog" aria-controls="searchDlg"><svg class="ic" aria-hidden="true"><use href="#ic-search"/></svg><span id="searchDot" class="search-dot" hidden></span></button>
+      <span id="filterChip" class="filter-chip" hidden><button id="filterChipEdit" type="button" class="fc-text" title="Cambiar la búsqueda"></button><button id="filterChipClear" type="button" class="fc-x" aria-label="Quitar filtros" title="Quitar filtros"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></span>
       <span class="tb-right">
-        <button id="btnOffline" class="btn ghost off-folder" type="button" hidden>📥<span class="lbl"> Guardar carpeta</span></button>
-        <button id="btnIso" class="btn ghost" title="Auditoría ISO 9001: carpetas estándar, revisión de códigos y permisos (sólo administradores)" hidden>✓<span class="lbl"> ISO</span></button>
-        <button id="btnAdd" class="btn primary add-btn" type="button" aria-haspopup="menu" aria-controls="addMenu" hidden><span aria-hidden="true" class="add-plus">＋</span> Agregar</button>
+        <button id="btnOffline" class="btn ghost off-folder" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-offline"/></svg><span class="lbl"> Guardar carpeta</span></button>
+        <button id="btnIso" class="btn ghost" title="Auditoría ISO 9001: carpetas estándar, revisión de códigos y permisos (sólo administradores)" hidden><svg class="ic" aria-hidden="true"><use href="#ic-shield"/></svg><span class="lbl"> ISO</span></button>
+        <button id="btnAdd" class="btn primary add-btn" type="button" aria-haspopup="menu" aria-controls="addMenu" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Agregar</button>
       </span>
       <input id="fileInput" type="file" multiple hidden>
       <input id="photoInput" type="file" accept="image/*" multiple hidden>
@@ -82,7 +84,7 @@
             <option value="name">Nombre</option><option value="modified">Fecha</option>
             <option value="size">Tamaño</option><option value="modifiedBy">Actualizado por</option><option value="status">Estado</option><option value="version">Versión</option>
           </select></label>
-        <button id="sortDir" class="sort-dir" type="button" aria-label="Cambiar el orden">↑</button>
+        <button id="sortDir" class="sort-dir" type="button" aria-label="Cambiar el orden"><svg class="ic" aria-hidden="true"><use href="#ic-arrow-up"/></svg></button>
         <span id="itemCount" class="muted"></span>
       </div>
       <table class="files">
@@ -95,7 +97,7 @@
             <th data-sort="version" class="c-version">Versión</th>
             <th data-sort="status" class="c-status">Estado</th>
             <th data-sort="modifiedBy" class="c-by">Actualizado por</th>
-            <th class="c-cmt" title="Comentarios sin resolver en el visor"><span aria-hidden="true">💬</span><span class="sr">Comentarios sin resolver</span></th>
+            <th class="c-cmt" title="Comentarios sin resolver en el visor"><svg class="ic" aria-hidden="true"><use href="#ic-comment"/></svg><span class="sr">Comentarios sin resolver</span></th>
             <th class="c-more"><span class="sr">Acciones</span></th>
           </tr>
         </thead>
@@ -118,9 +120,9 @@
   <dialog id="searchDlg" class="search-dlg" aria-labelledby="searchTitle">
     <form id="searchForm" autocomplete="off">
       <div id="searchTitle" class="sr">Buscar archivos</div>
-      <div class="sd-input"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <div class="sd-input"><svg class="ic" aria-hidden="true"><use href="#ic-search"/></svg>
         <input id="search" type="search" placeholder="Nombre, código o texto…" aria-label="Buscar" enterkeyhint="search">
-        <button id="searchClose" type="button" class="sd-close" aria-label="Cerrar">✕</button>
+        <button id="searchClose" type="button" class="sd-close" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
       </div>
       <div class="sd-scope" role="radiogroup" aria-label="Dónde buscar">
         <label><input type="radio" name="scope" value="folder" checked><span>Esta carpeta</span></label>
@@ -153,23 +155,23 @@
     <div class="sheet-grip" aria-hidden="true"></div>
     <div class="sheet-head"><div id="addTitle" class="sheet-title">Agregar</div><div id="addWhere" class="muted"></div></div>
     <ul class="sheet-acts add-acts">
-      <li><button type="button" data-add="folder"><span class="si" aria-hidden="true">📁</span><span class="al"><b>Nueva carpeta</b></span></button></li>
-      <li><button type="button" data-add="upload"><span class="si" aria-hidden="true">📄</span><span class="al"><b>Subir documentos</b><small>PDF y Word se nombran con el código</small></span></button></li>
-      <li><button type="button" data-add="excel"><span class="si" aria-hidden="true">📗</span><span class="al"><b>Crear Excel</b></span></button></li>
-      <li><button type="button" data-add="word"><span class="si" aria-hidden="true">📘</span><span class="al"><b>Crear Word</b><small>Se nombra con el código</small></span></button></li>
-      <li><button type="button" data-add="photo"><span class="si" aria-hidden="true">🖼️</span><span class="al"><b>Subir foto</b></span></button></li>
-      <li><button type="button" data-add="camera"><span class="si" aria-hidden="true">📷</span><span class="al"><b>Sacar foto</b><small>Con fecha, iniciales y marca Absolute Control</small></span></button></li>
+      <li><button type="button" data-add="folder"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-folder"/></svg></span><span class="al"><b>Nueva carpeta</b></span></button></li>
+      <li><button type="button" data-add="upload"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg></span><span class="al"><b>Subir documentos</b><small>PDF y Word se nombran con el código</small></span></button></li>
+      <li><button type="button" data-add="excel"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-file-sheet"/></svg></span><span class="al"><b>Crear Excel</b></span></button></li>
+      <li><button type="button" data-add="word"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-file-text"/></svg></span><span class="al"><b>Crear Word</b><small>Se nombra con el código</small></span></button></li>
+      <li><button type="button" data-add="photo"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-image"/></svg></span><span class="al"><b>Subir foto</b></span></button></li>
+      <li><button type="button" data-add="camera"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-camera"/></svg></span><span class="al"><b>Sacar foto</b><small>Con fecha, iniciales y marca Absolute Control</small></span></button></li>
     </ul>
     <form method="dialog"><button class="sheet-cancel" type="submit">Cancelar</button></form>
   </dialog>
 
   <!-- Computador sin cámara del sistema: se usa la cámara web desde la página. -->
   <dialog id="camDlg" class="projects cam" aria-labelledby="camTitle">
-    <div class="preview-head"><div class="preview-title" id="camTitle">Sacar foto</div><button id="camClose" class="btn" aria-label="Cerrar">✕</button></div>
+    <div class="preview-head"><div class="preview-title" id="camTitle">Sacar foto</div><button id="camClose" class="btn" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
     <div class="proj-body">
       <video id="camVideo" playsinline muted></video>
       <p id="camMsg" class="muted"></p>
-      <div class="row-actions"><button id="camShot" class="btn primary" type="button">📷 Tomar foto</button></div>
+      <div class="row-actions"><button id="camShot" class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-camera"/></svg> Tomar foto</button></div>
     </div>
   </dialog>
 
@@ -180,12 +182,12 @@
         <div id="previewMeta" class="muted"></div>
       </div>
       <div class="preview-actions">
-        <a id="previewViewer" class="btn ghost" href="#" hidden>✎ Comentar</a>
-        <button id="previewPropsBtn" class="btn ghost" aria-expanded="false">ⓘ<span class="lbl"> Propiedades</span></button>
-        <button id="previewVersionsBtn" class="btn ghost" aria-expanded="false">🕘<span class="lbl"> Versiones</span></button>
-        <button id="previewNewVer" class="btn ghost" title="Subir nueva versión de este archivo" hidden>⇪<span class="lbl"> Nueva versión</span></button>
-        <button id="previewDl" class="btn ghost">⤓<span class="lbl"> Descargar</span></button>
-        <button id="previewClose" class="btn" aria-label="Cerrar">✕</button>
+        <a id="previewViewer" class="btn ghost" href="#" hidden><svg class="ic" aria-hidden="true"><use href="#ic-pencil"/></svg><span class="lbl"> Comentar</span></a>
+        <button id="previewPropsBtn" class="btn ghost" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#ic-info"/></svg><span class="lbl"> Propiedades</span></button>
+        <button id="previewVersionsBtn" class="btn ghost" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#ic-history"/></svg><span class="lbl"> Versiones</span></button>
+        <button id="previewNewVer" class="btn ghost" title="Subir nueva versión de este archivo" hidden><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg><span class="lbl"> Nueva versión</span></button>
+        <button id="previewDl" class="btn ghost"><svg class="ic" aria-hidden="true"><use href="#ic-download"/></svg><span class="lbl"> Descargar</span></button>
+        <button id="previewClose" class="btn" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
       </div>
     </div>
     <div class="preview-body">
@@ -200,8 +202,8 @@
         <div class="versions-head props-sec">Propiedades</div>
         <form id="propsForm" class="props-form"></form>
         <div class="props-foot">
-          <button id="propsRename" class="btn ghost" type="button" hidden>✎ Renombrar</button>
-          <button id="propsDelete" class="btn ghost danger" type="button" hidden>🗑 Eliminar</button>
+          <button id="propsRename" class="btn ghost" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-pencil"/></svg> Renombrar</button>
+          <button id="propsDelete" class="btn ghost danger" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg> Eliminar</button>
         </div>
       </aside>
       <aside id="versionsPanel" class="versions" hidden>
@@ -223,7 +225,7 @@
   <dialog id="saveDlg" class="sheet" aria-labelledby="saveTitle">
     <div class="sheet-grip" aria-hidden="true"></div>
     <div class="sheet-head"><div id="saveTitle" class="sheet-title">Archivo listo</div><div id="saveName" class="muted"></div></div>
-    <ul class="sheet-acts"><li><button id="saveGo" type="button"><span class="si" aria-hidden="true">⤓</span>Guardar o compartir</button></li></ul>
+    <ul class="sheet-acts"><li><button id="saveGo" type="button"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-download"/></svg></span>Guardar o compartir</button></li></ul>
     <form method="dialog"><button class="sheet-cancel" type="submit">Cancelar</button></form>
   </dialog>
 
@@ -234,7 +236,7 @@
       <p id="dupNote" class="banner" hidden></p>
       <p class="muted">Como <b>versión nueva</b> reemplaza el contenido, conserva el nombre y las propiedades, y la versión actual queda en el historial. Como <b>copia</b> se crea otro archivo con un número al final.</p>
       <div class="row-actions">
-        <button id="dupVersion" class="btn primary" type="button">⇪ Nueva versión</button>
+        <button id="dupVersion" class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg> Nueva versión</button>
         <button id="dupCopy" class="btn ghost" type="button">Subir como copia</button>
         <button id="dupSkip" class="btn ghost" type="button">No subir</button>
       </div>
@@ -244,7 +246,7 @@
   <dialog id="projectsDlg" class="projects" aria-labelledby="projTitle">
     <div class="preview-head">
       <div class="preview-title" id="projTitle">Proyectos</div>
-      <button id="projClose" class="btn" aria-label="Cerrar">✕</button>
+      <button id="projClose" class="btn" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
     </div>
     <div class="proj-body">
       <div id="projNote" class="banner" hidden></div>
@@ -275,7 +277,7 @@
   <dialog id="usersDlg" class="projects" aria-labelledby="usersTitle">
     <div class="preview-head">
       <div class="preview-title" id="usersTitle">Usuarios y roles</div>
-      <button id="usersClose" class="btn" aria-label="Cerrar">✕</button>
+      <button id="usersClose" class="btn" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
     </div>
     <div class="proj-body">
       <div id="usersNote" class="banner" hidden></div>
@@ -303,7 +305,7 @@
   <dialog id="requestsDlg" class="projects" aria-labelledby="reqTitle">
     <div class="preview-head">
       <div class="preview-title" id="reqTitle">Solicitudes de borrado</div>
-      <button id="reqClose" class="btn" aria-label="Cerrar">✕</button>
+      <button id="reqClose" class="btn" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
     </div>
     <div class="proj-body">
       <div id="reqNote" class="banner" hidden></div>
@@ -329,7 +331,7 @@
       <p id="isoHint" class="muted"></p>
       <div class="row-actions">
         <button id="isoOk" class="btn primary" type="submit">Subir</button>
-        <button id="isoVersion" class="btn ghost" type="button" hidden>⇪ Nueva versión del existente</button>
+        <button id="isoVersion" class="btn ghost" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg> Nueva versión del existente</button>
         <button id="isoSkip" class="btn ghost" type="button">Cancelar</button>
       </div>
     </form>
@@ -338,7 +340,7 @@
   <dialog id="isoPanel" class="projects" aria-labelledby="isoPanelTitle">
     <div class="preview-head">
       <div class="preview-title" id="isoPanelTitle">ISO 9001 · control de la información documentada</div>
-      <button id="isoPanelClose" class="btn" aria-label="Cerrar">✕</button>
+      <button id="isoPanelClose" class="btn" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
     </div>
     <div class="proj-body">
       <section class="iso-sec">
@@ -363,6 +365,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=23"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>

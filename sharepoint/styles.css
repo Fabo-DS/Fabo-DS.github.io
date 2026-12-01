@@ -730,3 +730,32 @@ select[data-k="__rev"].cg-ctl { width: 120px; }
   .sd-grid select, .sd-grid input { min-height: 40px; }
 }
 .add-menu.as-menu .sheet-head { display: block; padding: 10px 14px 8px; }
+
+/* ---------- Iconos de línea monocromáticos (/compartido/iconos.js) ----------
+   Heredan el color del texto; en listas y menús van en gris suave para no competir
+   con el nombre. Los estados (aprobado, en revisión, comentarios) siguen con su color. */
+.btn svg.ic { width: 18px; height: 18px; vertical-align: 0; }
+.icon-btn { display: inline-flex; align-items: center; gap: 5px; }
+.icon-btn svg.ic { width: 16px; height: 16px; }
+.search-btn svg.ic { width: 20px; height: 20px; }
+.add-btn svg.ic { width: 18px; height: 18px; stroke-width: 2; }
+.fico { color: var(--muted); }
+.name-cell .ico .fico, .props-head .fico, .sheet-ico .fico { color: var(--muted); }
+tr:hover .name-cell .ico .fico { color: var(--text); }
+.sheet .si, .add-acts .si { display: inline-grid; place-items: center; color: var(--muted); }
+.sheet .si svg.ic, .add-acts .si svg.ic { width: 20px; height: 20px; vertical-align: 0; }
+.sheet-acts .danger .si, .sheet-tiles .danger .ti { color: inherit; }
+.sheet-tiles .ti { display: grid; place-items: center; }
+.sheet-tiles .ti svg.ic { width: 24px; height: 24px; }
+.sheet.as-menu .sheet-tiles .ti svg.ic { width: 19px; height: 19px; }
+.tree .ti { display: inline-grid; place-items: center; color: var(--muted); flex: none; }
+.tree .ti svg.ic { width: 17px; height: 17px; vertical-align: 0; }
+.tree .tree-row.sel .ti { color: var(--accent); }
+.tree .tw svg.ic { width: 15px; height: 15px; }
+.cmt svg.ic { width: 14px; height: 14px; vertical-align: -.15em; }
+.files th.c-cmt svg.ic { width: 16px; height: 16px; color: var(--muted); }
+.off-badge svg.ic, .badge svg.ic { width: 12px; height: 12px; vertical-align: -.1em; stroke-width: 2.2; }
+.sort-dir svg.ic, .up-btn svg.ic { width: 18px; height: 18px; }
+.fc-x svg.ic, .sd-close svg.ic { width: 16px; height: 16px; }
+.clear-search svg.ic { width: 14px; height: 14px; }
+.iso-tree svg.ic, .missing svg.ic { width: 14px; height: 14px; }

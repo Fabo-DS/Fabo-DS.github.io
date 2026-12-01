@@ -63,7 +63,7 @@ const CSS = `
 .pdfc-dlg button:hover{border-color:var(--accent,#0f6cbd)}
 .pdfc-dlg button.pri{background:var(--accent,#0f6cbd);border-color:var(--accent,#0f6cbd);color:#fff}
 .pdfc-dlg button.cancel{justify-content:center;border:0;background:none;color:var(--muted,#677282);margin-top:2px}
-.pdfc-dlg .ic{font-size:18px;width:22px;text-align:center}
+.pdfc-dlg .ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:560px){.pdfc-dlg{margin:auto auto 0;border-radius:16px 16px 0 0;max-width:100vw}}
 :root[data-theme="dark"] .pdfc-dlg{background:var(--surface,#1c2027);color:var(--text,#e7eaee)}
 `;
@@ -79,8 +79,8 @@ export function preguntarDescarga(nombre = "") {
   dlg.innerHTML = `<h2 id="pdfcTitle">Descargar PDF</h2>
     <p>Este documento tiene comentarios. ¿Cómo lo quieres descargar?</p>
     <div class="ops">
-      <button type="button" data-v="original"><span class="ic" aria-hidden="true">📄</span>Original</button>
-      <button type="button" data-v="comentarios" class="pri"><span class="ic" aria-hidden="true">💬</span>Con comentarios</button>
+      <button type="button" data-v="original"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>Original</button>
+      <button type="button" data-v="comentarios" class="pri"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v10a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z"/></svg>Con comentarios</button>
       <button type="button" class="cancel" data-v="">Cancelar</button>
     </div>`;
   if (nombre) dlg.querySelector("p").title = nombre;

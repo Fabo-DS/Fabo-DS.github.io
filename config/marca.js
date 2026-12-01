@@ -44,11 +44,12 @@ window.ABSOLUTE_MARCA = {
       .abs-home{display:inline-flex;align-items:center;gap:6px;flex:none;text-decoration:none;color:inherit;
         border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:3px 9px 3px 3px;font-size:13px;font-weight:600;line-height:1}
       .abs-home:hover{background:rgba(127,127,127,.12)}
+      .abs-home-ic{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;margin-right:-2px}
       .abs-home:focus-visible{outline:2px solid currentColor;outline-offset:2px}
       .abs-logo{width:28px;height:28px;object-fit:contain;border-radius:6px;background:#fff;padding:2px;box-sizing:border-box}
       .abs-logo-txt{display:inline-grid;place-items:center;font-size:10px;font-weight:700;color:#0b3a6e}
       .brand.abs-brand{display:flex;align-items:center;gap:10px;min-width:0}
-      @media (max-width:640px){.abs-home .abs-home-lbl{display:none}.abs-home{padding:3px}}`;
+      @media (max-width:640px){.abs-home .abs-home-lbl,.abs-home .abs-home-ic{display:none}.abs-home{padding:3px}}`;
     document.head.appendChild(css);
     brands.forEach((brand) => {
       if (brand.querySelector(".abs-home")) return;
@@ -59,8 +60,13 @@ window.ABSOLUTE_MARCA = {
       a.setAttribute("aria-label", "Ir a la página principal");
       const lbl = document.createElement("span");
       lbl.className = "abs-home-lbl";
-      lbl.textContent = "⌂ Inicio";
-      a.append(logoImg(), lbl);
+      lbl.textContent = "Inicio";
+      const casa = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      casa.setAttribute("viewBox", "0 0 24 24");
+      casa.setAttribute("class", "abs-home-ic");
+      casa.setAttribute("aria-hidden", "true");
+      casa.innerHTML = '<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>';
+      a.append(logoImg(), casa, lbl);
       const viejo = brand.querySelector(".logo");
       if (viejo) viejo.replaceWith(a); else brand.prepend(a);
       brand.classList.add("abs-brand");

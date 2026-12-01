@@ -93,7 +93,7 @@ export function openUploadWizard(opts) {
   dlg.innerHTML = `
     <div class="cg-head">
       <span class="cg-count"></span>
-      <button type="button" class="btn primary cg-bulk-btn">✎ Editar todo</button>
+      <button type="button" class="btn primary cg-bulk-btn">${window.absIc("pencil")} Editar todo</button>
       <button type="button" class="link cg-clear">Eliminar todo</button>
       <span class="cg-format muted"></span>
     </div>
@@ -232,7 +232,7 @@ export function openUploadWizard(opts) {
       </td>
       ${segs.map((sg, i) => `<td data-label="${esc(sg.etiqueta)}${sg.obligatorio !== false ? " *" : ""}">${i ? '<span class="cg-sep">-</span>' : ""}${segmentControl(sg, r.values[sg.clave] || "", { listId: sg === servSeg ? sugId : "" })}</td>`).join("")}
       ${rev ? `<td data-label="${esc(rev.etiqueta || "Revisión")}"><select class="cg-ctl" data-k="__rev" aria-label="${esc(rev.etiqueta || "Revisión")}"><option value="">Seleccionar</option>${rev.opciones.map((x) => `<option${x === r.revision ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></td>` : ""}
-      <td class="cg-x"><button type="button" class="icon-btn cg-del" title="Quitar de la carga" aria-label="Quitar">✕</button></td>
+      <td class="cg-x"><button type="button" class="icon-btn cg-del" title="Quitar de la carga" aria-label="Quitar">${window.absIc("x")}</button></td>
     </tr>`;
 
   function paintRow(r, setNumber = false) {
@@ -247,7 +247,7 @@ export function openUploadWizard(opts) {
     });
     const ok = !Object.keys(errs).length && (!r.dup || r.asVersion);
     tr.classList.toggle("ok", ok);
-    tr.querySelector(".cg-state").innerHTML = ok ? `<span class="cg-ok" title="Listo">✓</span>` : `<span class="cg-bad" title="Faltan datos">!</span>`;
+    tr.querySelector(".cg-state").innerHTML = ok ? `<span class="cg-ok" title="Listo">${window.absIc("check")}</span>` : `<span class="cg-bad" title="Faltan datos">!</span>`;
     const nn = tr.querySelector(".cg-new");
     nn.textContent = r.asVersion ? r.dup.ref.name : newName(r);
     nn.classList.toggle("muted", nn.textContent.startsWith("------"));
