@@ -778,3 +778,9 @@ body { -webkit-font-smoothing: antialiased; }
   .page-head { margin: 4px 0 14px; }
   .page-head h1 { font-size: 1.5rem; }
 }
+
+/* Diálogo de descripción: nombre del archivo y datos del código (sólo lectura) arriba. */
+.desc .desc-file { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.desc .props-info { padding: 0 0 4px; }
+.desc textarea { resize: vertical; }
+.desc .props-info > div { padding: 6px 0; font-size: 13px; }

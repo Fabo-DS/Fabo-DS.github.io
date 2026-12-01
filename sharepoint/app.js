@@ -718,13 +718,17 @@ async function renderProps() {
       : '<div class="note">El estado lo actualiza el flujo de aprobación.</div>');
   form.innerHTML = '<div class="muted">Cargando…</div>';
   const defs = await state.lib.columnDefs();
+  const guess = nameDefaults(it);
   const rows = await Promise.all(CONFIG.properties.map(async (p) => {
-    let v = f[p.key];
+    const isDesc = p.key === DESC_KEY;
+    const stored = isDesc ? it.description : f[p.key];
+    // Casillas vacías: se llenan con lo que dice el nombre codificado del documento.
+    let v = stored == null || stored === "" ? guess[p.key] ?? stored : stored;
     if (p.person) v = await state.lib.personName(f, p.key);
     if (p.date) v = v ? fmtDate(v) : "";
     const def = defs.get(p.key);
-    const ro = !perm.editProps || !p.editable || def?.readOnly || p.person || p.date;
-    const dis = ro ? " disabled" : "";
+    const ro = !perm.editProps || !p.editable || (!isDesc && def?.readOnly) || p.person || p.date;
+    const dis = (ro ? " disabled" : "") + ` data-orig="${esc(stored ?? "")}"` + (isDesc ? " data-desc" : "");
     let input;
     if (def?.choices && !ro) {
       const opts = [...new Set(["", ...def.choices, ...(v ? [v] : [])])];
@@ -746,20 +750,108 @@ async function saveProps(e) {
   e.preventDefault();
   if (!can().editProps) return;
   const it = state.items.find((i) => i.id === state.previewId);
+  // Sólo se guarda lo que cambió respecto de lo guardado en SharePoint (data-orig); las casillas
+  // precargadas desde el nombre también cuentan como cambio, así quedan registradas.
   const patch = {};
+  let desc = null;
   for (const el of $("propsForm").querySelectorAll("[name]:not([disabled])")) {
-    const old = it.fields?.[el.name] ?? "";
-    if (el.value !== String(old)) patch[el.name] = el.value === "" ? null : el.value;
+    if (el.value === (el.dataset.orig ?? "")) continue;
+    if ("desc" in el.dataset) desc = el.value;
+    else patch[el.name] = el.value === "" ? null : el.value;
   }
   const msg = $("propsMsg");
-  if (!Object.keys(patch).length) { msg.textContent = "Sin cambios."; return; }
+  if (desc === null && !Object.keys(patch).length) { msg.textContent = "Sin cambios."; return; }
   msg.textContent = "Guardando…";
   try {
-    await state.lib.updateFields(it, patch);
+    // La descripción va aparte: si otra columna falla (p. ej. una opción que no existe), igual queda guardada.
+    if (desc !== null) await saveDescription(it, desc);
+    let warn = "";
+    if (Object.keys(patch).length) {
+      try { await state.lib.updateFields(it, patch); }
+      catch (err) { if (desc === null) throw err; warn = " (la descripción sí; otras propiedades no: " + err.message + ")"; }
+    }
     track(ACCIONES.MODIFICAR, it);
     await refreshAfterChange();
-    $("propsMsg").textContent = "✓ Guardado";
+    $("propsMsg").textContent = warn ? "✓ Guardado" + warn : "✓ Guardado";
   } catch (err) { msg.textContent = "✗ " + err.message; }
+}
+
+// ---------- descripción ----------
+const DESC_KEY = "Descripcion"; // clave de la propiedad "Descripción" en CONFIG.properties
+const normTxt = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+// Columnas de la biblioteca que guardan la descripción: las de CONFIG.columns.description que existan
+// y, si no, cualquiera llamada "Descripción" o "Description".
+async function descColumns() {
+  const cols = await state.lib.columnDefs();
+  const names = CONFIG.columns.description || [DESC_KEY];
+  if (!cols.size) return [names[0]];
+  const ok = (k) => cols.has(k) && !cols.get(k).readOnly;
+  const found = names.filter(ok);
+  if (found.length) return found;
+  for (const [k, d] of cols) if (!d.readOnly && ["descripcion", "description"].includes(normTxt(d.displayName))) return [k];
+  return [];
+}
+
+// Guarda la descripción sin tocar ninguna otra propiedad. Si la biblioteca no tiene la columna, la crea.
+async function saveDescription(it, text) {
+  let cols = await descColumns();
+  if (!cols.length) {
+    try { await state.lib.addTextColumn(DESC_KEY, "Descripción"); }
+    catch (err) { throw new Error("la biblioteca no tiene la columna Descripción y no se pudo crear (" + err.message + "). Pide al propietario del sitio que la agregue."); }
+    cols = [DESC_KEY];
+  }
+  // La primera columna recibe el texto; las demás que ya tengan algo se igualan, para que no quede una descripción vieja a la vista.
+  const value = text.trim() || null;
+  const patch = { [cols[0]]: value };
+  for (const k of cols.slice(1)) if (it.fields?.[k]) patch[k] = value;
+  await state.lib.updateFields(it, patch);
+}
+
+// Lo que se deduce del nombre codificado (Código, Disciplina, Tipo…) para precargar casillas vacías.
+function nameDefaults(it) {
+  const parsed = it.isFolder ? null : parseNameCode(iso, it.name);
+  if (!parsed) return {};
+  const out = codeFields(parsed, iso);
+  if (state.project?.codigo) out.Proyecto = state.project.codigo;
+  return out;
+}
+
+// Diálogo corto: sólo la descripción. Lo demás se muestra ya lleno (de SharePoint o del nombre) y no se pide.
+function openDescription(it) {
+  if (!can().editProps) return;
+  const dlg = $("descDlg"), f = it.fields || {}, guess = nameDefaults(it);
+  dlg.dataset.id = it.id;
+  $("descTitle").textContent = it.description ? "Editar descripción" : "Agregar descripción";
+  $("descFile").textContent = it.name;
+  const labels = new Map(CONFIG.properties.map((p) => [p.key, p.label]));
+  const used = new Set(labels.values());
+  for (const sg of isoSegments(iso)) if (sg.columna && !labels.has(sg.columna)) labels.set(sg.columna, used.has(sg.etiqueta) ? sg.columna : sg.etiqueta);
+  const keys = [...new Set(["Codigo", ...Object.keys(guess), "Revision"])];
+  $("descInfo").innerHTML = keys.map((k) => [labels.get(k) || k, f[k] || guess[k] || (k === "Revision" ? it.revision : "")])
+    .filter(([, v]) => v).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
+  $("descText").value = it.description || "";
+  $("descMsg").textContent = "";
+  dlg.showModal();
+  $("descText").focus();
+}
+
+async function submitDescription(e) {
+  e.preventDefault();
+  const dlg = $("descDlg"), it = state.items.find((i) => i.id === dlg.dataset.id);
+  if (!it) return dlg.close();
+  const text = $("descText").value;
+  if (text.trim() === (it.description || "").trim()) return dlg.close();
+  const msg = $("descMsg"), btn = $("descSave");
+  msg.textContent = "Guardando…"; btn.disabled = true;
+  try {
+    await saveDescription(it, text);
+    track(ACCIONES.MODIFICAR, it);
+    dlg.close();
+    toast("Descripción guardada");
+    await refreshAfterChange();
+  } catch (err) { msg.textContent = "✗ " + err.message; }
+  finally { btn.disabled = false; }
 }
 
 async function submitForReview() {
@@ -1817,7 +1909,7 @@ function wireTouchMenu() {
 function openSheet(id, anchor = null) {
   const it = state.items.find((i) => i.id === id);
   if (!it) return;
-  const perm = can(), vurl = viewerUrl(it), isPdf = /\.pdf$/i.test(it.name), pend = pendingFor(it.id);
+  const perm = can(), pend = pendingFor(it.id);
   const ost = offState(it), web = it.webUrl && it.webUrl !== "#";
   const del = perm.delete && !pend && (perm.delete === "request" ? ["delete", "trash", "Solicitar borrado", "danger"] : ["delete", "trash", "Eliminar", "danger"]);
   // Botones grandes arriba (como en el explorador del celular) y el resto en lista.
@@ -1828,7 +1920,7 @@ function openSheet(id, anchor = null) {
   const acts = (it.isFolder ? [["offline", "offline", "Disponible sin conexión", "switch"]] : [
     ["offline", "offline", "Disponible sin conexión", "switch"],
     ["view", "eye", "Ver"],
-    isPdf && vurl && ["comment", "comment", "Comentar en el visor"],
+    perm.editProps && ["desc", "pencil", it.description ? "Editar descripción" : "Agregar descripción"],
     perm.upload && ["version", "upload", "Subir nueva versión"],
     perm.rename && ["rename", "pencil", "Cambiar nombre"],
     ["props", "info", "Detalles y propiedades"],
@@ -1884,7 +1976,7 @@ async function sheetAction(act, id) {
   if (act === "share") return shareItem(it);
   if (act === "offline") return toggleOffline(id);
   if (act === "view") return preview(id);
-  if (act === "comment") { location.href = viewerUrl(it); return; }
+  if (act === "desc") return openDescription(it);
   if (act === "download") return download(id);
   if (act === "version") return pickNewVersion(id);
   if (act === "sharepoint") { window.open(it.webUrl, "_blank", "noopener"); return; }
@@ -2041,6 +2133,8 @@ function wire() {
   $("versionInput").addEventListener("change", (e) => uploadNewVersion(e.target.files[0]));
   $("previewPropsBtn").addEventListener("click", toggleProps);
   $("propsForm").addEventListener("submit", saveProps);
+  $("descForm").addEventListener("submit", submitDescription);
+  $("descCancel").addEventListener("click", () => $("descDlg").close());
   $("propsStatus").addEventListener("click", (e) => { if (e.target.id === "propsSubmit") submitForReview(); });
   $("propsRename").addEventListener("click", renameItem);
   $("propsDelete").addEventListener("click", deleteItem);
