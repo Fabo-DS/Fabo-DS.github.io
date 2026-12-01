@@ -130,15 +130,15 @@ async function connectProject() {
   renderPageHead();
   if (state.me && permissions(state.me, null).manageUsers && usuariosCambiados()) syncProjectGroups().then(() => marcarGruposSincronizados());
 }
-async function switchProject(code) {
+async function switchProject(code, path = []) {
   state.project = state.projects.find((p) => p.codigo === code) || null;
   $("projectSelect").value = state.project?.codigo || ALL;
   try { localStorage.setItem("explorador.proyecto", state.project?.codigo || ALL); } catch { /* sin almacenamiento */ }
   const u = new URL(location.href);
   u.searchParams.set("proyecto", state.project?.codigo || ALL);
   u.hash = "";
-  history.replaceState(null, "", u);
-  state.path = []; state.query = ""; resetFilters();
+  history.replaceState(history.state, "", u);
+  state.path = path; state.query = ""; resetFilters();
   applyPermissions();
   if (!state.project && !wholeLibraryAllowed()) { noProjects(); return; }
   if (!DEMO) state.lib = new GraphLibrary(state.auth); // cachés por sitio
@@ -427,6 +427,7 @@ async function loadComments() {
 
 // ---------- acciones ----------
 async function load() {
+  navRecord();
   $("loading").hidden = false; $("rows").innerHTML = ""; $("empty").hidden = true;
   state.comments = new Map();
   renderBreadcrumb();
@@ -457,10 +458,82 @@ async function load() {
   renderRows();
   loadComments();
   if (!state.query) refreshOfflineCopies();
-  if (state.query) return;
-  // Ruta en la URL para poder volver/compartir.
+}
+
+// ---------- botón Atrás (Android, navegador) ----------
+// Cada carpeta abierta (y cada búsqueda) es una entrada del historial, con la ruta en la URL
+// para poder volver/compartir. Atrás cierra primero lo que esté abierto (diálogo, panel de la
+// vista previa, panel de carpetas del celular) y si no hay nada abierto sube a la carpeta anterior.
+// Debajo de la carpeta raíz queda una entrada "base": llegar a ella vuelve al portal.
+const nav = { popping: false, ignorePops: 0, capas: [] };
+const navKey = () => JSON.stringify([state.project?.codigo || ALL, state.path.map((p) => p.id), state.query]);
+function navUrl() {
+  if (state.query) return location.href;
   const h = state.path.map((p) => `${p.id}:${encodeURIComponent(p.name)}`).join("/");
-  history.replaceState(null, "", h ? `#${h}` : location.pathname + location.search);
+  return h ? `#${h}` : location.pathname + location.search;
+}
+function navRecord() {
+  const st = { exp: "nav", proyecto: state.project?.codigo || ALL, path: state.path, query: state.query, key: navKey() };
+  const cur = history.state;
+  const push = !nav.popping && (cur?.exp === "base" || (cur?.exp === "nav" && cur.key !== st.key));
+  if (push) history.pushState(st, "", navUrl());
+  else history.replaceState(st, "", navUrl());
+}
+function navInit() {
+  // Al entrar (no al recargar) se deja la entrada "base" debajo de la carpeta actual.
+  if (history.state?.exp !== "nav") history.replaceState({ exp: "base" }, "", location.pathname + location.search);
+  // Orden en que se abrieron los diálogos, para cerrar primero el de más arriba.
+  const mo = new MutationObserver((muts) => {
+    for (const m of muts) {
+      const d = m.target;
+      nav.capas = nav.capas.filter((x) => x !== d);
+      if (d.open) nav.capas.push(d);
+    }
+  });
+  document.querySelectorAll("dialog").forEach((d) => mo.observe(d, { attributes: true, attributeFilter: ["open"] }));
+  addEventListener("popstate", onNavPop);
+}
+// Cierra lo que esté abierto más arriba. Devuelve true si cerró algo.
+function closeTopLayer() {
+  const dlg = [...nav.capas].reverse().find((d) => d.open) || document.querySelector("dialog[open]");
+  if (dlg) {
+    if (dlg.id === "preview" && dlg.classList.contains("panel-open")) { setPanel(null); return true; }
+    // Igual que la tecla Esc: avisa "cancel" (algunos diálogos esperan respuesta) y cierra.
+    if (dlg.dispatchEvent(new Event("cancel", { cancelable: true }))) dlg.close();
+    return true;
+  }
+  if (MOBILE() && isTreeOpen()) { setTreeOpen(false); return true; }
+  return false;
+}
+async function onNavPop(e) {
+  if (nav.ignorePops > 0) { nav.ignorePops--; return; }
+  const st = e.state;
+  if (closeTopLayer()) {
+    // Atrás sólo cerró algo: se vuelve a la entrada de la que veníamos, sin recargar.
+    nav.ignorePops++;
+    history.go(1);
+    return;
+  }
+  if (st?.exp === "base") {
+    // Carpeta raíz: Atrás vuelve al portal.
+    const ref = document.referrer ? new URL(document.referrer) : null;
+    if (ref && ref.origin === location.origin && ref.pathname.startsWith("/plataforma")) history.back();
+    else location.replace((window.ABSOLUTE_MARCA?.inicio || "/plataforma/") + (DEMO ? "?demo=1" : ""));
+    return;
+  }
+  if (st?.exp !== "nav") return;
+  nav.popping = true;
+  try {
+    if (st.proyecto !== (state.project?.codigo || ALL) && (st.proyecto === ALL || state.projects.some((p) => p.codigo === st.proyecto))) {
+      return await switchProject(st.proyecto, st.path || []);
+    }
+    state.path = st.path || [];
+    resetFilters();
+    state.query = st.query || "";
+    if (state.query) $("search").value = state.query;
+    if (MOBILE() && isTreeOpen()) setTreeOpen(false);
+    load();
+  } finally { nav.popping = false; }
 }
 
 function openFolder(id) {
@@ -568,7 +641,7 @@ function offerSave(file) {
 async function preview(id) {
   const it = state.items.find((i) => i.id === id);
   if (!it) return;
-  const dlg = $("preview"), frame = $("previewFrame");
+  const dlg = $("preview");
   $("previewTitle").textContent = it.name;
   $("previewMeta").textContent = [it.version && `v${it.version}`, it.status, it.reviewer && `Revisor: ${it.reviewer}`]
     .filter(Boolean).join(" · ");
@@ -583,22 +656,31 @@ async function preview(id) {
   $("previewViewer").hidden = !vurl;
   $("previewViewer").href = vurl || "#";
   $("previewMsg").hidden = false; $("previewMsg").textContent = "Cargando vista previa…";
-  frame.hidden = true; frame.src = "about:blank";
+  setPreviewSrc("about:blank").hidden = true;
   dlg.showModal();
   // PDF: la vista previa es el visor (embebido), así se ven los comentarios desde el inicio.
   dlg.classList.toggle("embedded", !!vurl);
   if (vurl) {
-    frame.src = vurl + "&embed=1"; frame.hidden = false; $("previewMsg").hidden = true;
+    setPreviewSrc(vurl + "&embed=1").hidden = false; $("previewMsg").hidden = true;
     return;
   }
   if (!navigator.onLine) return previewOffline(it);
   try {
     const url = await state.lib.previewUrl(id);
     if (!url) throw new Error("este tipo de archivo no tiene vista previa");
-    frame.src = url; frame.hidden = false; $("previewMsg").hidden = true;
+    setPreviewSrc(url).hidden = false; $("previewMsg").hidden = true;
   } catch (e) {
     $("previewMsg").textContent = "No se pudo mostrar la vista previa: " + e.message + ". Puedes descargarlo.";
   }
+}
+
+// Cambiar el src de un iframe ya cargado agrega una entrada al historial (y Atrás la
+// "consumía" sin cerrar nada): se reemplaza el iframe por uno nuevo con la dirección puesta.
+function setPreviewSrc(url) {
+  const old = $("previewFrame"), f = old.cloneNode(false);
+  f.src = url;
+  old.replaceWith(f);
+  return f;
 }
 
 // ---------- propiedades y flujo ----------
@@ -1966,7 +2048,7 @@ function wire() {
     const b = e.target.closest("[data-vid]");
     if (b) downloadVersion(b.dataset.vid, !!b.dataset.current);
   });
-  $("preview").addEventListener("close", () => { $("previewFrame").src = "about:blank"; });
+  $("preview").addEventListener("close", () => { setPreviewSrc("about:blank"); });
   $("preview").addEventListener("click", (e) => { if (e.target === $("preview")) $("preview").close(); });
   $("fileInput").addEventListener("change", (e) => { uploadFiles([...e.target.files]); e.target.value = ""; });
   $("photoInput").addEventListener("change", (e) => { uploadPhotos([...e.target.files], false); e.target.value = ""; });
@@ -2081,8 +2163,7 @@ async function previewOffline(it) {
     return;
   }
   if (/^(image\/|text\/)/.test(blob.type)) {
-    const frame = $("previewFrame");
-    frame.src = URL.createObjectURL(blob); frame.hidden = false; $("previewMsg").hidden = true;
+    setPreviewSrc(URL.createObjectURL(blob)).hidden = false; $("previewMsg").hidden = true;
   } else {
     $("previewMsg").textContent = "Sin conexión: la vista previa de este tipo de archivo necesita señal. Usa Descargar para abrir la copia del equipo con otra app.";
   }
@@ -2234,6 +2315,7 @@ async function main() {
     return;
   }
   state.path = restorePathFromHash();
+  navInit();
   load();
   // Enlaces antiguos (?usuarios=1) llevan a la página de Gestión de usuarios.
   if (new URLSearchParams(location.search).has("usuarios") && permissions(state.me, null).manageUsers) {
