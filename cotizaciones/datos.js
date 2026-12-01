@@ -12,7 +12,7 @@
 import { SpList, normEmail, ROLES } from "../sharepoint/roles.js";
 
 export const CFG_DEFAULTS = {
-  hostname: "abscontrolcl.sharepoint.com", sitio: "/sites/Tovaku",
+  hostname: "abscontrolcl.sharepoint.com", sitio: "/sites/Cotizaciones",
   listas: { clientes: "Clientes", plantillas: "PlantillasCotizacion", cotizaciones: "Cotizaciones", equipo: "CotizacionesEquipo" },
   numeroInicial: 1,
   monedas: [
@@ -24,6 +24,7 @@ export const CFG_DEFAULTS = {
   alertas: { sinRespuestaDias: 7, validezAvisoDias: 5, borradorAntiguoDias: 14 },
   empresa: { nombre: "Absolute Control", razonSocial: "Absolute Control Spa", rut: "", direccion: "", giro: "" },
   plantillaWord: "/cotizaciones/plantilla-absolute.docx",
+  carpetaDocumentos: "Ofertas",
 };
 export function cotConfig() {
   const w = (typeof window !== "undefined" && window.ABSOLUTE_COTIZACIONES) || {};
@@ -255,6 +256,13 @@ export function validarCliente(c, todos = []) {
   return { ...c, nombre: c.nombre.trim(), iniciales: ini };
 }
 
+// Carpeta y nombre del Word en la biblioteca del sitio: Ofertas/<Cliente>/<N° Rev - Proyecto>/<archivo>.
+const limpiarRuta = (x) => String(x || "").replace(/["*:<>?/\\|#%~&{}]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 80);
+export function rutaArchivo(c, nombre, cfg = CFG_DEFAULTS) {
+  const carpeta = `${c.numero || "sin-numero"} Rev${c.revision ?? 0} - ${c.titulo || "sin título"}`;
+  return [cfg.carpetaDocumentos || "Ofertas", c.clienteNombre || "Sin cliente", carpeta].map(limpiarRuta).filter(Boolean).join("/") + "/" + nombre;
+}
+
 // ---------- SharePoint ----------
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
 
@@ -316,7 +324,11 @@ export class CotStore {
   async estado() {
     const out = {};
     for (const [k, l] of Object.entries(this.l)) {
-      try { await l.list(); out[k] = l.status; } catch (e) { out[k] = "error"; l.error = e.message; }
+      try { await l.list(); out[k] = l.status; } catch (e) {
+        out[k] = "error";
+        l.error = e.status === 404 && !l.siteId ? `no encontré el sitio ${this.location} (revisa "sitio" en /config/cotizaciones.js)`
+          : e.status === 403 ? `sin permiso en el sitio ${this.location}` : e.message;
+      }
     }
     return out;
   }
@@ -355,6 +367,16 @@ export class CotStore {
     return { ...c, id: r.id, creado: r.createdDateTime || new Date().toISOString() };
   }
   async quitarCotizacion(id) { await this.l.cotizaciones.remove(id); }
+
+  // Sube un archivo a la biblioteca de documentos del sitio (reemplaza si ya existe). Devuelve { webUrl, id }.
+  async guardarArchivo(ruta, blob) {
+    const site = await this.l.cotizaciones.site();
+    const path = ruta.split("/").map(encodeURIComponent).join("/");
+    const r = await this.l.cotizaciones.graph(`/sites/${site}/drive/root:/${path}:/content?@microsoft.graph.conflictBehavior=replace`, {
+      method: "PUT", headers: { "Content-Type": blob.type || "application/octet-stream" }, body: blob,
+    });
+    return { webUrl: r?.webUrl || "", id: r?.id || "" };
+  }
 }
 
 // ---------- modo demo ----------
@@ -382,4 +404,5 @@ export class MockCotStore {
   async cotizaciones() { return this._get("cotizaciones"); }
   async guardarCotizacion(c) { return this._put("cotizaciones", { creado: new Date().toISOString(), ...c, modificado: new Date().toISOString() }); }
   async quitarCotizacion(id) { this._del("cotizaciones", id); }
+  async guardarArchivo(ruta) { return { webUrl: `https://demo.sharepoint.com/sites/Cotizaciones/Documentos/${encodeURI(ruta)}`, id: "demo" }; }
 }

@@ -3,7 +3,7 @@
 App de la plataforma para crear ofertas técnico-económicas y hacerles seguimiento. Página: `/cotizaciones/`
 (demo sin SharePoint: `/cotizaciones/?demo=1`, y `&como=carlos` para entrar como cotizador).
 
-## Datos (SharePoint, sitio de `/config/cotizaciones.js`)
+## Datos (SharePoint, sitio Cotizaciones: `/sites/Cotizaciones`, ver `/config/cotizaciones.js`)
 
 | Lista | Qué guarda |
 | --- | --- |
@@ -11,6 +11,9 @@ App de la plataforma para crear ofertas técnico-económicas y hacerles seguimie
 | `PlantillasCotizacion` | Bases: secciones obligatorias u opcionales, ítems de precio (Servicios, Materiales o Equipos, opcionales), hitos, moneda, validez, IVA. |
 | `Cotizaciones` | Número, revisión, cliente, estado, moneda, total neto, responsable, fechas; el resto en `Datos` (JSON). |
 | `CotizacionesEquipo` | Quién puede cotizar: `Cotizador` (crea y edita las suyas) o `Supervisor` (edita todas y las plantillas). Teléfono para el Word. |
+
+Cada Word que se descarga también se guarda en la biblioteca de documentos del sitio, en
+`Ofertas/<Cliente>/<N° RevX - Proyecto>/`, y la cotización guarda el enlace.
 
 Las listas se crean con el botón **Crear listas** la primera vez que entra un administrador de la plataforma.
 Los administradores siempre tienen acceso; el resto debe estar en el equipo.
