@@ -1,8 +1,8 @@
 // Gestión de cotizaciones: modelo de datos, cálculos, alertas y acceso a SharePoint.
 //
 // Parte pura (se prueba con `node --test cotizaciones/tests/datos.test.mjs`):
-//   ESTADOS, calcular, fmtMonto, siguienteNumero, validar, alertas, resumen, nuevaDesdePlantilla,
-//   plazoHitos, permisosCot, puedeEditar, unirClientes.
+//   ESTADOS, calcular, fmtMonto, numeración (siguienteCorrelativo, asignarNumero), validar, alertas, resumen,
+//   registro, nuevaDesdePlantilla, centroDesdeCot, plazoHitos, permisosCot, puedeEditar, unirClientes.
 // Parte SharePoint:
 //   CotStore (cuatro listas del sitio, ver /config/cotizaciones.js)   MockCotStore (modo ?demo=1)
 //
@@ -10,11 +10,15 @@
 // del registro como JSON en la columna de varias líneas "Datos".
 
 import { SpList, normEmail, ROLES } from "../sharepoint/roles.js";
+import { ProjectRegistry } from "../sharepoint/proyectos.js";
 
 export const CFG_DEFAULTS = {
   hostname: "abscontrolcl.sharepoint.com", sitio: "/sites/Cotizaciones",
-  listas: { clientes: "Clientes", plantillas: "PlantillasCotizacion", cotizaciones: "Cotizaciones", equipo: "CotizacionesEquipo" },
-  numeroInicial: 1,
+  listas: { clientes: "Clientes", plantillas: "PlantillasCotizacion", cotizaciones: "Cotizaciones", equipo: "CotizacionesEquipo", centros: "CentrosCosto" },
+  // Correlativo con que parte cada año (dos dígitos del año → número). Sin dato, el año parte en 1.
+  numeracion: { inicial: {} },
+  // Carpeta donde se crea el proyecto de Control documental al ganar una oferta (biblioteca del sitio Cotizaciones).
+  proyectos: { carpeta: "Proyectos" },
   monedas: [
     { codigo: "CLP", nombre: "Pesos chilenos", simbolo: "$", decimales: 0 },
     { codigo: "UF", nombre: "Unidades de fomento", simbolo: "UF", decimales: 2 },
@@ -29,6 +33,7 @@ export const CFG_DEFAULTS = {
 export function cotConfig() {
   const w = (typeof window !== "undefined" && window.ABSOLUTE_COTIZACIONES) || {};
   return { ...CFG_DEFAULTS, ...w, listas: { ...CFG_DEFAULTS.listas, ...(w.listas || {}) },
+    numeracion: { ...CFG_DEFAULTS.numeracion, ...(w.numeracion || {}) }, proyectos: { ...CFG_DEFAULTS.proyectos, ...(w.proyectos || {}) },
     alertas: { ...CFG_DEFAULTS.alertas, ...(w.alertas || {}) }, empresa: { ...CFG_DEFAULTS.empresa, ...(w.empresa || {}) } };
 }
 
@@ -91,11 +96,49 @@ export function plazoHitos(hitos = []) {
 export const pagosHitos = (hitos = []) => hitos.reduce((s, h) => s + (Number(h.pago) || 0), 0);
 
 // ---------- numeración ----------
-// Correlativo simple como en las ofertas de Absolute (N°6926 Rev.0): el mayor número usado + 1,
-// nunca menor que numeroInicial. Cada cotización lleva además su revisión (0, 1, 2…).
-export function siguienteNumero(cots, numeroInicial = 1) {
-  const max = cots.reduce((m, c) => { const n = Number(String(c.numero || "").replace(/\D/g, "")); return Number.isFinite(n) && n ? Math.max(m, n) : m; }, 0);
-  return String(Math.max(max + 1, Number(numeroInicial) || 1));
+// N° de oferta = correlativo del año (2 dígitos o más) + 2 dígitos del año + letras del tipo de proyecto,
+// pegado: 7026VP es la oferta 70 del 2026, de venta de suministro y programación. El correlativo vuelve
+// a 1 cada año. Cada cotización lleva además su revisión (0, 1, 2…), que no cambia el número.
+export const TIPOS = [
+  { letra: "V", nombre: "Venta de suministro" },
+  { letra: "P", nombre: "Servicio de programación" },
+  { letra: "M", nombre: "Servicio de montaje y electricidad" },
+  { letra: "E", nombre: "Servicio de ingeniería y asesoría" },
+];
+// Letras sin repetir y siempre en el orden V, P, M, E.
+export const ordenarTipos = (t) => TIPOS.map((x) => x.letra).filter((l) => String(t || "").toUpperCase().includes(l)).join("");
+export const anioDe = (iso) => String(iso || hoyISO()).slice(2, 4);
+export const armarNumero = ({ correlativo, anio, tipos }) => (Number(correlativo) > 0 ? `${String(Number(correlativo)).padStart(2, "0")}${anio}${ordenarTipos(tipos)}` : "");
+// { correlativo, anio, tipos } de una cotización. Las antiguas sólo tienen "numero" (ej. 6926): se lee
+// como correlativo + año sólo si el año coincide con la fecha de emisión; si no, no cuenta (null).
+export function partesNumero(c) {
+  if (Number(c.correlativo) > 0) return { correlativo: Number(c.correlativo), anio: String(c.anio || anioDe(c.fechaEmision)), tipos: ordenarTipos(c.tipos) };
+  const m = /^(\d+)(\d{2})([A-Z]*)$/.exec(String(c.numero || "").trim().toUpperCase());
+  if (!m || (c.fechaEmision && m[2] !== anioDe(c.fechaEmision))) return null;
+  return { correlativo: Number(m[1]), anio: m[2], tipos: ordenarTipos(c.tipos ?? m[3]) };
+}
+export const mismaOferta = (a, b) => { const x = partesNumero(a), y = partesNumero(b);
+  return x && y ? x.correlativo === y.correlativo && x.anio === y.anio : String(a.numero || "") === String(b.numero || "") && !!a.numero; };
+// Siguiente correlativo libre del año: el mayor usado + 1, nunca bajo el inicial configurado para ese año.
+export function siguienteCorrelativo(cots, anio, cfg = CFG_DEFAULTS) {
+  const max = cots.reduce((m, c) => { const p = partesNumero(c); return p && p.anio === anio ? Math.max(m, p.correlativo) : m; }, 0);
+  return Math.max(max + 1, Number(cfg.numeracion?.inicial?.[anio]) || 1);
+}
+// Completa correlativo, año y número de una cotización. Una nueva sin correlativo toma el siguiente libre.
+export function asignarNumero(c, cots = [], cfg = CFG_DEFAULTS) {
+  const p = partesNumero(c);
+  // Una ya guardada con un número que no sigue la regla (de antes) lo conserva: no se renumera sola.
+  if (!p && c.id && c.numero) { c.tipos = ordenarTipos(c.tipos); return c; }
+  const anio = p?.anio || anioDe(c.fechaEmision);
+  const correlativo = p?.correlativo || siguienteCorrelativo(cots.filter((x) => x.id !== c.id), anio, cfg);
+  const tipos = ordenarTipos(c.tipos ?? p?.tipos);
+  return Object.assign(c, { correlativo, anio, tipos, numero: armarNumero({ correlativo, anio, tipos }) });
+}
+// Número para mostrar mientras una nueva aún no se guarda (el definitivo se toma al guardar).
+export function numeroProvisorio(c, cots = [], cfg = CFG_DEFAULTS) {
+  if (c.numero && partesNumero(c)) return armarNumero({ ...partesNumero(c), tipos: c.tipos ?? partesNumero(c).tipos });
+  const anio = anioDe(c.fechaEmision);
+  return armarNumero({ correlativo: siguienteCorrelativo(cots, anio, cfg), anio, tipos: c.tipos });
 }
 export const numeroCompleto = (c) => `N°${c.numero || "—"} Rev.${c.revision ?? 0}`;
 
@@ -114,6 +157,7 @@ export function validar(c) {
   const f = [];
   if (!String(c.titulo || "").trim()) f.push("Falta el título de la cotización.");
   if (!c.clienteId && !String(c.clienteNombre || "").trim()) f.push("Falta el cliente.");
+  if (!ordenarTipos(c.tipos)) f.push("Falta el tipo de proyecto (V, P, M o E).");
   if (!String(c.contacto?.nombre || "").trim()) f.push("Falta la persona de contacto del cliente.");
   if (!(c.items || []).some((it) => itemCuenta(it) && totalItem(it) > 0)) f.push("La tabla de precios no tiene ítems con precio.");
   for (const it of c.items || []) if (itemCuenta(it) && !String(it.descripcion || "").trim()) { f.push("Hay ítems de precio sin descripción."); break; }
@@ -194,6 +238,68 @@ export const TEXTOS_BASE = {
   exclusiones: "Se excluye todo suministro o servicio no especificado en la presente oferta dentro de los cuales se considera la exclusión de:\n- Dispositivos, equipos o materiales no descritos en la oferta.\n- Servicios adicionales no especificados en los alcances definidos.",
 };
 
+// ---------- registro ----------
+// Vigencia de una oferta: { nivel: "ok" | "proxima" | "vencida" | "cerrada", dias, vence }.
+// "proxima" = vence en avisoDias días o menos.
+export function vigencia(c, hoy = hoyISO(), avisoDias = 7) {
+  const vence = vencimiento(c);
+  if (!esAbierta(c)) return { nivel: "cerrada", dias: null, vence };
+  if (!vence) return { nivel: "ok", dias: null, vence };
+  const dias = diasEntre(hoy, vence);
+  return { nivel: dias < 0 ? "vencida" : dias <= avisoDias ? "proxima" : "ok", dias, vence };
+}
+export const textoVigencia = (v) => v.nivel === "cerrada" ? "Cerrada" : v.dias === null ? "—" : v.dias < -1 ? `Vencida hace ${-v.dias} días`
+  : v.dias === -1 ? "Venció ayer" : v.dias === 0 ? "Vence hoy" : v.dias === 1 ? "Mañana" : `${v.dias} días`;
+// Filas del registro (una por oferta, la última revisión) con totales por moneda.
+// filtro: { anio: "26" | "", tipo: "V" | "", estado: "" | "abiertas" | estado, cliente: "" }
+export function registro(cots, { hoy = hoyISO(), cfg = CFG_DEFAULTS, filtro = {}, avisoDias = 7 } = {}) {
+  const ultima = new Map();
+  for (const c of cots) {
+    const p = partesNumero(c), k = p ? `${p.anio}-${p.correlativo}` : `n-${c.numero || c.id}`;
+    const prev = ultima.get(k);
+    if (!prev || Number(c.revision ?? 0) > Number(prev.revision ?? 0)) ultima.set(k, c);
+  }
+  const filas = [...ultima.values()].map((c) => ({ c, p: partesNumero(c), v: vigencia(c, hoy, avisoDias), neto: calcular(c, cfg).neto }))
+    .filter(({ c, p }) => (!filtro.anio || (p?.anio || anioDe(c.fechaEmision)) === filtro.anio)
+      && (!filtro.tipo || ordenarTipos(c.tipos ?? p?.tipos).includes(filtro.tipo))
+      && (!filtro.cliente || c.clienteId === filtro.cliente || c.clienteNombre === filtro.cliente)
+      && (!filtro.estado || (filtro.estado === "abiertas" ? esAbierta(c) : c.estado === filtro.estado)))
+    .sort((a, b) => String(b.p?.anio || "").localeCompare(String(a.p?.anio || "")) || (b.p?.correlativo || 0) - (a.p?.correlativo || 0)
+      || String(b.c.fechaEmision).localeCompare(String(a.c.fechaEmision)));
+  const suma = (lista) => lista.reduce((m, f) => ({ ...m, [f.c.moneda]: (m[f.c.moneda] || 0) + f.neto }), {});
+  return {
+    filas,
+    total: suma(filas),
+    enCurso: suma(filas.filter((f) => esAbierta(f.c))), nEnCurso: filas.filter((f) => esAbierta(f.c)).length,
+    ganado: suma(filas.filter((f) => f.c.estado === ESTADOS.GANADA)), nGanadas: filas.filter((f) => f.c.estado === ESTADOS.GANADA).length,
+    porVencer: filas.filter((f) => f.v.nivel === "proxima").length, vencidas: filas.filter((f) => f.v.nivel === "vencida").length,
+  };
+}
+
+// ---------- centros de costo ----------
+// Al ganar una oferta se crea su centro de costo (CC-<N° oferta>) con el monto y el presupuesto por categoría.
+export const codigoCentro = (c) => `CC-${c.numero || ""}`;
+export function centroDesdeCot(c, { hoy = hoyISO(), cfg = CFG_DEFAULTS } = {}) {
+  const t = calcular(c, cfg), cat = porCategoria(c);
+  return {
+    codigo: codigoCentro(c), nombre: c.titulo || "", cotId: c.id || "", numero: c.numero || "", revision: c.revision ?? 0,
+    clienteId: c.clienteId || "", clienteNombre: c.clienteNombre || "", moneda: c.moneda, monto: t.neto,
+    presupuesto: CATEGORIAS.map((k) => ({ categoria: k, monto: cat[k] })).filter((x) => x.monto),
+    jefe: c.responsable || "", jefeNombre: c.responsableNombre || "", oc: "", fechaInicio: hoy, estado: "Activo", proyecto: null,
+  };
+}
+export function validarCentro(cc, centros = []) {
+  if (!/^CC-[0-9A-Z]+$/.test(cc.codigo || "")) throw new Error("El código del centro de costo debe ser CC- y el N° de la oferta (ej. CC-7026VP).");
+  const otro = centros.find((x) => x.id !== cc.id && x.codigo === cc.codigo);
+  if (otro) throw new Error(`Ya existe el centro de costo ${cc.codigo} (${otro.nombre}).`);
+  if (!(Number(cc.monto) > 0)) throw new Error("El monto adjudicado debe ser mayor que cero.");
+  return cc;
+}
+// Código del proyecto en Control documental: el N° de la oferta (sin "CC-", porque el código de los
+// documentos separa sus partes con guiones: ABS-7026VP-ELE-PL-0001).
+export const codigoProyecto = (cc) => String(cc.numero || cc.codigo.replace(/^CC-/, "")).replace(/[^A-Za-z0-9_]/g, "");
+export const carpetaProyecto = (cc, cfg = CFG_DEFAULTS) => [cfg.proyectos?.carpeta || "Proyectos", `${cc.codigo} - ${cc.nombre}`].map(limpiarRuta).filter(Boolean).join("/");
+
 export function plantillaVacia(cfg = CFG_DEFAULTS) {
   return {
     nombre: "", descripcion: "", moneda: cfg.monedaPorDefecto, validezDias: cfg.validezDias, ivaPct: cfg.iva,
@@ -215,7 +321,7 @@ export function plantillaVacia(cfg = CFG_DEFAULTS) {
 export function nuevaDesdePlantilla(pl, { numero = "", responsable = null, hoy = hoyISO(), cfg = CFG_DEFAULTS } = {}) {
   const p = pl || plantillaVacia(cfg);
   return {
-    numero, revision: 0, titulo: "", estado: ESTADOS.BORRADOR, privada: false, plantillaId: pl?.id || "", plantillaNombre: pl?.nombre || "",
+    numero, correlativo: 0, anio: "", tipos: ordenarTipos(p.tipos), revision: 0, titulo: "", estado: ESTADOS.BORRADOR, privada: false, plantillaId: pl?.id || "", plantillaNombre: pl?.nombre || "",
     clienteId: "", clienteNombre: "", contacto: { nombre: "", cargo: "", correo: "", telefono: "" },
     moneda: p.moneda || cfg.monedaPorDefecto, ivaPct: p.ivaPct ?? cfg.iva, descuentoPct: 0,
     validezDias: p.validezDias ?? cfg.validezDias, fechaEmision: hoy, fechaEnvio: "", fechaSeguimiento: "", fechaCierre: "", motivoCierre: "",
@@ -306,16 +412,43 @@ class Lista extends SpList {
       body: JSON.stringify({ displayName: this.name, list: { template: "genericList" },
         columns: this.defs.map((c) => ({ name: c.name, text: c.multi ? { allowMultipleLines: true, linesForEditing: 6, textType: "plain" } : {} })) }),
     });
-    this.listId = r.id; this.status = "ok";
+    this.listId = r.id; this.status = "ok"; this.colsOk = new Set(["Title", ...this.defs.map((c) => c.name)]); this.colsFaltan = [];
     return r.id;
   }
+  // Una lista que ya existía puede no tener todas las columnas (por ejemplo, si se creó a mano o con una
+  // versión anterior): crea las que falten. Sin permiso para crearlas quedan en colsFaltan.
+  async asegurarColumnas() {
+    const list = await this.list();
+    if (!list) return [];
+    const site = await this.site();
+    const tiene = new Set(((await this.graph(`/sites/${site}/lists/${list}/columns?$select=name&$top=500`)).value || []).map((c) => c.name));
+    this.colsFaltan = [];
+    for (const c of this.defs.filter((d) => !tiene.has(d.name))) {
+      try {
+        await this.graph(`/sites/${site}/lists/${list}/columns`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: c.name, text: c.multi ? { allowMultipleLines: true, linesForEditing: 6, textType: "plain" } : {} }) });
+        tiene.add(c.name);
+      } catch (e) { this.colsFaltan.push(c.name); console.warn(`No se pudo crear la columna ${c.name} en ${this.name}`, e); }
+    }
+    this.colsOk = tiene;
+    return this.colsFaltan;
+  }
+  // Sólo escribe las columnas que existen, para que una columna faltante no impida guardar (todo va también en Datos).
+  _campos(fields) {
+    if (!this.colsOk) return fields;
+    if (this.defs.some((d) => d.name === "Datos") && !this.colsOk.has("Datos")) throw new Error(`A la lista "${this.name}" le falta la columna Datos y no tienes permiso para crearla. Pide a un administrador que entre a Cotizaciones.`);
+    return Object.fromEntries(Object.entries(fields).filter(([k]) => k === "Title" || this.colsOk.has(k)));
+  }
+  add(fields) { return super.add(this._campos(fields)); }
+  patch(id, fields) { return super.patch(id, this._campos(fields)); }
 }
 
 const COLS = {
   clientes: ["Iniciales", "Rut", "Direccion", { name: "Datos", multi: true }, { name: "Logo", multi: true }],
   plantillas: ["Descripcion", { name: "Datos", multi: true }],
-  cotizaciones: ["Numero", "Cliente", "Estado", "Moneda", "Total", "Responsable", "FechaEmision", "FechaVencimiento", "FechaSeguimiento", { name: "Datos", multi: true }],
+  cotizaciones: ["Numero", "Correlativo", "Anio", "Tipo", "Revision", "Cliente", "Estado", "Moneda", "Total", "Responsable", "FechaEmision", "FechaVencimiento", "FechaSeguimiento", "CentroCosto", { name: "Datos", multi: true }],
   equipo: ["Correo", "Telefono", "Clientes"],
+  centros: ["Codigo", "Cotizacion", "Numero", "Cliente", "Moneda", "Monto", "JefeProyecto", "OrdenCompra", "FechaInicio", "Estado", "Proyecto", { name: "Datos", multi: true }],
 };
 
 const clienteDeItem = (it) => {
@@ -334,10 +467,17 @@ const cotDeItem = (it) => {
 };
 export function cotACampos(c, cfg = CFG_DEFAULTS) {
   const { id, creado, modificado, ...datos } = c;
-  return { Title: c.titulo, Numero: c.numero, Cliente: c.clienteNombre || "", Estado: c.estado, Moneda: c.moneda,
+  return { Title: c.titulo, Numero: c.numero, Correlativo: String(c.correlativo || ""), Anio: c.anio || "", Tipo: c.tipos || "", Revision: String(c.revision ?? 0),
+    CentroCosto: c.centroCosto?.codigo || "", Cliente: c.clienteNombre || "", Estado: c.estado, Moneda: c.moneda,
     Total: String(calcular(c, cfg).neto), Responsable: c.responsable || "", FechaEmision: c.fechaEmision || "",
     FechaVencimiento: vencimiento(c), FechaSeguimiento: c.fechaSeguimiento || "", Datos: JSON.stringify(datos) };
 }
+const centroDeItem = (it) => { const f = it.fields || {};
+  return { ...parse(f.Datos, {}), id: it.id, nombre: f.Title || "", codigo: f.Codigo || "", estado: f.Estado || "Activo" }; };
+const centroACampos = (cc) => { const { id, ...datos } = cc;
+  return { Title: cc.nombre, Codigo: cc.codigo, Cotizacion: cc.cotId || "", Numero: cc.numero || "", Cliente: cc.clienteNombre || "", Moneda: cc.moneda || "",
+    Monto: String(cc.monto ?? ""), JefeProyecto: cc.jefe || "", OrdenCompra: cc.oc || "", FechaInicio: cc.fechaInicio || "", Estado: cc.estado || "Activo",
+    Proyecto: cc.proyecto?.codigo || "", Datos: JSON.stringify(datos) }; };
 const equipoDeItem = (it) => { const f = it.fields || {};
   return { id: it.id, nombre: f.Title || "", correo: normEmail(f.Correo), telefono: f.Telefono || "", clientes: String(f.Clientes || "").split(";").map((x) => x.trim()).filter(Boolean) }; };
 
@@ -351,7 +491,10 @@ export class CotStore {
   async estado() {
     const out = {};
     for (const [k, l] of Object.entries(this.l)) {
-      try { await l.list(); out[k] = l.status; } catch (e) {
+      try {
+        await l.list(); out[k] = l.status;
+        if (l.status === "ok") await l.asegurarColumnas().catch((e) => console.warn(e));
+      } catch (e) {
         out[k] = "error";
         l.error = e.status === 404 && !l.siteId ? `no encontré el sitio ${this.location} (revisa "sitio" en /config/cotizaciones.js)`
           : e.status === 403 ? `sin permiso en el sitio ${this.location}` : e.message;
@@ -360,6 +503,8 @@ export class CotStore {
     return out;
   }
   faltan() { return Object.values(this.l).filter((l) => l.status === "missing").map((l) => l.name); }
+  // Columnas que no se pudieron crear: [{ lista, columnas: [...] }].
+  columnasFaltan() { return Object.values(this.l).filter((l) => l.colsFaltan?.length).map((l) => ({ lista: l.name, columnas: l.colsFaltan })); }
   async crearListas() { for (const l of Object.values(this.l)) await l.create(); }
 
   async equipo() { return this.l.equipo.items(equipoDeItem); }
@@ -395,6 +540,40 @@ export class CotStore {
   }
   async quitarCotizacion(id) { await this.l.cotizaciones.remove(id); }
 
+  async centros() { return this.l.centros.items(centroDeItem); }
+  async guardarCentro(cc) {
+    const f = centroACampos(cc);
+    if (cc.id) { await this.l.centros.patch(cc.id, f); return cc; }
+    const r = await this.l.centros.add(f); return { ...cc, id: r.id };
+  }
+
+  // Crea (si falta) cada carpeta de la ruta en la biblioteca del sitio. Devuelve { webUrl, id } de la última.
+  async crearCarpeta(ruta) {
+    const site = await this.l.cotizaciones.site(), g = this.l.cotizaciones.graph;
+    let padre = "", item = null;
+    for (const nombre of ruta.split("/").filter(Boolean)) {
+      const camino = padre ? `${padre}/${nombre}` : nombre;
+      try { item = await g(`/sites/${site}/drive/root:/${camino.split("/").map(encodeURIComponent).join("/")}?$select=id,webUrl,folder`); }
+      catch (e) {
+        if (e.status !== 404) throw e;
+        const base = padre ? `/sites/${site}/drive/root:/${padre.split("/").map(encodeURIComponent).join("/")}:/children` : `/sites/${site}/drive/root/children`;
+        item = await g(base, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: nombre, folder: {}, "@microsoft.graph.conflictBehavior": "fail" }) });
+      }
+      padre = camino;
+    }
+    return { webUrl: item?.webUrl || "", id: item?.id || "" };
+  }
+  // Registra el proyecto en la lista Proyectos de la plataforma (la que usan el explorador y Control documental).
+  async crearProyecto({ codigo, nombre, carpetaUrl, cliente, iniciales }) {
+    const reg = new ProjectRegistry(this.l.cotizaciones.graph);
+    const todos = await reg.load();
+    const ya = todos.find((p) => p.codigo.toLowerCase() === codigo.toLowerCase());
+    if (ya) return ya;
+    if (reg.status === "missing") throw new Error(`No existe la lista de proyectos (${reg.location}). Créala desde el explorador (⚙ Proyectos).`);
+    return reg.save({ codigo, nombre, url: carpetaUrl, cliente, iniciales }, todos, []);
+  }
+
   // Sube un archivo a la biblioteca de documentos del sitio (reemplaza si ya existe). Devuelve { webUrl, id }.
   async guardarArchivo(ruta, blob) {
     const site = await this.l.cotizaciones.site();
@@ -410,11 +589,12 @@ export class CotStore {
 export class MockCotStore {
   constructor(datos) {
     this.location = "demo";
-    this.d = structuredClone(datos);
+    this.d = { centros: [], ...structuredClone(datos) };
     let n = 100; this._id = () => String(++n);
   }
-  async estado() { return { clientes: "ok", plantillas: "ok", cotizaciones: "ok", equipo: "ok" }; }
+  async estado() { return { clientes: "ok", plantillas: "ok", cotizaciones: "ok", equipo: "ok", centros: "ok" }; }
   faltan() { return []; }
+  columnasFaltan() { return []; }
   async crearListas() {}
   _get(k) { return structuredClone(this.d[k]); }
   _put(k, x) { const v = { ...structuredClone(x), id: x.id || this._id() }; this.d[k] = this.d[k].filter((y) => y.id !== v.id).concat(v); return structuredClone(v); }
@@ -431,5 +611,9 @@ export class MockCotStore {
   async cotizaciones() { return this._get("cotizaciones"); }
   async guardarCotizacion(c) { return this._put("cotizaciones", { creado: new Date().toISOString(), ...c, modificado: new Date().toISOString() }); }
   async quitarCotizacion(id) { this._del("cotizaciones", id); }
+  async centros() { return this._get("centros"); }
+  async guardarCentro(cc) { return this._put("centros", cc); }
+  async crearCarpeta(ruta) { return { webUrl: `https://demo.sharepoint.com/sites/Cotizaciones/Documentos/${encodeURI(ruta)}`, id: "carpeta-demo" }; }
+  async crearProyecto(p) { return { ...p, id: this._id(), url: p.carpetaUrl, origen: "lista" }; }
   async guardarArchivo(ruta) { return { webUrl: `https://demo.sharepoint.com/sites/Cotizaciones/Documentos/${encodeURI(ruta)}`, id: "demo" }; }
 }

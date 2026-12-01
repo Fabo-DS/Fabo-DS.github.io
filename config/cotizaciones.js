@@ -9,6 +9,7 @@
  *   PlantillasCotizacion   bases de cotización (secciones, ítems de precio, hitos)
  *   Cotizaciones           cada cotización con su estado, fechas, montos y alertas
  *   CotizacionesEquipo     quién puede crear cotizaciones (Cotizador) o llevarlas todas (Supervisor)
+ *   CentrosCosto           centro de costo de cada oferta ganada, con su presupuesto
  * y los Word generados en la biblioteca de documentos del mismo sitio (carpeta carpetaDocumentos).
  */
 window.ABSOLUTE_COTIZACIONES = {
@@ -20,12 +21,18 @@ window.ABSOLUTE_COTIZACIONES = {
     plantillas: "PlantillasCotizacion",
     cotizaciones: "Cotizaciones",
     equipo: "CotizacionesEquipo",
+    centros: "CentrosCosto",     // centro de costo de cada oferta ganada (CC-7026VP)
   },
 
-  // Número de oferta: correlativo simple como en las ofertas de Absolute (N°6926 Rev.0).
-  // La app usa el mayor número ya registrado + 1; numeroInicial sirve para empezar la numeración.
-  // [SUPUESTO] seguir desde la oferta de ejemplo N°6926.
-  numeroInicial: 6927,
+  // Al ganar una oferta se crea su centro de costo y, si se marca, el proyecto en Control documental:
+  // una carpeta <carpeta>/<CC-N° - Proyecto> en la biblioteca de este sitio, registrada en la lista Proyectos.
+  // [SUPUESTO] carpeta "Proyectos" del sitio Cotizaciones; se puede mover después desde ⚙ Proyectos del explorador.
+  proyectos: { carpeta: "Proyectos" },
+
+  // N° de oferta (pedido de Ignacio, 2026-12-01): correlativo del año + 2 dígitos del año + tipo de proyecto,
+  // pegado. Ej.: 7026VP = oferta 70 del 2026, venta de suministro (V) y programación (P). Tipos: V, P, M, E.
+  // El correlativo vuelve a 1 cada año; "inicial" fija desde dónde parte un año (la N°6926 fue la 69 del 2026).
+  numeracion: { inicial: { "26": 70 } },
 
   // Monedas disponibles (decimales con que se muestran y se escriben en el Word).
   monedas: [

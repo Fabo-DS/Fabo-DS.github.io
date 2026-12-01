@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ESTADOS, calcular, fmtMonto, siguienteNumero, validar, alertas, resumen, nuevaDesdePlantilla, plantillaVacia,
+  ESTADOS, calcular, fmtMonto, siguienteCorrelativo, asignarNumero, partesNumero, ordenarTipos, numeroProvisorio, registro, vigencia, textoVigencia,
+  centroDesdeCot, validarCentro, codigoProyecto, carpetaProyecto, CFG_DEFAULTS, validar, alertas, resumen, nuevaDesdePlantilla, plantillaVacia,
   plazoHitos, permisosCot, puedeEditar, puedeVer, clientesVisibles, unirClientes, validarCliente, porCategoria, sumarDias, vencimiento, textoSeccion,
 } from "../datos.js";
 import { datosDemo } from "../demo.js";
@@ -23,10 +24,51 @@ test("fmtMonto según la moneda", () => {
   assert.equal(fmtMonto(10, "USD"), "US$ 10,00");
 });
 
-test("siguienteNumero: mayor + 1, nunca bajo el inicial", () => {
-  assert.equal(siguienteNumero([], 6927), "6927");
-  assert.equal(siguienteNumero([{ numero: "6930" }, { numero: "6928" }], 6927), "6931");
-  assert.equal(siguienteNumero([{ numero: "12" }], 6927), "6927");
+test("numeración: correlativo del año + año + tipos, pegado", () => {
+  const cfg = { ...CFG_DEFAULTS, numeracion: { inicial: { "26": 70 } } };
+  assert.equal(ordenarTipos("epv"), "VPE");
+  assert.equal(ordenarTipos("MMx"), "M");
+  // la N°6926 antigua se lee como la 69 del 2026; la siguiente es la 70
+  assert.deepEqual(partesNumero({ numero: "6926", fechaEmision: "2026-11-20" }), { correlativo: 69, anio: "26", tipos: "" });
+  assert.equal(partesNumero({ numero: "6927", fechaEmision: "2026-12-01" }), null, "6927 del 2026 no es del año 27");
+  assert.equal(siguienteCorrelativo([], "26", cfg), 70);
+  assert.equal(siguienteCorrelativo([{ correlativo: 71, anio: "26" }, { correlativo: 3, anio: "27" }], "26", cfg), 72);
+  assert.equal(siguienteCorrelativo([{ correlativo: 71, anio: "26" }], "27", cfg), 1, "vuelve a 1 el año nuevo");
+  const c = asignarNumero({ fechaEmision: "2026-12-01", tipos: "PV" }, [{ correlativo: 70, anio: "26", id: "x" }], cfg);
+  assert.equal(c.numero, "7126VP");
+  assert.equal(asignarNumero({ fechaEmision: "2027-01-03", tipos: "E" }, [], cfg).numero, "0127E");
+  assert.equal(asignarNumero({ correlativo: 105, anio: "26", tipos: "M" }).numero, "10526M");
+  // cambiar el tipo sólo cambia las letras
+  assert.equal(asignarNumero({ ...c, tipos: "M" }).numero, "7126M");
+  assert.equal(numeroProvisorio({ fechaEmision: "2026-12-01", tipos: "V" }, [], cfg), "7026V");
+  assert.ok(validar({ titulo: "x" }).some((x) => /tipo de proyecto/.test(x)));
+});
+
+test("registro: última revisión, vigencia y totales por moneda", () => {
+  const demo = datosDemo(hoy).cotizaciones;
+  const rev1 = { ...demo[1], id: "r1", revision: 1 };
+  const r = registro([...demo, rev1], { hoy, cfg: CFG_DEFAULTS });
+  assert.equal(r.filas.length, demo.length, "una fila por oferta");
+  assert.equal(r.filas.find((f) => f.c.numero === "6226P").c.revision, 1);
+  assert.deepEqual(r.filas.map((f) => f.c.numero).slice(0, 2), ["6826E", "6726VP"], "más nuevas primero");
+  assert.ok(r.total.UF > 0 && r.total.CLP > 0);
+  assert.equal(registro(demo, { hoy, filtro: { tipo: "V" } }).filas.map((f) => f.c.numero).join(), "6726VP,6326VM");
+  assert.equal(registro(demo, { hoy, filtro: { estado: ESTADOS.GANADA } }).nGanadas, 2);
+  assert.equal(vigencia({ estado: ESTADOS.ENVIADA, fechaEmision: "2026-11-01", validezDias: 30 }, hoy).nivel, "proxima");
+  assert.equal(textoVigencia(vigencia({ estado: ESTADOS.ENVIADA, fechaEmision: "2026-10-01", validezDias: 30 }, hoy)), "Vencida hace 31 días");
+  assert.equal(vigencia({ estado: ESTADOS.GANADA, fechaEmision: "2026-10-01" }, hoy).nivel, "cerrada");
+});
+
+test("centro de costo desde una oferta ganada", () => {
+  const c = datosDemo(hoy).cotizaciones.find((x) => x.estado === ESTADOS.GANADA && !x.centroCosto);
+  const cc = centroDesdeCot(c, { hoy });
+  assert.equal(cc.codigo, `CC-${c.numero}`);
+  assert.equal(cc.monto, calcular(c).neto);
+  assert.equal(cc.presupuesto.reduce((s, x) => s + x.monto, 0).toFixed(2), calcular(c).subtotal.toFixed(2));
+  assert.throws(() => validarCentro({ ...cc, codigo: "CC-70-26" }), /CC-/);
+  assert.throws(() => validarCentro(cc, [{ id: "z", codigo: cc.codigo, nombre: "Otro" }]), /Ya existe/);
+  assert.equal(codigoProyecto(cc), c.numero);
+  assert.equal(carpetaProyecto({ codigo: "CC-7026VP", nombre: "Filtros: línea B" }), "Proyectos/CC-7026VP - Filtros línea B");
 });
 
 test("validar exige lo obligatorio", () => {
@@ -47,11 +89,11 @@ test("alertas: seguimiento, validez, sin respuesta, borrador y recordatorios", (
   const { cotizaciones } = datosDemo(hoy);
   const a = alertas(cotizaciones, hoy);
   const tipos = (n) => a.filter((x) => x.numero === n).map((x) => x.tipo).sort();
-  assert.deepEqual(tipos("6926"), ["seguimiento", "validez"]);
-  assert.deepEqual(tipos("6927"), ["sin-respuesta"]);
-  assert.deepEqual(tipos("6929"), ["borrador"]);
-  assert.deepEqual(tipos("6933"), ["recordatorio"]);
-  assert.equal(tipos("6930").length, 0); // ganada: sin alertas
+  assert.deepEqual(tipos("6126PM"), ["seguimiento", "validez"]);
+  assert.deepEqual(tipos("6226P"), ["sin-respuesta"]);
+  assert.deepEqual(tipos("6426M"), ["borrador"]);
+  assert.deepEqual(tipos("6826E"), ["recordatorio"]);
+  assert.equal(tipos("6526P").length, 0); // ganada: sin alertas
   assert.equal(a[0].nivel, "vencida");
   assert.ok(a.findIndex((x) => x.nivel === "hoy") < a.findIndex((x) => x.nivel === "proxima"));
   assert.equal(alertas([{ ...cotizaciones[7], alertas: [{ fecha: hoy, nota: "x", hecha: true }] }], hoy).length, 0);
@@ -119,9 +161,9 @@ test("demo: cada usuario ve lo suyo", () => {
   assert.equal(ver("Administrador", "admin@absolute.example").length, d.cotizaciones.length);
   assert.equal(ver("Jefe de proyecto", "jorge.diaz@absolute.example").length, d.cotizaciones.length, "jefe sin clientes = todos");
   const ana = ver("Ingeniero", "ana.perez@absolute.example");
-  assert.deepEqual(ana.sort(), ["6926", "6929", "6932"], "sólo Pucobre");
+  assert.deepEqual(ana.sort(), ["6126PM", "6426M", "6726VP"], "sólo Pucobre");
   const carlos = ver("Ingeniero", "carlos.ruiz@absolute.example");
-  assert.deepEqual(carlos.sort(), ["6930", "6932", "6933"], "Tovaku sin la privada, más la suya de Pucobre");
+  assert.deepEqual(carlos.sort(), ["6526P", "6726VP", "6826E"], "Tovaku sin la privada, más la suya de Pucobre");
   assert.deepEqual(ver("Visita", "visita@cliente.example"), []);
 });
 
