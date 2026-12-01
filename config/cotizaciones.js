@@ -10,6 +10,7 @@
  *   Cotizaciones           cada cotización con su estado, fechas, montos y alertas
  *   CotizacionesEquipo     quién puede crear cotizaciones (Cotizador) o llevarlas todas (Supervisor)
  *   CentrosCosto           centro de costo de cada oferta ganada, con su presupuesto
+ *   GastosCC               gastos de cada centro de costo (app Centros de costo)
  * y los Word generados en la biblioteca de documentos del mismo sitio (carpeta carpetaDocumentos).
  */
 window.ABSOLUTE_COTIZACIONES = {
@@ -22,6 +23,15 @@ window.ABSOLUTE_COTIZACIONES = {
     cotizaciones: "Cotizaciones",
     equipo: "CotizacionesEquipo",
     centros: "CentrosCosto",     // centro de costo de cada oferta ganada (CC-7026VP)
+    gastos: "GastosCC",          // gastos de cada centro de costo (app /centros-costo/)
+  },
+
+  // App Centros de costo (/centros-costo/): gastos y utilidad de cada proyecto ganado.
+  centrosCosto: {
+    margenAviso: 15,            // % de margen bajo el cual la utilidad se marca en amarillo (bajo 0 %, en rojo)
+    carpetaRespaldos: "Gastos", // subcarpeta de la carpeta del proyecto donde se suben facturas y boletas
+    // Valor del día de UF, dólar y euro (cifras del Banco Central de Chile, vía mindicador.cl; ver centros-costo/tipo-cambio.js).
+    tipoCambio: { fuente: "https://mindicador.cl/api" },
   },
 
   // Al ganar una oferta se crea su centro de costo y, si se marca, el proyecto en Control documental:

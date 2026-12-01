@@ -31,6 +31,14 @@ export const APLICACIONES = [
     requiere: "cotizaciones",
   },
   {
+    // Por ahora la ven todos los usuarios (pedido de Ignacio, 2026-12-01).
+    id: "centros-costo",
+    titulo: "Centros de costo",
+    descripcion: "Proyectos ganados: gastos, utilidad y carpetas de cada proyecto.",
+    href: "/centros-costo/",
+    icono: "centros",
+  },
+  {
     id: "gestion-usuarios",
     titulo: "Gestión de usuarios",
     descripcion: "Usuarios, roles y acceso a cada proyecto.",
@@ -48,5 +56,6 @@ export const ICONOS_APP = {
   usuarios:
     "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8",
   cotizaciones: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3.5",
+  centros: "M4 20h16M6.5 16.5v-5M11 16.5V7.5M15.5 16.5v-3.5M19.5 4.5l-4 4-3-2.5-5.5 5",
   flecha: "m9.5 6 6 6-6 6",
 };
