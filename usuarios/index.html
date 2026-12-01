@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f4c81">
   <title>Gestión de usuarios · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos -->
   <script src="/compartido/iconos.js"></script>
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js')"></script>
+  <!-- Sitio de administración (listas sensibles); va antes de proyectos.js y roles.js -->
+  <script src="/config/sitio-admin.js" onerror="console.info('Sin /config/sitio-admin.js')"></script>
   <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
   <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
   <script src="/config/cotizaciones.js" onerror="console.info('Sin /config/cotizaciones.js')"></script>
@@ -45,6 +47,18 @@
     </header>
 
     <div id="setup" class="setup" hidden></div>
+
+    <details id="sitio" class="sitio" hidden>
+      <summary><span class="sitio-t">Sitio de administración</span> <span id="sitioResumen" class="muted"></span></summary>
+      <p class="note">Las listas con información sensible (usuarios, proyectos, solicitudes de borrado y actividad) viven en
+        <b id="sitioUrl"></b>, no en el sitio de los proyectos. Los documentos, sus comentarios y su historial siguen donde estaban.</p>
+      <div class="table-wrap"><table class="sitio-tabla">
+        <thead><tr><th>Lista</th><th>Administración</th><th id="sitioViejoTh">Sitio anterior</th></tr></thead>
+        <tbody id="sitioRows"></tbody>
+      </table></div>
+      <div id="sitioAcciones" class="sitio-acciones"></div>
+      <p id="sitioMsg" class="note" role="status"></p>
+    </details>
 
     <section id="panel" hidden>
       <div class="kpi-head">
@@ -123,6 +137,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
-  <script type="module" src="app.js?v=2"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

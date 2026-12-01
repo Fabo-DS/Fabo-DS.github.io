@@ -4,7 +4,7 @@
  *
  * Los datos se guardan en listas del sitio SharePoint "Cotizaciones" (pedido de Fabian 2026-12-01: no en Tovaku).
  * Se crean desde la propia app, botón "Crear listas", la primera vez que entra un administrador.
- * Los usuarios y roles de la plataforma siguen en /config/roles.js (sitio Tovaku).
+ * Los usuarios y roles de la plataforma están en el sitio de administración (/config/sitio-admin.js).
  *   Clientes               clientes con logo, RUT, dirección y contactos
  *   PlantillasCotizacion   bases de cotización (secciones, ítems de precio, hitos)
  *   Cotizaciones           cada cotización con su estado, fechas, montos y alertas

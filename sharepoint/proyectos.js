@@ -17,13 +17,16 @@
 //   Iniciales   2 letras del cliente que inician el código de documentos (TO, OX…)
 //   SitioId, BibliotecaId, CarpetaId   ids de Graph resueltos al guardar (no se editan a mano)
 
+// La lista vive en el sitio de administración (/config/sitio-admin.js), no en el de los documentos.
 export const REGISTRY_DEFAULTS = {
-  hostname: "abscontrolcl.sharepoint.com",
-  site: "/sites/Tovaku", // [SUPUESTO] sitio donde vive la lista "Proyectos"
+  hostname: SITIO_ADMIN_DEFAULTS.hostname,
+  site: SITIO_ADMIN_DEFAULTS.sitio,
   list: "Proyectos",
 };
 
-const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId", "Cliente", "Iniciales"];
+export const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId", "Cliente", "Iniciales"];
+
+import { SITIO_ADMIN_DEFAULTS, adminSiteConfig } from "./roles.js";
 
 // "u!" + base64url de la URL: formato del endpoint /shares de Graph.
 function shareId(url) {
@@ -86,9 +89,10 @@ function fromFile(p) {
 export class ProjectRegistry {
   constructor(graph, opts = {}) {
     const shared = (typeof window !== "undefined" && window.ABSOLUTE_PROYECTOS_LISTA) || {};
+    const admin = adminSiteConfig();
     this.graph = graph;
-    this.hostname = opts.hostname || shared.hostname || REGISTRY_DEFAULTS.hostname;
-    this.sitePath = opts.site ?? shared.sitio ?? REGISTRY_DEFAULTS.site;
+    this.hostname = opts.hostname || shared.hostname || admin.hostname || REGISTRY_DEFAULTS.hostname;
+    this.sitePath = opts.site ?? shared.sitio ?? admin.sitio ?? REGISTRY_DEFAULTS.site;
     this.listName = opts.list || shared.lista || REGISTRY_DEFAULTS.list;
     this.siteId = null; this.listId = null;
     this.status = "unknown"; // "ok" | "missing" | "error"

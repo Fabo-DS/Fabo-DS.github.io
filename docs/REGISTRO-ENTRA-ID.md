@@ -57,6 +57,12 @@ En **API permissions → Add a permission → Microsoft Graph → Delegated perm
 | `Sites.ReadWrite.All` | Listar sitios y bibliotecas de SharePoint, metadatos, columnas y comentarios del visor PDF | Recomendado |
 | `Sites.Manage.All` | *Opcional:* solo si el visor PDF crea él mismo la lista de comentarios en SharePoint | Recomendado |
 
+Y en **Add a permission → SharePoint → Delegated permissions**:
+
+| Permiso | Uso | ¿Admin consent? |
+| --- | --- | --- |
+| `AllSites.FullControl` | Sólo lo usan los administradores de la plataforma: permisos reales por carpeta (ISO 9001) y **proteger las listas del sitio de administración** (`/sites/Administracion`): crear grupos y cortar herencias, cosa que Microsoft Graph no puede hacer | **Sí** |
+
 Después pulsa **Grant admin consent for <tu organización>**. Aunque algunos de estos
 permisos delegados no lo exigen, muchos tenants bloquean el consentimiento de usuarios;
 concederlo evita que cada persona vea la pantalla de permisos o reciba un error.
