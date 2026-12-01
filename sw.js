@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v33";
+const VERSION = "v34";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -83,15 +83,18 @@ const OPCIONALES = [
   "/usuarios/app.js?v=3",
   "/usuarios/styles.css?v=3",
   "/cotizaciones/",
-  "/cotizaciones/app.js?v=3",
-  "/cotizaciones/styles.css?v=3",
+  "/cotizaciones/app.js?v=4",
+  "/cotizaciones/styles.css?v=4",
   "/cotizaciones/datos.js",
   "/cotizaciones/word.js",
+  "/cotizaciones/vista-previa.js",
   "/cotizaciones/demo.js",
   "/cotizaciones/plantilla-absolute.docx",
   "/config/cotizaciones.js",
   // Word de cotizaciones (cotizaciones/word.js)
   "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
+  // Vista preliminar del Word (cotizaciones/vista-previa.js)
+  "https://cdn.jsdelivr.net/npm/docx-preview@0.3.7/dist/docx-preview.min.js",
   "/compartido/iconos.js",
   "/compartido/sin-conexion.js",
   "/compartido/pdf-comentarios.js",

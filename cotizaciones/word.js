@@ -192,13 +192,23 @@ export function rellenarDocumento(xml, datos, logo = null) {
 }
 
 // ---------- navegador ----------
-function cargarJSZip() {
+export function cargarJSZip() {
   if (window.JSZip) return Promise.resolve(window.JSZip);
   return new Promise((ok, mal) => {
     const s = document.createElement("script");
     s.src = JSZIP_CDN; s.onload = () => ok(window.JSZip); s.onerror = () => mal(new Error("No se pudo cargar JSZip (sin conexión)."));
     document.head.appendChild(s);
   });
+}
+
+// La plantilla Word se baja una vez por página (la vista preliminar la usa en cada cambio).
+const plantillas = new Map();
+function plantillaBytes(url) {
+  if (!plantillas.has(url)) {
+    plantillas.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error("No se encontró la plantilla Word de Absolute."); return r.arrayBuffer(); })
+      .catch((e) => { plantillas.delete(url); throw e; }));
+  }
+  return plantillas.get(url);
 }
 
 // Lee un logo (data URL) y lo deja en PNG con sus medidas.
@@ -215,9 +225,7 @@ async function logoPng(dataUrl) {
 
 export async function generarWord(cot, { cliente = null, cfg, equipo = [] } = {}) {
   const JSZip = await cargarJSZip();
-  const res = await fetch(cfg.plantillaWord || "/cotizaciones/plantilla-absolute.docx");
-  if (!res.ok) throw new Error("No se encontró la plantilla Word de Absolute.");
-  const zip = await JSZip.loadAsync(await res.arrayBuffer());
+  const zip = await JSZip.loadAsync(await plantillaBytes(cfg.plantillaWord || "/cotizaciones/plantilla-absolute.docx"));
   const datos = valoresWord(cot, { cfg, equipo });
 
   let logo = null;
