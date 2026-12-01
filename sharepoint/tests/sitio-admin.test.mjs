@@ -17,7 +17,7 @@ test("config: roles y proyectos apuntan al sitio de administración", () => {
     assert.equal(sharedRolesConfig().sitio, "/sites/Administracion");
     assert.equal(new ProjectRegistry(() => {}).sitePath, "/sites/Administracion");
     const nombres = listasAdmin().map((l) => l.nombre);
-    assert.deepEqual(nombres, ["UsuariosPlataforma", "Proyectos", "SolicitudesBorrado", "ActividadDocumentos"]);
+    assert.deepEqual(nombres, ["UsuariosPlataforma", "Proyectos", "SolicitudesBorrado", "ActividadDocumentos", "PlantillasCarpetas"]);
   } finally { delete globalThis.window; }
 });
 

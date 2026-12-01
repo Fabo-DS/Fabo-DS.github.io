@@ -1,4 +1,4 @@
-// Reglas ISO 9001 (cláusula 7.5) de la plataforma: código de documento, carpetas estándar y matriz de acceso.
+// Reglas ISO 9001 (cláusula 7.5) de la plataforma: código de documento, plantillas de carpetas y matriz de acceso.
 //
 // Sólo lógica pura (sin red ni DOM); se prueba con `node --test sharepoint/tests/iso.test.mjs`.
 // La configuración vive en /config/iso.js (window.ABSOLUTE_ISO); ISO_DEFAULTS es el respaldo.
@@ -62,11 +62,142 @@ export function isoConfig(w = typeof window !== "undefined" ? window : {}) {
   if (seg("disciplina")?.opciones) codigo.disciplinas = seg("disciplina").opciones;
   if (seg("tipo")?.opciones) codigo.tipos = seg("tipo").opciones;
   codigo.revision = codigo.revision || null;
-  return {
+  // Plantillas de carpetas. Un /config/iso.js antiguo con sólo "estructura" queda como la plantilla GENERAL.
+  let plantillas = Array.isArray(c.plantillas) && c.plantillas.length ? c.plantillas
+    : [{ codigo: "GENERAL", nombre: "General", estructura: Array.isArray(c.estructura) ? c.estructura : ISO_DEFAULTS.estructura }];
+  plantillas = plantillas.map((t) => normTemplate(t, "config"));
+  const has = (k) => k && plantillas.some((t) => t.codigo === up(k));
+  const porDefecto = has(c.plantillaPorDefecto) ? up(c.plantillaPorDefecto) : plantillas[0].codigo;
+  const sinAsignar = has(c.plantillaSinAsignar) ? up(c.plantillaSinAsignar) : porDefecto;
+  const cfg = {
     codigo,
-    estructura: Array.isArray(c.estructura) ? c.estructura : ISO_DEFAULTS.estructura,
+    plantillas, plantillasBase: plantillas, plantillaPorDefecto: porDefecto, plantillaSinAsignar: sinAsignar,
     acceso: { ...ISO_DEFAULTS.acceso, ...(c.acceso || {}) },
   };
+  cfg.estructura = findTemplate(cfg, sinAsignar).estructura;
+  cfg.plantillaActiva = sinAsignar;
+  return cfg;
+}
+
+// ---------- plantillas de carpetas por proyecto ----------
+// Plantilla: { codigo, nombre, descripcion, estructura: [carpeta], porDefecto?, origen: "config" | "lista", id? }.
+export function normTemplate(t, origen = t?.origen || "config") {
+  return {
+    ...t, origen,
+    codigo: up(t?.codigo), nombre: String(t?.nombre || t?.codigo || "").trim(), descripcion: String(t?.descripcion || "").trim(),
+    estructura: Array.isArray(t?.estructura) ? t.estructura : [],
+  };
+}
+
+// Junta las plantillas de /config/iso.js con las guardadas por el administrador (lista PlantillasCarpetas).
+// Una guardada con el mismo código reemplaza a la del archivo (queda "editada" y se puede restablecer).
+// Devuelve un cfg nuevo con plantillas y plantillaPorDefecto al día (la guardada marcada porDefecto gana).
+export function withStoredTemplates(cfg, stored = []) {
+  const out = new Map(cfg.plantillasBase.map((t) => [t.codigo, t]));
+  for (const t of stored || []) {
+    const n = normTemplate(t, "lista");
+    if (!n.codigo) continue;
+    n.base = out.get(n.codigo)?.origen === "config" ? out.get(n.codigo) : out.get(n.codigo)?.base || null;
+    out.set(n.codigo, n);
+  }
+  const plantillas = [...out.values()];
+  const marked = plantillas.find((t) => t.origen === "lista" && t.porDefecto);
+  return { ...cfg, plantillas, plantillaPorDefecto: marked ? marked.codigo : cfg.plantillaPorDefecto };
+}
+
+export function findTemplate(cfg, codigo) {
+  const c = up(codigo);
+  return cfg.plantillas.find((t) => t.codigo === c)
+    || cfg.plantillas.find((t) => t.codigo === cfg.plantillaSinAsignar) || cfg.plantillas[0] || normTemplate({ codigo: "VACIA", estructura: [] });
+}
+
+// Plantilla de un proyecto: la que tiene asignada o, si no tiene (proyectos que ya existían), plantillaSinAsignar.
+export const projectTemplateCode = (cfg, project) => {
+  const c = up(project?.plantilla);
+  return c && cfg.plantillas.some((t) => t.codigo === c) ? c : cfg.plantillaSinAsignar;
+};
+
+// "a;b" <-> ["a", "b"] (carpetas opcionales activadas en un proyecto, por ruta).
+export const parseOptionals = (s) => (Array.isArray(s) ? s : String(s || "").split(";")).map((x) => String(x).trim()).filter(Boolean);
+export const joinOptionals = (list) => parseOptionals(list).join(";");
+
+// Carpetas opcionales de una estructura: [{ path, nombre, nota }].
+export function optionalPaths(estructura) {
+  const out = [];
+  const walk = (nodes, prefix) => {
+    for (const n of nodes || []) {
+      const path = prefix ? `${prefix}/${n.nombre}` : n.nombre;
+      if (n.opcional) out.push({ path, nombre: n.nombre, nota: n.nota || "" });
+      walk(n.subcarpetas, path);
+    }
+  };
+  walk(estructura, "");
+  return out;
+}
+
+// Estructura que se crea en un proyecto: la plantilla sin las opcionales que el proyecto no activó.
+export function resolveStructure(estructura, opcionales = []) {
+  const on = new Set(parseOptionals(opcionales).map(norm));
+  const walk = (nodes, prefix) => (nodes || []).flatMap((n) => {
+    const path = prefix ? `${prefix}/${n.nombre}` : n.nombre;
+    if (n.opcional && !on.has(norm(path))) return [];
+    const { subcarpetas, ...rest } = n;
+    return [subcarpetas?.length ? { ...rest, subcarpetas: walk(subcarpetas, path) } : rest];
+  });
+  return walk(estructura, "");
+}
+
+// Deja cfg apuntando a la estructura del proyecto (plantilla + opcionales activadas). Muta cfg y lo devuelve.
+export function useProjectStructure(cfg, project) {
+  const t = findTemplate(cfg, projectTemplateCode(cfg, project));
+  cfg.plantillaActiva = t.codigo;
+  cfg.estructura = resolveStructure(t.estructura, project?.opcionales);
+  return cfg;
+}
+
+// Caracteres que SharePoint no admite en nombres de carpeta.
+const BAD_CHARS = /["*:<>?/\\|#%]/;
+const ACCESOS = ["normal", "restringida", "solo-lectura"];
+
+// Problemas de una plantilla antes de guardarla: [mensaje]. Vacío = se puede guardar.
+export function checkTemplate(t, cfg = null) {
+  const errs = [];
+  if (!/^[A-Z0-9_-]{2,20}$/.test(up(t?.codigo))) errs.push("El código de la plantilla debe tener de 2 a 20 letras o números, sin espacios.");
+  if (!String(t?.nombre || "").trim()) errs.push("Falta el nombre de la plantilla.");
+  if (!(t?.estructura || []).length) errs.push("La plantilla no tiene carpetas.");
+  const accesos = cfg ? Object.keys(cfg.acceso) : ACCESOS;
+  const walk = (nodes, prefix, depth) => {
+    const seen = new Set();
+    for (const n of nodes || []) {
+      const name = String(n.nombre ?? "");
+      const where = prefix ? ` (en "${prefix}")` : "";
+      if (!name.trim()) { errs.push(`Hay una carpeta sin nombre${where}.`); continue; }
+      if (name !== name.trim() || name.endsWith(".")) errs.push(`"${name}" no puede empezar o terminar con espacio ni terminar en punto.`);
+      if (BAD_CHARS.test(name)) errs.push(`"${name}" tiene caracteres que SharePoint no admite (" * : < > ? / \\ | # %).`);
+      if (seen.has(norm(name))) errs.push(`La carpeta "${name}" está repetida${where}.`);
+      seen.add(norm(name));
+      if (n.acceso && !accesos.includes(n.acceso)) errs.push(`"${name}": acceso "${n.acceso}" no existe.`);
+      if (n.disciplina && !/^[A-Z0-9]{1,8}$/.test(up(n.disciplina))) errs.push(`"${name}": la disciplina debe ser un código (ej. AT).`);
+      if (depth >= 5 && n.subcarpetas?.length) errs.push(`"${name}": máximo 5 niveles de carpetas.`);
+      walk(n.subcarpetas, prefix ? `${prefix}/${name}` : name, depth + 1);
+    }
+  };
+  walk(t?.estructura, "", 1);
+  return [...new Set(errs)];
+}
+
+// Copia limpia de una estructura para guardar: sin campos vacíos ni desconocidos.
+export function cleanStructure(nodes) {
+  return (nodes || []).map((n) => {
+    const o = { nombre: String(n.nombre || "").trim() };
+    if (n.acceso && n.acceso !== "normal") o.acceso = n.acceso;
+    if (n.disciplina) o.disciplina = up(n.disciplina);
+    if (n.externo) o.externo = true;
+    if (n.opcional) o.opcional = true;
+    if (n.nota && String(n.nota).trim()) o.nota = String(n.nota).trim();
+    if (n.subcarpetas?.length) o.subcarpetas = cleanStructure(n.subcarpetas);
+    return o;
+  });
 }
 
 // Problemas que bloquean la subida cuando codigo.modo = "bloquear".

@@ -13,7 +13,7 @@ vm.runInNewContext(readFileSync(new URL("../../config/iso.js", import.meta.url),
 const cfg = isoConfig(win);
 // Formato antiguo ABS-PROYECTO-DISC-TIPO-0001 (sin "segmentos"), con las disciplinas antiguas en las carpetas.
 const old = JSON.parse(JSON.stringify(win.ABSOLUTE_ISO).replace(/"disciplina":"(ME|EL|CI|IN)"/g, '"disciplina":"$1$1"')
-  .replace(/"MEME"/, '"MEC"').replace(/"ELEL"/, '"ELE"').replace(/"CICI"/, '"CIV"').replace(/"ININ"/, '"INS"'));
+  .replace(/"MEME"/g, '"MEC"').replace(/"ELEL"/g, '"ELE"').replace(/"CICI"/g, '"CIV"').replace(/"ININ"/g, '"INS"'));
 delete old.codigo.segmentos;
 const legacy = isoConfig({ ABSOLUTE_ISO: old });
 const kinds = (r) => r.issues.map((i) => i.kind).sort();

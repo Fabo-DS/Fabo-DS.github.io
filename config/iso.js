@@ -7,8 +7,8 @@
  *   codigo      Formato del código de documento que va en el nombre del archivo (guía Tovaku).
  *               Ej.: "TO-FS-PC027971-7000-AP-INF-0001.pdf". Al subir PDF o Word se abre una pantalla
  *               con una casilla por segmento que arma el nombre.
- *   estructura  Carpetas estándar de cada proyecto. "Aplicar estructura ISO" crea las que falten;
- *               nunca borra ni mueve nada.
+ *   plantillas  Carpetas estándar de cada proyecto, por plantilla (cada proyecto elige la suya).
+ *               "Crear carpetas que faltan" crea las que falten; nunca borra ni mueve nada.
  *   acceso      Qué puede hacer cada rol en cada tipo de carpeta (matriz de acceso).
  *
  * Todo se puede cambiar aquí sin tocar el código de la plataforma.
@@ -344,25 +344,108 @@ window.ABSOLUTE_ISO = {
     ignorar: ["tmp", "lnk", "ini", "db"],
   },
 
-  // acceso: "normal" | "restringida" | "solo-lectura" (ver matriz más abajo).
-  // disciplina: código (de la guía Tovaku) que deben tener los documentos guardados en esa carpeta o debajo.
-  estructura: [
-    { nombre: "00 Gestión del proyecto", acceso: "restringida",
-      subcarpetas: [{ nombre: "Contrato y alcance" }, { nombre: "Presupuesto y costos" }, { nombre: "Actas internas" }] },
-    { nombre: "01 Ingeniería",
-      subcarpetas: [
-        { nombre: "MEC Mecánica", disciplina: "ME" },
-        { nombre: "ELE Eléctrica", disciplina: "EL" },
-        { nombre: "CIV Civil", disciplina: "CI" },
-        { nombre: "INS Instrumentación", disciplina: "IN" },
-      ] },
-    { nombre: "02 Calidad", disciplina: "CC",
-      subcarpetas: [{ nombre: "Plan de calidad" }, { nombre: "Inspecciones y ensayos" }, { nombre: "No conformidades" }, { nombre: "Auditorías" }] },
-    { nombre: "03 Construcción y montaje" },
-    { nombre: "04 Comunicaciones", subcarpetas: [{ nombre: "Enviados" }, { nombre: "Recibidos" }] },
-    // Información de origen externo (7.5.3.2): normas, documentos del cliente y de proveedores. No exige código ABS.
-    { nombre: "05 Documentos externos", externo: true },
-    { nombre: "99 Obsoletos", acceso: "solo-lectura" },
+  // ---------- Plantillas de carpetas por proyecto (ISO 9001, 7.5.3: información documentada controlada) ----------
+  // Cada proyecto usa una plantilla (se elige en ⚙ Proyectos o en el panel ✓ ISO). "Crear carpetas que faltan"
+  // crea sólo las que no existan: nunca borra, renombra ni mueve nada de lo que ya hay en SharePoint.
+  // El administrador puede editar estas plantillas o crear otras desde el panel ✓ ISO › "Editar plantillas";
+  // lo que se guarda ahí vive en la lista "PlantillasCarpetas" del sitio de administración y gana sobre lo de aquí.
+  //
+  // Cada carpeta: { nombre, subcarpetas?, acceso?, disciplina?, externo?, opcional?, nota? }
+  //   acceso      "normal" (por defecto) | "restringida" | "solo-lectura" (ver matriz de acceso más abajo).
+  //   disciplina  código de la guía (AT, EL, IN…) que deben tener los documentos guardados en esa carpeta.
+  //   externo     documentos de origen externo (7.5.3.2): normas, cliente, proveedores. No exigen código.
+  //   opcional    no se crea salvo que el proyecto la active (Mecánica, Civil, Montaje…).
+  //   nota        para qué sirve (y qué punto de la norma cubre). Se muestra en el panel.
+  plantillaPorDefecto: "AEI",     // la que se propone al crear un proyecto nuevo
+  plantillaSinAsignar: "GENERAL", // la que siguen usando los proyectos que ya existían (no se les cambia nada)
+  plantillas: [
+    {
+      codigo: "AEI",
+      nombre: "Automatización, electricidad e instrumentación",
+      descripcion: "Proyectos de automatización y control, electricidad e instrumentación. Mecánica, civil, calidad estructural y montaje quedan como opcionales.",
+      estructura: [
+        { nombre: "00 Gestión del proyecto", acceso: "restringida", nota: "Contrato, planificación, costos y riesgos (6.1, 8.1)",
+          subcarpetas: [
+            { nombre: "Contrato y alcance" },
+            { nombre: "Planificación y avance" },
+            { nombre: "Presupuesto y costos" },
+            { nombre: "Riesgos y oportunidades" },
+            { nombre: "Actas internas" },
+          ] },
+        { nombre: "01 Ingeniería", nota: "Diseño y desarrollo (8.3)",
+          subcarpetas: [
+            { nombre: "00 Bases y criterios de diseño", nota: "Entradas del diseño (8.3.3)" },
+            { nombre: "AT Automatización y control", disciplina: "AT",
+              subcarpetas: [
+                { nombre: "Arquitectura de control y redes" },
+                { nombre: "Programas PLC" },
+                { nombre: "HMI y SCADA" },
+              ] },
+            { nombre: "EL Electricidad", disciplina: "EL" },
+            { nombre: "IN Instrumentación", disciplina: "IN" },
+            { nombre: "Revisión y verificación", nota: "Revisiones de diseño y verificación (8.3.4)" },
+            { nombre: "Cambios de ingeniería", nota: "Control de cambios del diseño (8.3.6, 8.5.6)" },
+            { nombre: "ME Mecánica", disciplina: "ME", opcional: true },
+            { nombre: "CI Civil y estructuras", disciplina: "CI", opcional: true },
+          ] },
+        { nombre: "02 Abastecimiento", nota: "Productos y servicios de proveedores externos (8.4)",
+          subcarpetas: [
+            { nombre: "Requisiciones y especificaciones" },
+            { nombre: "Órdenes de compra" },
+            { nombre: "Documentos de proveedores", externo: true },
+          ] },
+        { nombre: "03 Pruebas y puesta en marcha", nota: "Liberación de productos y servicios (8.6)",
+          subcarpetas: [
+            { nombre: "Protocolos de prueba" },
+            { nombre: "FAT" },
+            { nombre: "SAT" },
+            { nombre: "Puesta en marcha" },
+          ] },
+        { nombre: "04 Calidad", disciplina: "CC", nota: "Seguimiento, auditoría y mejora (7.1.5, 8.7, 9.2, 10.2)",
+          subcarpetas: [
+            { nombre: "Plan de calidad" },
+            { nombre: "Calibración de instrumentos", nota: "Recursos de seguimiento y medición (7.1.5)" },
+            { nombre: "No conformidades y acciones correctivas" },
+            { nombre: "Auditorías" },
+            { nombre: "Recepción de calidad estructural", opcional: true },
+          ] },
+        { nombre: "05 Entrega y as built", nota: "Entrega al cliente y actividades posteriores (8.5.5)",
+          subcarpetas: [
+            { nombre: "Planos as built" },
+            { nombre: "Manuales de operación y mantención" },
+            { nombre: "Capacitación" },
+            { nombre: "Actas de recepción" },
+          ] },
+        { nombre: "06 Comunicaciones", nota: "Comunicación con el cliente (8.2.1)",
+          subcarpetas: [{ nombre: "Enviados" }, { nombre: "Recibidos" }] },
+        { nombre: "07 Documentos externos", externo: true, nota: "Normas, documentos del cliente (7.5.3.2)" },
+        { nombre: "08 Construcción y montaje", opcional: true },
+        { nombre: "99 Obsoletos", acceso: "solo-lectura", nota: "Documentos reemplazados, sólo lectura (7.5.3.2 d)" },
+      ],
+    },
+    {
+      // La plantilla que se usaba hasta 2026-12-01. La siguen usando los proyectos que ya existían.
+      codigo: "GENERAL",
+      nombre: "General (anterior)",
+      descripcion: "Estructura usada hasta diciembre de 2026, con mecánica, civil y montaje.",
+      estructura: [
+        { nombre: "00 Gestión del proyecto", acceso: "restringida",
+          subcarpetas: [{ nombre: "Contrato y alcance" }, { nombre: "Presupuesto y costos" }, { nombre: "Actas internas" }] },
+        { nombre: "01 Ingeniería",
+          subcarpetas: [
+            { nombre: "MEC Mecánica", disciplina: "ME" },
+            { nombre: "ELE Eléctrica", disciplina: "EL" },
+            { nombre: "CIV Civil", disciplina: "CI" },
+            { nombre: "INS Instrumentación", disciplina: "IN" },
+          ] },
+        { nombre: "02 Calidad", disciplina: "CC",
+          subcarpetas: [{ nombre: "Plan de calidad" }, { nombre: "Inspecciones y ensayos" }, { nombre: "No conformidades" }, { nombre: "Auditorías" }] },
+        { nombre: "03 Construcción y montaje" },
+        { nombre: "04 Comunicaciones", subcarpetas: [{ nombre: "Enviados" }, { nombre: "Recibidos" }] },
+        { nombre: "05 Documentos externos", externo: true },
+        { nombre: "99 Obsoletos", acceso: "solo-lectura" },
+      ],
+    },
   ],
 
   // Matriz de acceso: nivel de permiso de SharePoint por rol y tipo de carpeta. null = sin acceso.
