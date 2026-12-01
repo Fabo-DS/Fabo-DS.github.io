@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v33";
+const VERSION = "v34";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -100,6 +100,7 @@ const OPCIONALES = [
   "/config/roles.js",
   "/config/iso.js",
   "/config/marca.js",
+  "/config/logo.svg",
   "/sharepoint/styles.css?v=27",
   "/visor-pdf/",
   "/visor-pdf/index.html",
