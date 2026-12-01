@@ -162,7 +162,7 @@ const reqFromItem = (it) => {
 };
 
 // Acceso a una lista de SharePoint por nombre (crea la lista si hace falta).
-class SpList {
+export class SpList {
   constructor(graph, hostname, sitePath, name, cols) {
     Object.assign(this, { graph, hostname, sitePath, name, cols });
     this.siteId = null; this.listId = null; this.status = "unknown"; this.error = null;

@@ -67,6 +67,7 @@ Listas (en el sitio de `ABSOLUTE_ROLES.sitio`, por defecto `/sites/Tovaku`; toda
 |---|---|
 | `UsuariosPlataforma` | `Title` (nombre), `Correo`, `Rol` (Visita / Ingeniero / Jefe de proyecto / Administrador), `Proyectos` (códigos separados por `;`) |
 | `SolicitudesBorrado` | `Title` (archivo), `Proyecto`, `BibliotecaId`, `ElementoId`, `Ruta`, `EnlaceWeb`, `Solicitante`, `SolicitanteNombre`, `Motivo`, `Estado` (Pendiente / Aprobada / Rechazada), `ResueltoPor`, `FechaResolucion`, `ComentarioResolucion` |
+| `ActividadDocumentos` | `Title` (documento), `Usuario` (correo), `Accion` (Subido / Modificado / Visto), `Proyecto`, `ElementoId`, `Fecha` (ISO). La escribe Gestión documental y la lee la página Gestión de usuarios (`/usuarios/`) para las métricas de 7 y 30 días. Se crea desde esa página, botón *Activar registro*. |
 
 ### Permisos en SharePoint (la protección real)
 
@@ -76,6 +77,7 @@ La página es estática y usa la sesión de cada persona con Microsoft Graph, as
 2. **Grupos de SharePoint** por proyecto (o uno general): *Visitas* → Lectura; *Ingenieros* → Colaborar sin eliminar; *Jefes de proyecto* → Editar; *Administradores* → Control total. Si cada proyecto tiene distinta gente, romper la herencia en la carpeta del proyecto y dar esos grupos sólo ahí.
 3. **Lista `UsuariosPlataforma`**: romper herencia; todos *Lectura*, sólo administradores *Editar* (si no, cualquiera con edición en el sitio podría cambiarse el rol).
 4. **Lista `SolicitudesBorrado`**: ingenieros y jefes *Colaborar*; visitas *Lectura*.
+5. **Lista `ActividadDocumentos`**: todos los usuarios *Colaborar* (cada uno agrega sus propias filas); sólo administradores la leen desde `/usuarios/`.
 
 Así, aunque un ingeniero intente borrar fuera de la plataforma, SharePoint se lo impide, y el borrado sólo ocurre cuando el jefe de proyecto aprueba la solicitud. Mantener los grupos al día a mano con lo que dice 👥 Usuarios es el paso pendiente; se puede automatizar con Power Automate (al cambiar un elemento de `UsuariosPlataforma`, agregar o quitar a la persona del grupo correspondiente).
 

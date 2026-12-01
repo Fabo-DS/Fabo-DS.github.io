@@ -1,0 +1,272 @@
+// Gestión de usuarios: lista de usuarios con su rol, proyectos asignados y métricas de actividad
+// (documentos subidos, modificados y vistos en los últimos 7 o 30 días). Sólo administradores.
+//
+// Datos:
+//   usuarios     lista "UsuariosPlataforma"    (/sharepoint/roles.js, RoleRegistry)
+//   proyectos    lista "Proyectos" + /config   (/sharepoint/proyectos.js, ProjectRegistry)
+//   actividad    lista "ActividadDocumentos"   (/sharepoint/actividad.js, ActivityLog; la escribe Gestión documental)
+// Modo demo: ?demo=1 (datos simulados).
+import { getAuth, demoAuth } from "/sharepoint/auth.js";
+import { GraphLibrary, MockLibrary } from "/sharepoint/graph.js";
+import { ProjectRegistry, MockProjectRegistry } from "/sharepoint/proyectos.js";
+import { ROLES, ROLE_LIST, ROLE_INFO, RoleRegistry, MockRoleRegistry, DEMO_USERS, permissions, sameCode } from "/sharepoint/roles.js";
+import { ActivityLog, MockActivity, PERIODOS, desdePeriodo, resumirActividad, totales } from "/sharepoint/actividad.js";
+
+const $ = (id) => document.getElementById(id);
+const DEMO = new URLSearchParams(location.search).has("demo");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ic = (n) => (window.absIc ? window.absIc(n) : "");
+const num = new Intl.NumberFormat("es-CL");
+const fechaCorta = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short" });
+const DEMO_PROJECTS = [
+  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01" },
+  { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02" },
+  { codigo: "GEN", nombre: "General / corporativo", carpeta: "General", archivo: true },
+];
+
+const state = {
+  auth: null, roles: null, registry: null, activity: null,
+  me: null, users: [], projects: [], events: [], actStatus: "unknown",
+  periodo: "semana", sort: { key: "nombre", desc: false },
+};
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3500);
+}
+function banner(msg, error = false) { const b = $("banner"); b.hidden = !msg; b.className = "banner" + (error ? " error" : ""); b.textContent = msg || ""; }
+const iniciales = (n) => { const p = String(n || "").trim().split(/\s+/); return ((p[0]?.[0] || "") + (p.length > 1 ? p.at(-1)[0] : "")).toUpperCase() || "?"; };
+const projName = (c) => state.projects.find((p) => sameCode(p.codigo, c))?.nombre || c;
+const hace = (iso) => {
+  if (!iso) return "—";
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  return d <= 0 ? "Hoy" : d === 1 ? "Ayer" : d < 7 ? `Hace ${d} días` : fechaCorta.format(new Date(iso));
+};
+// Avisa a Gestión documental que actualice los grupos de SharePoint de cada proyecto al abrirlo.
+const marcarCambio = () => { try { localStorage.setItem("absolute.usuariosCambiados", String(Date.now())); } catch {} };
+
+// ---------- datos ----------
+function resumen() {
+  return resumirActividad(state.events, { desde: desdePeriodo(state.periodo), proyecto: $("fProy").value || null });
+}
+
+function filas() {
+  const q = $("q").value.trim().toLowerCase(), rol = $("fRol").value, proy = $("fProy").value;
+  const r = resumen();
+  const vacio = { subidos: 0, modificados: 0, vistos: 0, documentos: 0, ultima: null };
+  let list = state.users.map((u) => ({ ...u, ...vacio, ...(r.get(String(u.correo).toLowerCase()) || {}) }))
+    .filter((u) => !q || `${u.nombre} ${u.correo}`.toLowerCase().includes(q))
+    .filter((u) => !rol || u.rol === rol)
+    .filter((u) => !proy || u.rol === ROLES.ADMIN || u.proyectos.some((c) => sameCode(c, proy)));
+  const { key, desc } = state.sort;
+  const val = (u) => key === "rol" ? ROLE_LIST.indexOf(u.rol) : key === "ultima" ? (u.ultima || "") : u[key];
+  list.sort((a, b) => {
+    const x = val(a), y = val(b);
+    const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), "es");
+    return (desc ? -c : c) || a.nombre.localeCompare(b.nombre, "es");
+  });
+  return { list, r };
+}
+
+// ---------- vista ----------
+function render() {
+  const { list, r } = filas();
+  const t = totales(r);
+  const sinRegistro = state.actStatus !== "ok";
+  const kpi = (n, txt, sub = "") => `<div class="kpi"><div class="kpi-n">${sinRegistro && sub !== "usuarios" ? "—" : num.format(n)}</div><div class="kpi-t">${esc(txt)}</div></div>`;
+  $("kpis").innerHTML = [
+    kpi(state.users.length, "Usuarios registrados", "usuarios"),
+    kpi(t.activos, "Usuarios con actividad"),
+    kpi(t.subidos, "Documentos subidos"),
+    kpi(t.modificados, "Documentos modificados"),
+    kpi(t.vistos, "Documentos vistos"),
+  ].join("");
+  $("count").textContent = `${list.length} de ${state.users.length} usuario${state.users.length === 1 ? "" : "s"}`;
+  const m = (n) => sinRegistro ? '<span class="muted">—</span>' : n ? num.format(n) : '<span class="muted">0</span>';
+  $("rows").innerHTML = list.map((u) => {
+    const proys = u.rol === ROLES.ADMIN ? '<span class="chip all">Todos los proyectos</span>'
+      : u.proyectos.length ? u.proyectos.map((c) => `<span class="chip" title="${esc(projName(c))}">${esc(c)}<span class="chip-name"> · ${esc(projName(c))}</span></span>`).join("")
+      : '<span class="muted">Sin proyectos</span>';
+    return `<tr>
+      <td class="c-user"><div class="c-user-in"><span class="avatar" aria-hidden="true">${esc(iniciales(u.nombre))}</span>
+        <span class="who"><b>${esc(u.nombre)}</b><span class="muted">${esc(u.correo)}</span></span></div></td>
+      <td class="c-rol"><span class="role" data-role="${esc(u.rol)}">${esc(u.rol)}</span></td>
+      <td class="c-proy"><div class="chips">${proys}</div></td>
+      <td class="num" data-label="Subidos">${m(u.subidos)}</td>
+      <td class="num" data-label="Modificados">${m(u.modificados)}</td>
+      <td class="num" data-label="Vistos">${m(u.vistos)}</td>
+      <td class="c-last" data-label="Última actividad">${sinRegistro ? '<span class="muted">—</span>' : esc(hace(u.ultima))}</td>
+      <td class="c-act"><button class="btn ghost sm" type="button" data-edit="${esc(u.id)}">${ic("pencil")}<span class="lbl"> Editar</span></button></td>
+    </tr>`;
+  }).join("");
+  $("empty").hidden = !!list.length;
+  document.querySelectorAll(".users th[data-sort]").forEach((th) => {
+    th.setAttribute("aria-sort", th.dataset.sort === state.sort.key ? (state.sort.desc ? "descending" : "ascending") : "none");
+  });
+  document.querySelectorAll(".seg [data-periodo]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.periodo === state.periodo)));
+}
+
+function renderSetup() {
+  const reg = state.roles, partes = [];
+  const faltan = [reg.users, reg.requests].filter((l) => l.status === "missing").map((l) => `<b>${esc(l.name)}</b>`);
+  if (faltan.length) partes.push(`<div class="setup-row"><div><b>Faltan las listas de usuarios.</b> Crea ${faltan.join(" y ")} en ${esc(reg.location)} (hace falta ser propietario del sitio).</div>
+    <button class="btn primary" type="button" data-setup="listas">Crear listas</button></div>`);
+  else if (reg.users.status === "error") partes.push(`<div class="setup-row err">No se pudo leer la lista de usuarios: ${esc(reg.users.error || "error desconocido")}</div>`);
+  if (state.me.provisional && reg.ready) partes.push(`<div class="setup-row"><div>Todavía no hay administradores registrados; entras como administrador provisional.</div>
+    <button class="btn primary" type="button" data-setup="yo">Registrarme como administrador</button></div>`);
+  if (state.actStatus === "missing") partes.push(`<div class="setup-row"><div><b>Las métricas de actividad aún no están activas.</b> Desde que actives el registro, Gestión documental anotará cada documento subido, modificado o abierto en la lista <b>${esc(state.activity.name)}</b>.</div>
+    <button class="btn primary" type="button" data-setup="actividad">Activar registro</button></div>`);
+  else if (state.actStatus === "error") partes.push(`<div class="setup-row err">No se pudo leer el registro de actividad.</div>`);
+  $("setup").innerHTML = partes.join(""); $("setup").hidden = !partes.length;
+  $("actNote").hidden = state.actStatus === "ok";
+  $("actNote").textContent = "Las cifras aparecerán cuando el registro de actividad esté activo.";
+}
+
+// ---------- formulario ----------
+function renderProjChecks(sel = []) {
+  const f = $("userForm"), rol = f.elements.rol.value;
+  $("projBox").hidden = rol === ROLES.ADMIN;
+  $("projBox").querySelector("legend").textContent = rol === ROLES.JEFE ? "Proyectos que lleva" : "Proyectos asignados";
+  $("rolInfo").textContent = ROLE_INFO[rol] || "";
+  $("projList").innerHTML = state.projects.length ? state.projects.map((p) => `<label class="check">
+      <input type="checkbox" name="proyectos" value="${esc(p.codigo)}"${sel.some((c) => sameCode(c, p.codigo)) ? " checked" : ""}>
+      <span><b>${esc(p.codigo)}</b> ${esc(p.nombre)}</span></label>`).join("")
+    : '<span class="muted">No hay proyectos. Créalos en Gestión documental › Proyectos.</span>';
+}
+
+function openForm(u = null) {
+  const f = $("userForm");
+  f.reset();
+  f.elements.id.value = u?.id || "";
+  f.elements.nombre.value = u?.nombre || ""; f.elements.correo.value = u?.correo || "";
+  f.elements.rol.value = u?.rol || ROLES.INGENIERO;
+  $("dlgTitle").textContent = u ? `Editar a ${u.nombre}` : "Agregar usuario";
+  $("btnRemove").hidden = !u;
+  $("formMsg").textContent = ""; $("formMsg").className = "note";
+  renderProjChecks(u?.proyectos || []);
+  $("userDlg").showModal();
+}
+
+async function save(e) {
+  e.preventDefault();
+  const f = $("userForm"), msg = $("formMsg");
+  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, correo: f.elements.correo.value, rol: f.elements.rol.value,
+    proyectos: [...f.querySelectorAll("input[name=proyectos]:checked")].map((i) => i.value) };
+  msg.className = "note"; msg.textContent = "Guardando…";
+  try {
+    const u = await state.roles.saveUser(data, state.users);
+    marcarCambio();
+    await reloadUsers();
+    $("userDlg").close();
+    toast(`Guardado: ${u.nombre} (${u.rol})`);
+  } catch (err) { msg.className = "note err"; msg.textContent = err.message; }
+}
+
+async function remove() {
+  const f = $("userForm"), u = state.users.find((x) => x.id === f.elements.id.value);
+  if (!u || !confirm(`¿Quitar a ${u.nombre} (${u.correo}) de la plataforma?\nVolverá a entrar como Visita sin proyectos.`)) return;
+  try {
+    await state.roles.removeUser(u.id, state.users);
+    marcarCambio();
+    await reloadUsers();
+    $("userDlg").close();
+    toast(`${u.nombre} quedó fuera de la plataforma.`);
+  } catch (err) { $("formMsg").className = "note err"; $("formMsg").textContent = err.message; }
+}
+
+async function reloadUsers() {
+  const { user, users } = await state.roles.whoAmI(state.account);
+  state.me = user; state.users = users;
+  renderSetup(); render();
+}
+
+async function loadActivity() {
+  state.actStatus = await state.activity.estado();
+  if (state.actStatus === "ok") {
+    try { state.events = await state.activity.eventos(desdePeriodo("mes")); }
+    catch (e) { state.actStatus = "error"; console.warn(e); }
+  }
+  renderSetup(); render();
+}
+
+async function setupClick(e) {
+  const b = e.target.closest("[data-setup]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.setup === "listas") { await state.roles.createLists(); await reloadUsers(); }
+    if (b.dataset.setup === "yo") { await state.roles.saveUser({ nombre: state.me.name, correo: state.me.email, rol: ROLES.ADMIN }, state.users); await reloadUsers(); toast("Quedaste registrado como administrador."); }
+    if (b.dataset.setup === "actividad") { await state.activity.crear(); await loadActivity(); toast("Registro de actividad activado."); }
+  } catch (err) { b.disabled = false; banner(err.message, true); }
+}
+
+// ---------- inicio ----------
+function wire() {
+  $("q").addEventListener("input", render);
+  $("fRol").addEventListener("change", render);
+  $("fProy").addEventListener("change", render);
+  document.querySelector(".seg").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-periodo]"); if (!b) return;
+    state.periodo = b.dataset.periodo; render();
+  });
+  document.querySelector(".users thead").addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-sort]"); if (!th) return;
+    const k = th.dataset.sort;
+    state.sort = { key: k, desc: state.sort.key === k ? !state.sort.desc : ["subidos", "modificados", "vistos", "ultima"].includes(k) };
+    render();
+  });
+  $("rows").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-edit]");
+    if (b) openForm(state.users.find((u) => u.id === b.dataset.edit));
+  });
+  $("btnAdd").addEventListener("click", () => openForm());
+  $("userForm").addEventListener("submit", save);
+  $("userForm").elements.rol.addEventListener("change", () => renderProjChecks([...$("userForm").querySelectorAll("input[name=proyectos]:checked")].map((i) => i.value)));
+  $("btnRemove").addEventListener("click", remove);
+  $("btnCancel").addEventListener("click", () => $("userDlg").close());
+  $("dlgClose").addEventListener("click", () => $("userDlg").close());
+  $("setup").addEventListener("click", setupClick);
+}
+
+async function main() {
+  wire();
+  try { state.auth = DEMO ? demoAuth : await getAuth(); }
+  catch (e) { $("sub").textContent = "Sin conexión"; banner("No se pudo iniciar la autenticación: " + e.message, true); return; }
+  const acc = state.auth.getAccount();
+  if (!acc) { $("sub").textContent = "Inicia sesión"; await state.auth.login(); return; }
+  if (DEMO) {
+    const lib = new MockLibrary();
+    state.registry = new MockProjectRegistry(lib, DEMO_PROJECTS);
+    state.roles = new MockRoleRegistry(DEMO_USERS);
+    state.activity = new MockActivity(DEMO_USERS);
+    state.account = { email: DEMO_USERS[0].correo, name: DEMO_USERS[0].nombre };
+    banner("Modo demostración: datos simulados, nada se guarda en SharePoint.");
+    $("toDocs").href += "?demo=1";
+  } else {
+    const g = new GraphLibrary(state.auth);
+    const api = (u, o) => g.api(u, o);
+    state.registry = new ProjectRegistry(api);
+    state.roles = new RoleRegistry(api);
+    state.activity = new ActivityLog(api);
+    state.account = { email: acc.username, name: acc.name };
+  }
+  $("userName").textContent = state.account.name || state.account.email;
+  $("sub").textContent = "Cargando usuarios…";
+  const [projects, who] = await Promise.all([state.registry.load().catch(() => []), state.roles.whoAmI(state.account)]);
+  state.projects = projects; state.me = who.user; state.users = who.users;
+  if (!permissions(state.me, null).manageUsers) {
+    $("sub").textContent = "Sólo administradores";
+    banner(`Esta página es sólo para administradores. Tu rol es ${state.me.role}.`, true);
+    return;
+  }
+  $("sub").textContent = "Usuarios, roles y actividad";
+  $("fRol").insertAdjacentHTML("beforeend", ROLE_LIST.map((r) => `<option>${esc(r)}</option>`).join(""));
+  $("fProy").insertAdjacentHTML("beforeend", state.projects.map((p) => `<option value="${esc(p.codigo)}">${esc(p.codigo)} · ${esc(p.nombre)}</option>`).join(""));
+  $("userForm").elements.rol.innerHTML = ROLE_LIST.map((r) => `<option>${esc(r)}</option>`).join("");
+  $("rolesHelp").innerHTML = ROLE_LIST.map((r) => `<li><b>${esc(r)}</b>: ${esc(ROLE_INFO[r])}</li>`).join("");
+  $("btnAdd").hidden = false; $("panel").hidden = false;
+  renderSetup(); render();
+  loadActivity();
+}
+
+main().catch((e) => banner("Error: " + e.message, true));
