@@ -1,5 +1,5 @@
 # Publica el sitio en GitHub Pages:
-#  - todo lo de la raíz del repo (demos VR, /config, /sharepoint, ...) tal cual
+#  - todo lo de la raíz del repo (/config, /sharepoint, /visor-pdf, ...) tal cual
 #  - la SPA de /app compilada en /plataforma/
 # Requisito (una sola vez): Settings > Pages > Build and deployment > Source = "GitHub Actions".
 name: Desplegar en GitHub Pages
