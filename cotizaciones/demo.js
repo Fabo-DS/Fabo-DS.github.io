@@ -1,6 +1,6 @@
 // Datos simulados para /cotizaciones/?demo=1 (y para las pruebas). Fechas relativas a hoy,
 // para que el resumen siempre muestre alertas. Personas y montos son ficticios.
-import { ESTADOS, plantillaVacia, nuevaDesdePlantilla, sumarDias, hoyISO, uid, TEXTOS_BASE } from "./datos.js";
+import { ESTADOS, plantillaVacia, nuevaDesdePlantilla, sumarDias, hoyISO, uid, TEXTOS_BASE, asignarNumero, centroDesdeCot } from "./datos.js";
 
 // Logo de ejemplo (monograma) en SVG; los logos reales se suben desde la ficha del cliente.
 const logo = (txt, color) => "data:image/svg+xml;base64," + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120"><rect width="240" height="120" rx="14" fill="${color}"/><text x="120" y="76" font-family="Arial" font-size="46" font-weight="700" fill="#fff" text-anchor="middle">${txt}</text></svg>`);
@@ -39,28 +39,33 @@ export function datosDemo(hoy = hoyISO()) {
   mant.hitos = [];
 
   const resp = { email: equipo[1].correo, name: equipo[1].nombre };
-  const cot = (n, extra, pl = base) => {
-    const c = nuevaDesdePlantilla(pl, { numero: String(n), responsable: extra.resp || resp, hoy: extra.fechaEmision || hoy });
+  // n: correlativo del año de emisión; tipos: letras V, P, M, E (el N° queda como 6126VP).
+  const cot = (n, tipos, extra, pl = base) => {
+    const c = nuevaDesdePlantilla(pl, { responsable: extra.resp || resp, hoy: extra.fechaEmision || hoy });
     delete extra.resp;
-    return { ...c, id: `q${n}`, creado: (extra.fechaEmision || hoy) + "T12:00:00Z", ...extra };
+    return asignarNumero({ ...c, id: `q${n}`, creado: (extra.fechaEmision || hoy) + "T12:00:00Z", ...extra, correlativo: n, tipos });
   };
   const pu = clientes[0], to = clientes[1], ox = clientes[2];
   const conCliente = (c) => ({ clienteId: c.id, clienteNombre: c.nombre, contacto: { ...c.contactos[0] } });
   const cotizaciones = [
-    cot(6926, { ...conCliente(pu), titulo: "Integración de filtros línea B", estado: ESTADOS.NEGOCIACION, fechaEmision: d(-35), fechaEnvio: d(-35), validezDias: 40, fechaSeguimiento: d(0),
+    cot(61, "PM", { ...conCliente(pu), titulo: "Integración de filtros línea B", estado: ESTADOS.NEGOCIACION, fechaEmision: d(-35), fechaEnvio: d(-35), validezDias: 40, fechaSeguimiento: d(0),
       aprobador: equipo[0].correo, aprobadorNombre: equipo[0].nombre,
       secciones: base.secciones.map((s) => ({ ...s, incluida: true, texto: s.titulo === "Antecedentes" ? "El cliente incorporará nuevos filtros que deben integrarse al sistema de control existente de la planta." : s.texto })) }),
-    cot(6927, { ...conCliente(to), titulo: "Migración de PLC planta de bombeo", estado: ESTADOS.ENVIADA, privada: true, fechaEmision: d(-12), fechaEnvio: d(-12), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
-    cot(6928, { ...conCliente(ox), titulo: "Instrumentación línea de ácido", estado: ESTADOS.ENVIADA, fechaEmision: d(-27), fechaEnvio: d(-27), validezDias: 30, fechaSeguimiento: d(3), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
-    cot(6929, { ...conCliente(pu), titulo: "Mantención CCM sala eléctrica", estado: ESTADOS.BORRADOR, fechaEmision: d(-18), creado: d(-18) + "T12:00:00Z", moneda: "CLP",
+    cot(62, "P", { ...conCliente(to), titulo: "Migración de PLC planta de bombeo", estado: ESTADOS.ENVIADA, privada: true, fechaEmision: d(-12), fechaEnvio: d(-12), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
+    cot(63, "VM", { ...conCliente(ox), titulo: "Instrumentación línea de ácido", estado: ESTADOS.ENVIADA, fechaEmision: d(-27), fechaEnvio: d(-27), validezDias: 30, fechaSeguimiento: d(3), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
+    cot(64, "M", { ...conCliente(pu), titulo: "Mantención CCM sala eléctrica", estado: ESTADOS.BORRADOR, fechaEmision: d(-18), creado: d(-18) + "T12:00:00Z", moneda: "CLP",
       items: mant.items.map((i) => ({ ...i, incluido: true })), hitos: [] }, mant),
-    cot(6930, { ...conCliente(to), titulo: "Ampliación sistema SCADA", estado: ESTADOS.GANADA, fechaEmision: d(-60), fechaEnvio: d(-60), fechaCierre: d(-20), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
-    cot(6931, { ...conCliente(ox), titulo: "Estudio de coordinación de protecciones", estado: ESTADOS.PERDIDA, fechaEmision: d(-75), fechaEnvio: d(-74), fechaCierre: d(-40), motivoCierre: "Precio", resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
-    cot(6932, { ...conCliente(pu), titulo: "Reemplazo de variadores bombas", estado: ESTADOS.GANADA, fechaEmision: d(-45), fechaEnvio: d(-44), fechaCierre: d(-10), resp: { email: equipo[2].correo, name: equipo[2].nombre } }),
-    cot(6933, { ...conCliente(to), titulo: "Levantamiento de lazos de control", estado: ESTADOS.BORRADOR, fechaEmision: d(-1), resp: { email: equipo[2].correo, name: equipo[2].nombre },
+    cot(65, "P", { ...conCliente(to), titulo: "Ampliación sistema SCADA", estado: ESTADOS.GANADA, fechaEmision: d(-60), fechaEnvio: d(-60), fechaCierre: d(-20), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
+    cot(66, "E", { ...conCliente(ox), titulo: "Estudio de coordinación de protecciones", estado: ESTADOS.PERDIDA, fechaEmision: d(-75), fechaEnvio: d(-74), fechaCierre: d(-40), motivoCierre: "Precio", resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
+    cot(67, "VP", { ...conCliente(pu), titulo: "Reemplazo de variadores bombas", estado: ESTADOS.GANADA, fechaEmision: d(-45), fechaEnvio: d(-44), fechaCierre: d(-10), resp: { email: equipo[2].correo, name: equipo[2].nombre } }),
+    cot(68, "E", { ...conCliente(to), titulo: "Levantamiento de lazos de control", estado: ESTADOS.BORRADOR, fechaEmision: d(-1), resp: { email: equipo[2].correo, name: equipo[2].nombre },
       alertas: [{ id: "a1", fecha: d(2), nota: "Confirmar precios de tableros con proveedor", hecha: false }] }),
   ];
-  return { equipo, clientes, plantillas: [base, mant], cotizaciones };
+  // La oferta ganada 65 ya tiene su centro de costo.
+  const ganada = cotizaciones.find((c) => c.id === "q65");
+  const cc = { ...centroDesdeCot(ganada, { hoy: sumarDias(hoy, -20) }), id: "cc1", oc: "OC 4500123987" };
+  ganada.centroCosto = { id: cc.id, codigo: cc.codigo };
+  return { equipo, clientes, plantillas: [base, mant], cotizaciones, centros: [cc] };
 }
 
 export { TEXTOS_BASE };

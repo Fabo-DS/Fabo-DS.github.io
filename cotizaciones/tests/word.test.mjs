@@ -45,7 +45,7 @@ test("valoresWord y documento completo sin marcadores pendientes", () => {
   const d = datosDemo("2026-12-01");
   const c = d.cotizaciones[0];
   const v = valoresWord(c, { cfg: CFG_DEFAULTS, equipo: d.equipo });
-  assert.equal(v.vals.NUMERO, "6926"); assert.equal(v.vals.ATENCION, "Andrés Rojas");
+  assert.equal(v.vals.NUMERO, "6126PM"); assert.equal(v.vals.ATENCION, "Andrés Rojas");
   assert.equal(v.vals.TOTAL_NETO, "693,03 UF"); assert.equal(v.vals.DURACION, "11 semanas");
   assert.deepEqual(v.vals.TELEFONOS, ["+56 9 2222 2222", "+56 9 1111 1111"]);
   assert.equal(v.items.length, 4); assert.equal(v.items[3].TOTAL, "Opcional");

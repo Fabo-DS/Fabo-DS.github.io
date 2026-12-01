@@ -353,3 +353,35 @@ body.con-vista .ed-bar { padding-left: max(24px, calc((100vw - 1760px) / 2 + 24p
 .priv .ic { width: 15px; height: 15px; }
 .editor label.privada { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; white-space: normal; }
 .editor label.privada .ic { width: 16px; height: 16px; }
+
+/* Tipo de proyecto (V, P, M, E) */
+.tipos-box { display: grid; gap: 6px; }
+.lbl-t { font-weight: 500; font-size: 13px; }
+.tipos { display: flex; flex-wrap: wrap; gap: 6px; }
+.tipo { border: 1px solid var(--line-2); background: var(--surface); color: var(--text); border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; text-align: left; }
+.tipo b { display: inline-block; min-width: 1.1em; }
+.tipo[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tipo:disabled { cursor: default; opacity: .7; }
+/* Registro */
+.kpis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kpi-sub { font-size: 13px; font-weight: 500; color: var(--rej); }
+.filters .grow { flex: 1; }
+table.registro td { font-size: 14px; vertical-align: middle; }
+table.registro td.c-fecha { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 14.5px; }
+table.registro td.c-num { white-space: nowrap; }
+table.registro tfoot td { font-weight: 700; padding: 10px 8px; border-top: 1px solid var(--line); }
+.sem { display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
+.sem.ok { background: var(--ok-bg); color: var(--ok); }
+.sem.warn { background: var(--rev-bg); color: var(--rev); }
+.sem.bad { background: var(--rej-bg); color: var(--rej); }
+.sem.off { color: var(--muted); border: 1px solid var(--line); }
+/* Centro de costo */
+.cc-info { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--ok-bg); color: var(--ok); }
+.cc-info .ic { width: 16px; height: 16px; }
+.cc-info a { color: inherit; }
+.totales.izq { justify-content: start; }
+.totales.izq dt { text-align: left; }
+.opt-proy { margin-top: 12px; }
+#centroBody .g2 { margin-top: 8px; }
+@media (max-width: 720px) { .kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#centroBody .totales { margin-top: 0; } #centroBody .sub-title { margin-top: 16px; }
