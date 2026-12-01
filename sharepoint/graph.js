@@ -196,11 +196,22 @@ export class GraphLibrary {
         const map = new Map();
         if (!this.list) return map;
         const r = await this._fetch(`/sites/${this.site.id}/lists/${this.list.id}/columns?$select=name,displayName,choice,readOnly`);
-        for (const c of r.value || []) map.set(c.name, { choices: c.choice?.choices || null, readOnly: !!c.readOnly });
+        for (const c of r.value || []) map.set(c.name, { choices: c.choice?.choices || null, readOnly: !!c.readOnly, displayName: c.displayName || "" });
         return map;
       })().catch(() => new Map());
     }
     return this._cols;
+  }
+
+  // Crea una columna de texto de varias líneas (p. ej. "Descripción" si la biblioteca no la tiene).
+  // Necesita permiso para administrar la biblioteca; si no, Graph responde 403.
+  async addTextColumn(name, displayName) {
+    if (!this.list) throw new Error("no hay biblioteca");
+    await this._fetch(`/sites/${this.site.id}/lists/${this.list.id}/columns`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, displayName, text: { allowMultipleLines: true, linesForEditing: 4 } }),
+    });
+    this._cols = null;
   }
 
   // Actualiza columnas del elemento de lista asociado al archivo.
@@ -660,6 +671,7 @@ export class MockLibrary {
       ["Proyecto", { choices: ["PRY01", "PRY02", "PRY03"] }],
       ["Disciplina", { choices: ["Mecánica", "Eléctrica", "Civil"] }],
       ["TipoDocumento", { choices: ["Plano", "Procedimiento", "Informe"] }],
+      ["Descripcion", { choices: null, displayName: "Descripción" }],
     ]);
   }
   async setFieldsById(itemId, patch) { return this.updateFields({ id: itemId }, patch); }

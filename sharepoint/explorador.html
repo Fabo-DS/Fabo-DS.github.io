@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión documental · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=25">
+  <link rel="stylesheet" href="styles.css?v=26">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
@@ -248,6 +248,21 @@
     </div>
   </dialog>
 
+  <!-- Descripción del documento: sólo se escribe la descripción; lo demás ya viene del documento. -->
+  <dialog id="descDlg" class="projects dup desc" aria-labelledby="descTitle">
+    <div class="preview-head"><div class="preview-title" id="descTitle">Descripción</div></div>
+    <form id="descForm" class="proj-body props-form" autocomplete="off">
+      <p id="descFile" class="desc-file"></p>
+      <dl id="descInfo" class="props-info"></dl>
+      <label>Descripción<textarea id="descText" name="descripcion" rows="4" placeholder="Qué contiene este documento"></textarea></label>
+      <p id="descMsg" class="muted"></p>
+      <div class="row-actions">
+        <button id="descSave" class="btn primary" type="submit">Guardar</button>
+        <button id="descCancel" class="btn ghost" type="button">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="projectsDlg" class="projects" aria-labelledby="projTitle">
     <div class="preview-head">
       <div class="preview-title" id="projTitle">Proyectos</div>
@@ -370,6 +385,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=26"></script>
+  <script type="module" src="app.js?v=27"></script>
 </body>
 </html>
