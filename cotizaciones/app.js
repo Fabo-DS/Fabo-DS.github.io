@@ -14,6 +14,7 @@ import {
   unirClientes, validarCliente, uid, rutaArchivo,
 } from "./datos.js";
 import { generarWord, nombreArchivo } from "./word.js";
+import { montarVistaPrevia } from "./vista-previa.js";
 import { datosDemo } from "./demo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -79,6 +80,8 @@ function render() {
   const enEditor = vista === "cotizacion" || vista === "plantilla";
   $("head").hidden = enEditor;
   $("tabs").hidden = enEditor;
+  document.body.classList.toggle("con-vista", enEditor);
+  document.body.classList.remove("vista-modal");
   window.scrollTo(0, 0);
   const v = $("view");
   try {
@@ -441,11 +444,12 @@ function editorCotizacion(id) {
       <a class="btn ghost sm" href="#/cotizaciones">${ic("arrow-left")} Cotizaciones</a>
       <div class="ed-title"><p class="eyebrow">${esc(numeroCompleto(d))}${d.plantillaNombre ? ` · ${esc(d.plantillaNombre)}` : ""}</p>
         <h1 id="edTitulo">${esc(d.titulo || "Nueva cotización")}</h1></div>
-      <div class="ed-estado">${estadoBadge(d.estado)}${d._soloLectura ? "" : `<button type="button" class="btn sm" id="btnEstado">Cambiar estado</button>`}</div>
+      <div class="ed-estado">${estadoBadge(d.estado)}${d._soloLectura ? "" : `<button type="button" class="btn sm" id="btnEstado">Cambiar estado</button>`}${BTN_VISTA}</div>
     </div>
     ${d._soloLectura ? `<div class="banner">Sólo lectura: la cotización es de ${esc(d.responsableNombre || d.responsable)}. Puedes descargar el Word.</div>` : ""}
     <div id="faltan" class="faltan" hidden></div>
     <p id="archivoWord" class="archivo"></p>
+    <div class="ed-split" id="edSplit">
     <form id="edForm" class="editor" autocomplete="off" onsubmit="return false">
       <section class="card" id="sec-datos">
         <h2 class="section-title">Datos de la oferta</h2>
@@ -479,6 +483,8 @@ function editorCotizacion(id) {
         </div></section>
       <section class="card" id="sec-seg"><h2 class="section-title">Seguimiento</h2>${htmlSeguimiento(d)}</section>
     </form>
+    <aside class="vista" id="vista" aria-label="Vista preliminar del Word"></aside>
+    </div>
     <div class="ed-bar">
       ${d._soloLectura ? "" : `<button type="button" class="btn primary" id="btnGuardar">${ic("check")} Guardar</button>`}
       <button type="button" class="btn" id="btnWord">${ic("download")}<span class="lbl"> Descargar</span> Word</button>
@@ -513,6 +519,9 @@ function editorCotizacion(id) {
     if (arr === "alertas" || k === "fechaSeguimiento") state.dirty = true;
   });
   accionesListas(form, d, repintar);
+  const vista = montarVistaPrevia({ split: $("edSplit"), aside: $("vista"), boton: $("btnVista"),
+    obtener: () => ({ cot: limpiar(d), cliente: clientePorId(d.clienteId), cfg, equipo: state.equipo }) });
+  enVistaCambios(form, vista);
   $("selContacto").addEventListener("change", (e) => {
     const c = clientePorId(d.clienteId), k = c?.contactos?.[Number(e.target.value)];
     d.contacto = k ? { nombre: k.nombre, cargo: k.cargo, correo: k.correo, telefono: k.telefono } : { nombre: "", cargo: "", correo: "", telefono: "" };
@@ -522,6 +531,7 @@ function editorCotizacion(id) {
     d.clienteId = c.id; d.clienteNombre = c.nombre; d.contacto = { ...(c.contactos?.find((x) => x.principal) || c.contactos?.[0] || {}) };
     $("selCliente").innerHTML = opciones(clientesPara(d).map((x) => [x.id, x.nombre]), d.clienteId, "Elige un cliente");
     $("selContacto").innerHTML = opcionesContacto(c, d.contacto); $("contactoInfo").innerHTML = infoContacto(d.contacto); state.dirty = true;
+    vista.actualizar();
   }));
   $("sec-seg").addEventListener("click", (e) => {
     const b = e.target.closest("[data-seg]"); if (!b) return;
@@ -701,9 +711,10 @@ function editorPlantilla(id) {
     <div class="ed-head">
       <a class="btn ghost sm" href="#/plantillas">${ic("arrow-left")} Plantillas</a>
       <div class="ed-title"><p class="eyebrow">Plantilla de cotización</p><h1 id="edTitulo">${esc(d.nombre || "Nueva plantilla")}</h1></div>
-      <div class="ed-estado"><button type="button" class="btn sm" id="btnUsar">${ic("plus")} Usar en una cotización</button></div>
+      <div class="ed-estado"><button type="button" class="btn sm" id="btnUsar">${ic("plus")} Usar en una cotización</button>${BTN_VISTA}</div>
     </div>
     ${d._soloLectura ? '<div class="banner">Sólo los supervisores y administradores cambian las plantillas.</div>' : ""}
+    <div class="ed-split" id="edSplit">
     <form id="edForm" class="editor" autocomplete="off" onsubmit="return false">
       <section class="card"><h2 class="section-title">Datos de la plantilla</h2><div class="g3">
         ${campo("Nombre", "nombre", d.nombre, "span2", `required${ro(d)}`)}
@@ -718,6 +729,8 @@ function editorPlantilla(id) {
         ${campo("Condiciones de pago", "condicionesPago", d.condicionesPago, "", ro(d))}<span></span>
         <label class="span2">Condiciones comerciales<textarea data-k="condiciones" rows="3"${ro(d)}>${esc(d.condiciones)}</textarea></label></div></section>
     </form>
+    <aside class="vista" id="vista" aria-label="Vista preliminar del Word"></aside>
+    </div>
     <div class="ed-bar">
       ${d._soloLectura ? "" : `<button type="button" class="btn primary" id="btnGuardar">${ic("check")} Guardar plantilla</button>`}
       <span class="grow"></span>
@@ -735,6 +748,9 @@ function editorPlantilla(id) {
     if (el.dataset.k === "moneda") repintar("items");
   });
   accionesListas(form, d, repintar);
+  const vista = montarVistaPrevia({ split: $("edSplit"), aside: $("vista"), boton: $("btnVista"), obtener: () => ejemploPlantilla(d),
+    nota: "Ejemplo con un cliente y proyecto ficticios; en la cotización se completan con los datos reales." });
+  enVistaCambios(form, vista);
   $("btnUsar").addEventListener("click", () => { if (state.dirty && d.id === undefined) { toast("Guarda la plantilla primero."); return; } nuevaCot(d.id); });
   $("btnGuardar")?.addEventListener("click", async () => {
     if (!String(d.nombre || "").trim()) { toast("Ponle nombre a la plantilla."); form.querySelector("[data-k=nombre]").focus(); return; }
@@ -749,6 +765,23 @@ function editorPlantilla(id) {
     if (!confirm(`¿Eliminar la plantilla "${d.nombre}"? Las cotizaciones hechas con ella no cambian.`)) return;
     await state.store.quitarPlantilla(d.id); state.dirty = false; await recargar("plantillas"); location.hash = "#/plantillas";
   });
+}
+
+// ---------- vista preliminar ----------
+const BTN_VISTA = `<button type="button" class="btn sm" id="btnVista" aria-pressed="true">${ic("eye")}<span class="lbl"> Vista previa</span></button>`;
+// Cualquier cambio del formulario (escribir, marcar, agregar o mover filas) actualiza la vista.
+function enVistaCambios(form, vista) {
+  form.addEventListener("input", vista.actualizar);
+  form.addEventListener("change", vista.actualizar);
+  form.addEventListener("click", (e) => { if (e.target.closest("[data-agregar],[data-quitar],[data-mover]")) vista.actualizar(); });
+}
+// Una plantilla se muestra como una cotización de ejemplo, con datos ficticios donde irán los reales.
+function ejemploPlantilla(p) {
+  const { _soloLectura, ...pl } = p;
+  const yo = { email: state.me?.email || "", name: miembro(state.me?.email)?.nombre || state.me?.name || "" };
+  const c = nuevaDesdePlantilla({ ...pl, nombre: pl.nombre || "Plantilla" }, { numero: siguienteNumero(state.todas, cfg.numeroInicial), responsable: yo, hoy: state.hoy, cfg });
+  Object.assign(c, { titulo: "Nombre del proyecto", clienteNombre: "Cliente de ejemplo", contacto: { nombre: "Nombre del contacto", cargo: "Cargo" } });
+  return { cot: c, cliente: null, cfg, equipo: state.equipo };
 }
 
 // ---------- nueva cotización ----------

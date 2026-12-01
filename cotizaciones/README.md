@@ -44,4 +44,13 @@ en el navegador. Se puede editar en Word mientras se mantengan los marcadores:
 En el texto de las secciones: línea en blanco = párrafo nuevo, `- ` = viñeta, `## ` = subtítulo,
 `{cliente}` y `{proyecto}` se reemplazan.
 
+## Vista preliminar
+
+Los editores de cotización y de plantilla muestran a la derecha cómo queda el Word (`vista-previa.js`).
+Genera el mismo .docx que se descarga y lo dibuja con [docx-preview](https://github.com/VolodymyrBaydalka/docxjs)
+(jsDelivr, versión fija), así que sigue los cambios de `plantilla-absolute.docx`. Se actualiza poco después
+de cada cambio; en una plantilla usa un cliente y proyecto de ejemplo. El botón **Vista previa** la oculta o
+muestra (se recuerda en el navegador); en pantallas angostas se abre a pantalla completa. Los saltos de página
+son aproximados: el índice y la paginación exacta se ven en Word.
+
 Pruebas: `node --test cotizaciones/tests/*.mjs`
