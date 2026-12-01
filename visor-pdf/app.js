@@ -453,7 +453,7 @@ function renderPendingBadge() {
   const el = $("pendingBadge"); if (!el) return;
   const n = outbox.count();
   el.hidden = !n;
-  el.textContent = `⏳ ${n} por enviar`;
+  el.innerHTML = `${window.absIc("clock")} ${n} por enviar`;
   el.title = navigator.onLine ? "Se enviarán a SharePoint en unos segundos" : "Se enviarán a SharePoint cuando vuelva la señal";
 }
 
@@ -1005,7 +1005,7 @@ function renderList() {
     li.className = (c.status === "Resuelto" ? "resolved " : "") + (c.pending ? "pending " : "") + (state.selected === c.id ? "sel" : "");
     li.dataset.id = c.id;
     const other = state.doc.version && c.version && c.version !== state.doc.version;
-    const tags = (c.pending ? `<span class="tag pend" title="Hecho sin conexión: se enviará a SharePoint al volver la señal">⏳ Por enviar</span>` : "") +
+    const tags = (c.pending ? `<span class="tag pend" title="Hecho sin conexión: se enviará a SharePoint al volver la señal">${window.absIc("clock")} Por enviar</span>` : "") +
       (shapeOf(c) !== "pin" ? `<span class="tag">${SHAPES[shapeOf(c)]}</span>` : "") +
       (c.version ? `<span class="tag${other ? " warn" : ""}">v${esc(c.version)}</span>` : "");
     li.innerHTML = `
@@ -1404,14 +1404,14 @@ async function browse(driveId, itemId, trail) {
       .sort((a, b) => (!!b.folder - !!a.folder) || a.name.localeCompare(b.name));
     ul.innerHTML = "";
     if (trail.length) {
-      const up = document.createElement("li"); up.textContent = "⬆ Subir";
+      const up = document.createElement("li"); up.innerHTML = window.absIc("arrow-up") + " Subir";
       up.onclick = () => { const t = trail.slice(0, -1); browse(driveId, t.at(-1)?.id, t); };
       ul.appendChild(up);
     }
     if (!items.length) ul.insertAdjacentHTML("beforeend", `<li class="muted">No hay PDF en esta carpeta.</li>`);
     for (const i of items) {
       const li = document.createElement("li");
-      li.textContent = (i.folder ? "📁 " : "📄 ") + i.name;
+      li.innerHTML = window.absIc(i.folder ? "folder" : "file") + " "; li.append(i.name);
       li.onclick = () => {
         if (i.folder) browse(driveId, i.id, [...trail, { id: i.id, name: i.name }]);
         else { $("spDialog").close(); openSharePointItem(driveId, i.id); }

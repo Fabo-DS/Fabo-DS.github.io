@@ -138,15 +138,15 @@ export class FolderTree {
     const rowHtml = (id, level) => {
       const n = this.nodes.get(id);
       const leaf = Array.isArray(n.children) && n.children.length === 0;
-      const tw = n.loading ? '<span class="tw spin" aria-hidden="true">◌</span>'
+      const tw = n.loading ? '<span class="tw" aria-hidden="true">${window.absIc("spinner", "spin-ic")}</span>'
         : leaf ? '<span class="tw leaf" aria-hidden="true"></span>'
-        : `<button class="tw" type="button" tabindex="-1" aria-label="${n.expanded ? "Contraer" : "Expandir"} ${esc(n.name)}">${n.expanded ? "▾" : "▸"}</button>`;
+        : `<button class="tw" type="button" tabindex="-1" aria-label="${n.expanded ? "Contraer" : "Expandir"} ${esc(n.name)}">${window.absIc(n.expanded ? "chevron-down" : "chevron-right")}</button>`;
       const kids = n.expanded && Array.isArray(n.children)
         ? n.children.map((c) => rowHtml(c, level + 1)).join("") : "";
-      const err = n.expanded && n.error ? `<li class="tree-err" style="--lvl:${level + 1}">✗ ${esc(n.error)}</li>` : "";
+      const err = n.expanded && n.error ? `<li class="tree-err" style="--lvl:${level + 1}">${window.absIc("x")} ${esc(n.error)}</li>` : "";
       return `<li role="treeitem" aria-expanded="${leaf ? "false" : n.expanded}" aria-selected="${id === this.selected}">
         <div class="tree-row${id === this.selected ? " sel" : ""}${id === ROOT ? " root" : ""}" data-id="${esc(id)}" style="--lvl:${level}">
-          ${tw}<button class="tl" type="button" title="${esc(n.name)}"><span class="ti" aria-hidden="true">${id === ROOT ? "🗂" : n.expanded && !leaf ? "📂" : "📁"}</span><span class="tn">${esc(n.name)}</span></button>
+          ${tw}<button class="tl" type="button" title="${esc(n.name)}"><span class="ti" aria-hidden="true">${window.absIc(id === ROOT ? "folders" : n.expanded && !leaf ? "folder-open" : "folder")}</span><span class="tn">${esc(n.name)}</span></button>
         </div>${kids || err ? `<ul role="group">${kids}${err}</ul>` : ""}</li>`;
     };
     this.el.innerHTML = `<ul role="tree" aria-label="Carpetas">${rowHtml(ROOT, 0)}</ul>`;

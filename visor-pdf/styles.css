@@ -18,7 +18,7 @@ body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);fo
 .btn:hover{border-color:var(--accent)}
 .btn.icon{width:30px;padding:0;font-size:16px;border-color:transparent;background:transparent;position:relative}
 .btn.icon:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);border-color:transparent}
-.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .btn .lbl{margin-left:5px}
 #backBtn{padding:0 9px 0 7px;font-size:13px}
 .grp{display:inline-flex;align-items:center;gap:1px;padding:0 6px;border-left:1px solid var(--line)}
@@ -202,3 +202,6 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 .color-pop .mode button.on{background:var(--accent);color:var(--accent-ink)}
 /* Modo recta: una rayita diagonal en el destacador y el lápiz */
 #tools.straight [data-tool="highlight"]::before,#tools.straight [data-tool="ink"]::before{content:"／";position:absolute;top:0;right:1px;font-size:9px;font-weight:700;color:var(--accent);line-height:1}
+/* Iconos de línea compartidos (/compartido/iconos.js) dentro de etiquetas y listas */
+.tag .ic, #pendingBadge .ic{width:12px;height:12px;vertical-align:-.1em;stroke-width:2.2}
+#spFiles li .ic{width:16px;height:16px;vertical-align:-.2em;color:var(--muted)}

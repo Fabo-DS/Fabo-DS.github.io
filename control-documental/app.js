@@ -144,7 +144,7 @@ function stepper(d, prog) {
     const cls = i < cur ? "done" : i === cur ? "current" : "";
     let sub = "";
     if (s.key === "revisores") sub = prog.reviewers.length ? `${prog.accepted.length}/${prog.reviewers.length}` : "";
-    return `<li class="${cls}"><span class="bullet">${i < cur ? "✓" : i + 1}</span><span>${s.label}${sub ? ` <small>${sub}</small>` : ""}</span></li>`;
+    return `<li class="${cls}"><span class="bullet">${i < cur ? window.absIc("check") : i + 1}</span><span>${s.label}${sub ? ` <small>${sub}</small>` : ""}</span></li>`;
   }).join("")}</ol>`;
 }
 
@@ -233,8 +233,8 @@ function renderDrawer() {
   $("dTitle").textContent = d.title;
   const isPdf = /\.pdf$/i.test(d.name || "");
   const viewer = isPdf && CONFIG.pdfViewerUrl && !DEMO
-    ? `<a class="btn ghost" href="${esc(CONFIG.pdfViewerUrl)}?drive=${encodeURIComponent(d.driveId || state.info.driveId)}&item=${encodeURIComponent(d.id)}">👁 Ver PDF</a>` : "";
-  const sp = d.webUrl && d.webUrl !== "#" ? `<a class="btn ghost" href="${esc(d.webUrl)}" target="_blank" rel="noopener">↗ SharePoint</a>` : "";
+    ? `<a class="btn ghost" href="${esc(CONFIG.pdfViewerUrl)}?drive=${encodeURIComponent(d.driveId || state.info.driveId)}&item=${encodeURIComponent(d.id)}">${window.absIc("eye")} Ver PDF</a>` : "";
+  const sp = d.webUrl && d.webUrl !== "#" ? `<a class="btn ghost" href="${esc(d.webUrl)}" target="_blank" rel="noopener">${window.absIc("external")} SharePoint</a>` : "";
   const lastReject = [...state.openHistory].sort((a, b) => new Date(b.at) - new Date(a.at))
     .find((h) => /reject/.test(h.action));
   const showReject = d.status === STATUS.DRAFT && lastReject &&
@@ -257,7 +257,7 @@ function renderDrawer() {
       <dt>Archivo</dt><dd class="file">${esc(d.folder ? d.folder + "/" : "")}${esc(d.name)}</dd>
     </dl>
     ${editPeopleHtml(d)}
-    <div class="file-actions">${viewer}<button class="btn ghost" id="btnDownload">⤓ Descargar</button>${sp}</div>
+    <div class="file-actions">${viewer}<button class="btn ghost" id="btnDownload">${window.absIc("download")} Descargar</button>${sp}</div>
     <h3>Historial</h3>
     ${timeline(state.openHistory, state.openVersions)}
   `;

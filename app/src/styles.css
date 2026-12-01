@@ -134,7 +134,13 @@ button.modulo:hover { border-color: var(--azul); }
 .documento a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .documento .tipo {
   flex: none; width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center;
-  font-size: 0.75rem; font-weight: 700; color: #fff; background: #c0392b;
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em; color: var(--gris);
+  background: transparent; border: 1.5px solid currentColor;
+}
+/* Iconos de línea monocromáticos: heredan el color del texto (claro y oscuro). */
+.icono {
+  width: 1.1em; height: 1.1em; vertical-align: -0.18em; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
 .documento .datos { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .documento strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -183,7 +189,6 @@ button.modulo:hover { border-color: var(--azul); }
 .grupo-obra .ruta { font-size: 0.95rem; margin: 14px 0 6px; color: var(--gris); font-weight: 600; overflow-wrap: anywhere; }
 .documento button.abrir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: inherit;
   background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; }
-.documento .tipo.otro { background: #4a5563; }
 
 /* Tablet (Galaxy Tab S9 FE y similares): objetivos táctiles grandes y dos columnas */
 @media (pointer: coarse) {

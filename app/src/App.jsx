@@ -266,7 +266,7 @@ function DocumentosSinConexion() {
       <h1 className="titulo-vista">Documentos sin conexión</h1>
       {pendientes > 0 && (
         <p className="aviso">
-          ⏳ {pendientes} comentario{pendientes === 1 ? "" : "s"} hecho{pendientes === 1 ? "" : "s"} sin conexión{" "}
+          <Icono d={ICONOS.reloj} /> {pendientes} comentario{pendientes === 1 ? "" : "s"} hecho{pendientes === 1 ? "" : "s"} sin conexión{" "}
           {enLinea ? "se están enviando a SharePoint." : "se enviarán solos al volver la señal."}
         </p>
       )}
@@ -274,14 +274,14 @@ function DocumentosSinConexion() {
 
       <h2 className="seccion">Guardados para obra</h2>
       <p className="nota">
-        Lo que marcaste con 📥 Sin conexión en la Biblioteca. Se actualiza solo cuando hay señal.
+        Lo que marcaste como «Disponible sin conexión» en la Biblioteca. Se actualiza solo cuando hay señal.
       </p>
       {!cargando && obra.length === 0 && (
         <section className="tarjeta vacio">
           <h2>Aún no guardaste nada para obra</h2>
           <p className="nota">
-            En la Biblioteca, toca 📥 Sin conexión en un archivo o Guardar carpeta en una carpeta
-            completa. Quedará marcado con ✓ En el equipo.
+            En la Biblioteca, activa «Disponible sin conexión» en un archivo o «Guardar carpeta» en una
+            carpeta completa. Quedará marcado como «En el equipo».
           </p>
           <a className="boton" href="/sharepoint/explorador.html">
             Ir a la Biblioteca
@@ -290,7 +290,9 @@ function DocumentosSinConexion() {
       )}
       {Object.entries(grupos).map(([ruta, docs]) => (
         <section key={ruta} className="grupo-obra">
-          <h3 className="ruta">📁 {ruta}</h3>
+          <h3 className="ruta">
+            <Icono d={ICONOS.carpeta} /> {ruta}
+          </h3>
           <ul className="lista-documentos">{docs.map((d) => fila(d, () => quitarDeObra(d), d.url))}</ul>
         </section>
       ))}
@@ -306,6 +308,19 @@ function DocumentosSinConexion() {
       )}
       <p className="nota">Todo lo guardado se borra del equipo al cerrar sesión.</p>
     </>
+  );
+}
+
+/** Icono de línea monocromático (hereda el color del texto), mismo trazo que /compartido/iconos.js. */
+const ICONOS = {
+  reloj: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l3.2 2",
+  carpeta: "M3 7.5A1.5 1.5 0 0 1 4.5 6h4.3l2 2h8.7A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z",
+};
+function Icono({ d }) {
+  return (
+    <svg className="icono" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={d} />
+    </svg>
   );
 }
 

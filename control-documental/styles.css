@@ -204,3 +204,9 @@ dialog legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
 .role-badge[data-role="Administrador"] { background: var(--rej-bg, #fde7e6); color: var(--rej, #9b1c16); }
 .role-badge[data-role="Jefe de proyecto"] { background: var(--accent-soft, #e6f0fa); color: var(--accent, #0f6cbd); }
 .role-badge[data-role="Ingeniero"] { background: var(--ok-bg, #e5f4ea); color: var(--ok, #1d6b38); }
+
+/* Iconos de línea monocromáticos (/compartido/iconos.js): heredan el color del texto. */
+.btn svg.ic { width: 17px; height: 17px; vertical-align: 0; }
+.icon-btn { display: inline-grid; place-items: center; }
+.icon-btn svg.ic { width: 18px; height: 18px; }
+.stepper .bullet svg.ic { width: 14px; height: 14px; stroke-width: 2.4; }

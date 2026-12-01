@@ -53,18 +53,10 @@ function fmtSize(b) {
 }
 const dateFmt = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
 const fmtDate = (s) => (s ? dateFmt.format(new Date(s)) : "—");
-// Icono grande estilo explorador de archivos: carpeta amarilla o documento con su extensión.
-const FILE_KIND = [
-  [/\.pdf$/i, "PDF", "#d93025"], [/\.(docx?|rtf)$/i, "DOC", "#2b6cd4"], [/\.(xlsx?|csv)$/i, "XLS", "#1e8e3e"],
-  [/\.pptx?$/i, "PPT", "#d24726"], [/\.(dwg|dxf)$/i, "DWG", "#7b4fc9"], [/\.(nwd|nwc|ifc|rvt)$/i, "3D", "#0b8a8a"],
-  [/\.(png|jpe?g|gif|webp|svg|heic)$/i, "IMG", "#c2410c"], [/\.(zip|rar|7z)$/i, "ZIP", "#6b7280"],
-];
-function fileIco(it) {
-  if (it.isFolder) return `<svg class="fico" viewBox="0 0 48 40" aria-hidden="true"><path d="M2 7a4 4 0 0 1 4-4h12l5 5h19a4 4 0 0 1 4 4v3H2z" fill="#e8a317"/><rect x="2" y="11" width="44" height="27" rx="4" fill="#fcc934"/><rect x="2" y="11" width="44" height="5" rx="2" fill="#fde38a" opacity=".7"/></svg>`;
-  const k = FILE_KIND.find(([re]) => re.test(it.name));
-  const [lbl, col] = k ? [k[1], k[2]] : [((it.name.split(".").pop() || "").slice(0, 4).toUpperCase() || "DOC"), "#64748b"];
-  return `<svg class="fico" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 3h20l11 11v29a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="var(--ico-page)" stroke="var(--ico-line)"/><path d="M30 3v9a2 2 0 0 0 2 2h9" fill="none" stroke="var(--ico-line)"/><rect x="4" y="25" width="${lbl.length > 3 ? 32 : 26}" height="13" rx="3" fill="${col}"/><text x="${(lbl.length > 3 ? 32 : 26) / 2 + 4}" y="34.6" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">${esc(lbl)}</text></svg>`;
-}
+// Icono de archivo de línea, monocromático (hereda el color del texto): carpeta o
+// documento con la sigla de su tipo (PDF, DOC, XLS…). Ver /compartido/iconos.js.
+const ic = (n, cls) => window.absIc(n, cls);
+const fileIco = (it) => window.absFileIc(it.name, it.isFolder);
 const shortDate = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
 const fmtShort = (s) => (s ? shortDate.format(new Date(s)).replace(/\.(?= )/g, "") : "");
 // Línea secundaria de cada fila: tamaño · fecha (y versión en archivos), como en el explorador del celular.
@@ -79,17 +71,6 @@ function avatar(name) {
   const ini = String(name).trim().split(/\s+/).filter((w) => /^\p{L}/u.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
   let h = 0; for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
   return `<span class="av" style="--av:${AV_COLORS[h % AV_COLORS.length]}" aria-hidden="true">${esc(ini)}</span>`;
-}
-function icon(it) {
-  if (it.isFolder) return "📁";
-  const n = it.name.toLowerCase();
-  if (n.endsWith(".pdf")) return "📕";
-  if (/\.(docx?|rtf)$/.test(n)) return "📘";
-  if (/\.(xlsx?|csv)$/.test(n)) return "📗";
-  if (/\.(pptx?)$/.test(n)) return "📙";
-  if (/\.(dwg|dxf|nwd|nwc|ifc)$/.test(n)) return "📐";
-  if (/\.(png|jpe?g|gif|webp|svg)$/.test(n)) return "🖼️";
-  return "📄";
 }
 // Mapeo de estado -> estilo. [SUPUESTO] valores de la columna de opción "Estado".
 function badgeClass(status) {
@@ -240,12 +221,12 @@ function renderProjectsDlg() {
       <div class="pinfo"><b>${esc(projLabel(p))}</b> <span class="code">${esc(p.codigo)}</span>
         <div class="muted purl">${esc(p.url || [p.sitio, p.biblioteca, p.carpeta].filter(Boolean).join(" / "))}</div></div>
       ${p.origen === "lista" ? `<div class="pact">
-        <button class="icon-btn" data-pfolder="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>📁 Cambiar carpeta</button>
-        <button class="icon-btn" data-pedit="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>✎ Editar</button>
+        <button class="icon-btn" data-pfolder="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>${ic("folder")} Cambiar carpeta</button>
+        <button class="icon-btn" data-pedit="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>${ic("pencil")} Editar</button>
         <button class="icon-btn" data-pdel="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>Quitar</button></div>`
         : `<div class="pact"><span class="muted pfile">archivo de configuración</span>
         <button class="icon-btn" data-pfilefolder="${esc(p.codigo)}" type="button" ${canEdit ? "" : "disabled"}
-          title="Guarda el proyecto en la lista con la carpeta nueva; reemplaza al del archivo">📁 Cambiar carpeta</button></div>`}
+          title="Guarda el proyecto en la lista con la carpeta nueva; reemplaza al del archivo">${ic("folder")} Cambiar carpeta</button></div>`}
     </li>`).join("") : '<li class="muted">Todavía no hay proyectos.</li>';
 }
 
@@ -329,7 +310,7 @@ function renderBreadcrumb() {
     $("btnUp").hidden = true;
     bc.innerHTML = `<button data-depth="0">${esc(rootLabel())}</button><span class="sep">›</span>` +
       `<span class="current">Resultados para “${esc(state.query)}”</span>` +
-      `<button class="clear-search" data-clear="1" title="Volver a la carpeta">✕ Cerrar búsqueda</button>`;
+      `<button class="clear-search" data-clear="1" title="Volver a la carpeta">${ic("x")} Cerrar búsqueda</button>`;
     return;
   }
   const crumbs = [{ id: null, name: rootLabel() }, ...state.path];
@@ -368,7 +349,7 @@ function renderRows() {
     th.classList.toggle("desc", th.dataset.sort === state.sort.key && state.sort.desc);
   });
   $("sortKey").value = state.sort.key;
-  $("sortDir").textContent = state.sort.desc ? "↓" : "↑";
+  $("sortDir").innerHTML = ic(state.sort.desc ? "arrow-down" : "arrow-up");
   $("sortDir").title = state.sort.desc ? "Descendente" : "Ascendente";
   $("itemCount").textContent = `${items.length} elemento${items.length === 1 ? "" : "s"}`;
   $("rows").innerHTML = items.map((it) => {
@@ -380,17 +361,17 @@ function renderRows() {
     const cc = state.comments.get(it.id) || { total: 0, open: 0 };
     // Indicador de comentarios: rojo con el número de abiertos; verde ✓ si todos están resueltos.
     const cTitle = cc.open ? `${cc.open} comentario${cc.open === 1 ? "" : "s"} sin resolver (de ${cc.total})` : `${cc.total} comentario${cc.total === 1 ? "" : "s"}, todos resueltos`;
-    const cInner = cc.open ? `💬<b>${cc.open}</b>` : "💬✓";
+    const cInner = cc.open ? `${ic("comment")}<b>${cc.open}</b>` : `${ic("comment")}${ic("check")}`;
     const cmt = isPdf && cc.total ? (vurl
       ? `<a class="cmt${cc.open ? " open" : " done"}" href="${esc(vurl)}" title="${esc(cTitle)}">${cInner}</a>`
       : `<span class="cmt${cc.open ? " open" : " done"}" title="${esc(cTitle)}">${cInner}</span>`) : "";
     const code = it.code ? `<span class="code">${esc(it.code)}</span>` : "";
     const pend = !it.isFolder && pendingFor(it.id)
-      ? `<span class="badge rej pend" title="Solicitado por ${esc(pendingFor(it.id).solicitanteNombre)}">🕒 Borrado pendiente</span>` : "";
+      ? `<span class="badge rej pend" title="Solicitado por ${esc(pendingFor(it.id).solicitanteNombre)}">${ic("clock")} Borrado pendiente</span>` : "";
     const path = state.query ? `<div class="path muted">${esc(it.parentPath ? "/" + it.parentPath : "/")}</div>` : "";
     const ost = offState(it);
-    const offBadge = ost === "local" ? `<span class="off-badge ok" title="${esc(offTitle(it))}">✓ En el equipo</span>`
-      : ost === "desactualizado" ? `<span class="off-badge old" title="La copia del equipo es anterior a la de SharePoint${navigator.onLine ? "; se actualiza sola" : ""}">⟳ Copia anterior</span>` : "";
+    const offBadge = ost === "local" ? `<span class="off-badge ok" title="${esc(offTitle(it))}">${ic("check")} En el equipo</span>`
+      : ost === "desactualizado" ? `<span class="off-badge old" title="La copia del equipo es anterior a la de SharePoint${navigator.onLine ? "; se actualiza sola" : ""}">${ic("refresh")} Copia anterior</span>` : "";
     // Las acciones (ver, guardar, comentar, descargar…) están en el menú ⋮ de cada fila.
     const more = `<button class="more-btn" data-more="${esc(it.id)}" aria-label="Opciones de ${esc(it.name)}" title="Opciones"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`;
     const unavail = !navigator.onLine && !ost && !it.isFolder;
@@ -751,7 +732,7 @@ function applyItemActions(it) {
   $("propsRename").hidden = !perm.rename;
   del.hidden = !perm.delete;
   del.disabled = !!pend;
-  del.textContent = pend ? "🕒 Borrado solicitado" : perm.delete === "request" ? "🗑 Solicitar borrado" : "🗑 Eliminar";
+  del.innerHTML = pend ? `${ic("clock")} Borrado solicitado` : perm.delete === "request" ? `${ic("trash")} Solicitar borrado` : `${ic("trash")} Eliminar`;
   del.title = pend ? `Pendiente de aprobación (lo pidió ${pend.solicitanteNombre})` : "";
 }
 
@@ -812,7 +793,7 @@ function renderRequests() {
   const note = $("reqNote"), reg = state.roles;
   note.hidden = reg.requestsReady;
   if (!reg.requestsReady) note.textContent = reg.requests.status === "missing"
-    ? `Falta la lista "${reg.requests.name}". Un administrador puede crearla desde 👥 Usuarios.`
+    ? `Falta la lista "${reg.requests.name}". Un administrador puede crearla desde «Usuarios».`
     : "No se pudieron leer las solicitudes: " + (reg.requests.error || "error desconocido");
   const projName = (c) => { const p = state.allProjects.find((x) => sameCode(x.codigo, c)); return p ? projLabel(p) : c || "—"; };
   const row = (r, actions) => `<li>
@@ -824,7 +805,7 @@ function renderRequests() {
     </li>`;
   const pending = state.requests.filter((r) => r.estado === REQUEST.PENDING && canResolveRequest(state.me, r));
   $("reqPending").innerHTML = pending.length ? pending.map((r) => row(r, `<div class="pact">
-      ${r.webUrl ? `<a class="icon-btn" href="${esc(r.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint">↗</a>` : ""}
+      ${r.webUrl ? `<a class="icon-btn" href="${esc(r.webUrl)}" target="_blank" rel="noopener" title="Abrir en SharePoint" aria-label="Abrir en SharePoint">${ic("external")}</a>` : ""}
       <button class="btn primary" data-approve="${esc(r.id)}" type="button">Aprobar y borrar</button>
       <button class="btn ghost" data-reject="${esc(r.id)}" type="button">Rechazar</button></div>`)).join("")
     : '<li class="muted">No hay solicitudes pendientes en tus proyectos.</li>';
@@ -884,7 +865,7 @@ function renderUsers() {
         <div class="muted purl">${esc(u.correo)}</div>
         <div class="muted">${u.rol === ROLES.ADMIN ? "Todos los proyectos" : u.proyectos.length ? esc(u.proyectos.map(projName).join(", ")) : "Sin proyectos asignados"}</div></div>
       <div class="pact">
-        <button class="icon-btn" data-uedit="${esc(u.id)}" type="button">✎ Editar</button>
+        <button class="icon-btn" data-uedit="${esc(u.id)}" type="button">${ic("pencil")} Editar</button>
         <button class="icon-btn" data-udel="${esc(u.id)}" type="button">Quitar</button></div>
     </li>`).join("") : '<li class="muted">Todavía no hay usuarios registrados. Quien no está en la lista entra como Visita sin proyectos.</li>';
 }
@@ -895,7 +876,7 @@ function renderUserProjects(selected = []) {
   $("userProjects").querySelector("legend").textContent = rol === ROLES.JEFE ? "Proyectos que lleva" : "Proyectos asignados";
   $("userProjectsList").innerHTML = state.allProjects.length ? state.allProjects.map((p) => `<label class="check">
       <input type="checkbox" name="proyectos" value="${esc(p.codigo)}"${selected.some((c) => sameCode(c, p.codigo)) ? " checked" : ""}> ${esc(projLabel(p))}</label>`).join("")
-    : '<span class="muted">No hay proyectos. Créalos con ⚙ Proyectos.</span>';
+    : '<span class="muted">No hay proyectos. Créalos con «Proyectos».</span>';
 }
 
 function resetUserForm(u = null) {
@@ -988,7 +969,7 @@ async function toggleVersions() {
     list.innerHTML = vs.length ? vs.map((v, i) => `<li>
         <div><span class="v">v${esc(v.id)}</span>${i === 0 ? '<span class="cur">actual</span>' : ""}
           <div class="muted">${fmtDate(v.modified)}${v.modifiedBy ? " · " + esc(v.modifiedBy) : ""}</div></div>
-        <button class="icon-btn" data-vid="${esc(v.id)}" data-current="${i === 0 ? 1 : ""}" title="Descargar esta versión">⤓</button>
+        <button class="icon-btn" data-vid="${esc(v.id)}" data-current="${i === 0 ? 1 : ""}" title="Descargar esta versión" aria-label="Descargar esta versión">${ic("download")}</button>
       </li>`).join("") : '<li class="empty">Sin historial disponible.</li>';
   } catch (e) {
     list.innerHTML = `<li class="empty">No se pudo leer el historial: ${esc(e.message)}</li>`;
@@ -1267,7 +1248,7 @@ function officeLink(li, up) {
   const app = /\.xlsx$/i.test(up?.name || "") ? "Excel" : "Word";
   toast(`${app} creado: ${up?.name || ""}`);
   if (!up?.webUrl || up.webUrl === "#") return;
-  li.insertAdjacentHTML("beforeend", ` <a class="btn ghost open-office" href="${esc(up.webUrl)}" target="_blank" rel="noopener">Abrir en ${app} ↗</a>`);
+  li.insertAdjacentHTML("beforeend", ` <a class="btn ghost open-office" href="${esc(up.webUrl)}" target="_blank" rel="noopener">Abrir en ${app} ${ic("external")}</a>`);
 }
 
 // ---------- nueva versión ----------
@@ -1308,7 +1289,7 @@ function askDuplicate(file, it) {
   $("dupNote").hidden = !$("dupNote").textContent;
   $("dupVersion").disabled = inReview;
   const major = parseInt(it.version, 10);
-  $("dupVersion").textContent = Number.isFinite(major) ? `⇪ Nueva versión (v${major + 1}.0)` : "⇪ Nueva versión";
+  $("dupVersion").innerHTML = ic("upload") + (Number.isFinite(major) ? ` Nueva versión (v${major + 1}.0)` : " Nueva versión");
   return new Promise((resolve) => {
     const done = (v) => { dlg.close(); resolve(v); };
     $("dupVersion").onclick = () => done("version");
@@ -1414,7 +1395,7 @@ function askIso(name, first, { mode = "upload", selfId = null } = {}) {
       : `<li class="good">El nombre cumple el código de documentos.</li>`;
     const dup = r.issues.find((i) => i.kind === "duplicado")?.ref;
     $("isoVersion").hidden = !(mode === "upload" && dup);
-    if (dup) $("isoVersion").textContent = `⇪ Nueva versión de "${dup.name}"`;
+    if (dup) $("isoVersion").innerHTML = `${ic("upload")} Nueva versión de "${esc(dup.name)}"`;
     const ok = $("isoOk");
     ok.disabled = r.blocking;
     ok.textContent = mode === "rename" ? (r.issues.length ? "Renombrar igual" : "Renombrar") : (r.issues.length ? "Subir igual" : "Subir");
@@ -1492,7 +1473,7 @@ async function walkProject({ onlyFolders = false, maxDepth = 99, maxItems = 5000
   return { items: out, truncated: queue.length > 0 };
 }
 
-const ACCESS_LABEL = { restringida: "🔒 Solo jefe de proyecto y administrador", "solo-lectura": "👁 Solo lectura (el jefe mueve aquí lo reemplazado)", normal: "" };
+const ACCESS_LABEL = { restringida: "Solo jefe de proyecto y administrador", "solo-lectura": "Solo lectura (el jefe mueve aquí lo reemplazado)", normal: "" };
 const normKey = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 async function openIsoPanel() {
@@ -1517,7 +1498,7 @@ async function renderIsoTree() {
     const miss = missingFolders(iso, items.map((i) => i.path));
     ul.innerHTML = templatePaths(iso).map((t) => {
       const has = !miss.includes(t.path), lvl = t.path.split("/").length - 1;
-      return `<li class="${has ? "" : "missing"}" style="padding-left:${12 + lvl * 18}px"><span>${has ? "✓" : "＋"} ${esc(t.path.split("/").pop())}${t.disciplina ? ` <span class="muted">· ${esc(t.disciplina)}</span>` : ""}${t.externo ? ` <span class="muted">· externos, sin código ABS</span>` : ""}</span><span class="muted">${has ? "" : "falta "}${esc(ACCESS_LABEL[t.acceso] || "")}</span></li>`;
+      return `<li class="${has ? "" : "missing"}" style="padding-left:${12 + lvl * 18}px"><span>${ic(has ? "check" : "plus")} ${esc(t.path.split("/").pop())}${t.disciplina ? ` <span class="muted">· ${esc(t.disciplina)}</span>` : ""}${t.externo ? ` <span class="muted">· externos, sin código ABS</span>` : ""}</span><span class="muted">${has ? "" : "falta "}${esc(ACCESS_LABEL[t.acceso] || "")}</span></li>`;
     }).join("") || `<li class="muted">La plantilla está vacía (/config/iso.js › estructura).</li>`;
     const canCreate = can().createFolder && isoLead();
     $("isoCreate").hidden = !miss.length || !canCreate;
@@ -1614,13 +1595,13 @@ async function previewPermissions() {
     const noLead = !members[groupNames(code)[ROLES.JEFE]].length;
     out.innerHTML = `<div class="versions-head">Grupos de SharePoint del proyecto</div><ul class="proj-list">${
       Object.entries(members).map(([g, list]) => `<li><span><b>${esc(g)}</b></span><span class="muted">${list.length ? esc(list.join(", ")) : "nadie"}</span></li>`).join("")}</ul>` +
-      (noLead ? `<p class="banner">El proyecto no tiene jefe de proyecto en 👥 Usuarios: la carpeta 00 Gestión quedará solo para administradores y propietarios del sitio.</p>` : "") +
+      (noLead ? `<p class="banner">El proyecto no tiene jefe de proyecto en «Usuarios»: la carpeta 00 Gestión quedará solo para administradores y propietarios del sitio.</p>` : "") +
       folders.map((f) => `<div class="iso-folder"><div><b>${esc(f.path || "Carpeta del proyecto")}</b> <span class="muted">${f.missing ? "· no existe todavía (créala en el punto 1)" : f.unique ? "· ya tiene permisos propios" : "· hoy hereda los permisos del sitio"}</span></div>${
         f.missing ? "" : `<div class="muted">Quedará: ${esc(Object.entries(f.assignments).map(([g, l]) => `${g} (${l})`).join(", "))} y propietarios del sitio (Control total).</div>` +
         (f.lose.length ? `<div class="lose">Pierden acceso (${f.lose.length}): ${esc(f.lose.map((p) => `${p.name || p.email}${p.via?.length ? ` [${p.via.join(", ")}]` : ""}`).join("; "))}</div>` : `<div class="muted">Nadie pierde acceso.</div>`) +
         (f.gain.length ? `<div class="gain">Ganan acceso (${f.gain.length}): ${esc(f.gain.map((p) => p.email).join(", "))}</div>` : "")}</div>`).join("");
     const lose = folders.reduce((n, f) => n + (f.lose?.length || 0), 0);
-    msg.textContent = lose ? `Ojo: ${lose} acceso${lose === 1 ? "" : "s"} se quitarían. Si alguien debe seguir viendo el proyecto, regístralo antes en 👥 Usuarios.` : "";
+    msg.textContent = lose ? `Ojo: ${lose} acceso${lose === 1 ? "" : "s"} se quitarían. Si alguien debe seguir viendo el proyecto, regístralo antes en «Usuarios».` : "";
     $("isoPermApply").hidden = !folders.some((f) => !f.missing);
   } catch (e) {
     msg.textContent = "";
@@ -1642,7 +1623,7 @@ async function applyPermissionsPlan() {
       msg.textContent = `Permisos de ${f.path || "la carpeta del proyecto"}…`;
       await plan.client.applyFolder(f.url, f.assignments);
     }
-    msg.textContent = "✓ Permisos aplicados. Desde ahora, al guardar un usuario en 👥 Usuarios se actualizan los grupos de este proyecto.";
+    msg.textContent = "✓ Permisos aplicados. Desde ahora, al guardar un usuario en «Usuarios» se actualizan los grupos de este proyecto.";
     btn.hidden = true;
     await previewPermissions();
     msg.textContent = "✓ Permisos aplicados.";
@@ -1720,21 +1701,21 @@ function openSheet(id, anchor = null) {
   if (!it) return;
   const perm = can(), vurl = viewerUrl(it), isPdf = /\.pdf$/i.test(it.name), pend = pendingFor(it.id);
   const ost = offState(it), web = it.webUrl && it.webUrl !== "#";
-  const del = perm.delete && !pend && (perm.delete === "request" ? ["delete", "🗑", "Solicitar borrado", "danger"] : ["delete", "🗑", "Eliminar", "danger"]);
+  const del = perm.delete && !pend && (perm.delete === "request" ? ["delete", "trash", "Solicitar borrado", "danger"] : ["delete", "trash", "Eliminar", "danger"]);
   // Botones grandes arriba (como en el explorador del celular) y el resto en lista.
   const tiles = (it.isFolder
-    ? [["open", "📂", "Abrir"], web && ["share", "🔗", "Compartir"]]
-    : [["download", "⤓", "Descargar"], web && ["share", "🔗", "Compartir"], del]).filter(Boolean).slice(0, 3);
+    ? [["open", "folder-open", "Abrir"], web && ["share", "link", "Compartir"]]
+    : [["download", "download", "Descargar"], web && ["share", "link", "Compartir"], del]).filter(Boolean).slice(0, 3);
   const inTiles = new Set(tiles.map((t) => t[0]));
-  const acts = (it.isFolder ? [["offline", "📥", "Disponible sin conexión", "switch"]] : [
-    ["offline", "📥", "Disponible sin conexión", "switch"],
-    ["view", "👁", "Ver"],
-    isPdf && vurl && ["comment", "✎", "Comentar en el visor"],
-    perm.upload && ["version", "⇪", "Subir nueva versión"],
-    perm.rename && ["rename", "✏️", "Cambiar nombre"],
-    ["props", "ⓘ", "Detalles y propiedades"],
-    ["versions", "🕘", "Historial de versiones"],
-    web && ["sharepoint", "↗", "Abrir en SharePoint"],
+  const acts = (it.isFolder ? [["offline", "offline", "Disponible sin conexión", "switch"]] : [
+    ["offline", "offline", "Disponible sin conexión", "switch"],
+    ["view", "eye", "Ver"],
+    isPdf && vurl && ["comment", "comment", "Comentar en el visor"],
+    perm.upload && ["version", "upload", "Subir nueva versión"],
+    perm.rename && ["rename", "pencil", "Cambiar nombre"],
+    ["props", "info", "Detalles y propiedades"],
+    ["versions", "history", "Historial de versiones"],
+    web && ["sharepoint", "external", "Abrir en SharePoint"],
     del,
   ]).filter((a) => a && !inTiles.has(a[0]));
   const sh = $("sheet");
@@ -1745,14 +1726,14 @@ function openSheet(id, anchor = null) {
   $("sheetBadges").innerHTML = [
     it.status && `<span class="badge ${badgeClass(it.status)}">${esc(it.status)}</span>`,
     it.code && `<span class="code">${esc(it.code)}</span>`,
-    ost === "local" && '<span class="off-badge ok">✓ En el equipo</span>',
-    ost === "desactualizado" && '<span class="off-badge old">⟳ Copia anterior</span>'].filter(Boolean).join("");
+    ost === "local" && `<span class="off-badge ok">${ic("check")} En el equipo</span>`,
+    ost === "desactualizado" && '<span class="off-badge old">${ic("refresh")} Copia anterior</span>'].filter(Boolean).join("");
   $("sheetTiles").innerHTML = tiles.map(([a, ico, label, cls]) =>
-    `<button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="ti" aria-hidden="true">${ico}</span>${esc(label)}</button>`).join("");
+    `<button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="ti" aria-hidden="true">${ic(ico)}</span>${esc(label)}</button>`).join("");
   $("sheetTiles").style.setProperty("--n", tiles.length);
   $("sheetActs").innerHTML = acts.map(([a, ico, label, cls]) => cls === "switch"
-    ? `<li><button type="button" data-act="${a}" role="switch" aria-checked="${!!ost}"><span class="si" aria-hidden="true">${ico}</span><span class="sl">${esc(label)}</span><span class="sw${ost ? " on" : ""}" aria-hidden="true"></span></button></li>`
-    : `<li><button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="si" aria-hidden="true">${ico}</span>${esc(label)}</button></li>`).join("");
+    ? `<li><button type="button" data-act="${a}" role="switch" aria-checked="${!!ost}"><span class="si" aria-hidden="true">${ic(ico)}</span><span class="sl">${esc(label)}</span><span class="sw${ost ? " on" : ""}" aria-hidden="true"></span></button></li>`
+    : `<li><button type="button" data-act="${a}"${cls ? ` class="${cls}"` : ""}><span class="si" aria-hidden="true">${ic(ico)}</span>${esc(label)}</button></li>`).join("");
   const asMenu = !!anchor && !PHONE();
   sh.classList.toggle("as-menu", asMenu);
   sh.style.left = sh.style.top = "";
@@ -2060,7 +2041,7 @@ async function refreshOfflineCopies() {
 async function previewOffline(it) {
   const blob = await off.abrirGuardado(driveId(), it.id).catch(() => null);
   if (!blob) {
-    $("previewMsg").textContent = "Sin conexión: este archivo no está guardado en el equipo. Con señal, usa 📥 Sin conexión para tenerlo en obra.";
+    $("previewMsg").textContent = "Sin conexión: este archivo no está guardado en el equipo. Con señal, usa «Disponible sin conexión» para tenerlo en obra.";
     return;
   }
   if (/^(image\/|text\/)/.test(blob.type)) {
@@ -2082,10 +2063,10 @@ function renderOfflineBar() {
   if (!navigator.onLine) parts.push(`<b>Sin conexión.</b> ${r.archivos ? `Puedes abrir lo marcado con ✓ (${r.archivos} archivo${r.archivos === 1 ? "" : "s"} en el equipo).` : "No hay archivos guardados en el equipo."}`);
   if (job) {
     const pct = job.total ? Math.round(job.hechos / job.total * 100) : 0;
-    parts.push(`<span class="off-prog"><span>📥 Guardando “${esc(job.nombre)}”: ${job.fase === "listando" ? "revisando carpetas…" : `${job.hechos} de ${job.total}`}</span>
+    parts.push(`<span class="off-prog"><span>${ic("offline")} Guardando “${esc(job.nombre)}”: ${job.fase === "listando" ? "revisando carpetas…" : `${job.hechos} de ${job.total}`}</span>
       <progress max="100" value="${pct}"></progress><button type="button" class="btn ghost" data-offcancel>Cancelar</button></span>`);
   }
-  if (n) parts.push(`<span>⏳ ${n} comentario${n === 1 ? "" : "s"} hecho${n === 1 ? "" : "s"} sin conexión ${navigator.onLine ? "se están enviando…" : "se enviarán al volver la señal."}</span>`);
+  if (n) parts.push(`<span>${ic("clock")} ${n} comentario${n === 1 ? "" : "s"} hecho${n === 1 ? "" : "s"} sin conexión ${navigator.onLine ? "se están enviando…" : "se enviarán al volver la señal."}</span>`);
   bar.innerHTML = parts.map((p) => `<div>${p}</div>`).join("");
   bar.hidden = !parts.length;
   bar.classList.toggle("offline", !navigator.onLine);
@@ -2095,7 +2076,7 @@ function renderOfflineBar() {
     const saved = cur && offState(cur);
     b.hidden = !cur;
     b.classList.toggle("on", !!saved);
-    b.innerHTML = saved ? "✓<span class=\"lbl\"> Carpeta en el equipo</span>" : "📥<span class=\"lbl\"> Guardar carpeta</span>";
+    b.innerHTML = saved ? `${ic("check")}<span class="lbl"> Carpeta en el equipo</span>` : `${ic("offline")}<span class="lbl"> Guardar carpeta</span>`;
     b.title = saved ? "Esta carpeta está guardada en el equipo (toca para quitarla)"
       : here ? "Está dentro de una carpeta guardada en el equipo" : "Guardar esta carpeta completa para usarla sin conexión";
   }
