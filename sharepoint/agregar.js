@@ -115,7 +115,7 @@ async function loadImage(file) {
   } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
 }
 
-// Dibuja la foto con una franja abajo: "Absolute Control", fecha y hora, iniciales y proyecto.
+// Dibuja la foto con texto abajo a la izquierda: "Absolute Control", fecha y hora, iniciales y proyecto.
 export async function stampPhoto(file, { fecha = new Date(), iniciales = "XX", proyecto = "" } = {}) {
   const img = await loadImage(file);
   const w0 = img.width, h0 = img.height, k = Math.min(1, MAX_SIDE / Math.max(w0, h0));
@@ -127,28 +127,14 @@ export async function stampPhoto(file, { fecha = new Date(), iniciales = "XX", p
   img.close?.();
   const u = Math.max(14, Math.round(Math.min(w, h) * 0.035)); // tamaño de letra según la foto
   const pad = Math.round(u * 0.7), bandH = Math.round(u * 2.9);
-  g.fillStyle = "rgba(0,0,0,.55)";
-  g.fillRect(0, h - bandH, w, bandH);
   g.textBaseline = "alphabetic";
-  g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = Math.round(u / 6);
+  g.shadowColor = "rgba(0,0,0,.85)"; g.shadowBlur = Math.round(u / 3); g.shadowOffsetX = g.shadowOffsetY = Math.max(1, Math.round(u / 12));
   g.fillStyle = "#fff";
   g.font = `700 ${u}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
   g.fillText("Absolute Control", pad, h - bandH + pad + u * 0.85);
   g.font = `500 ${Math.round(u * 0.78)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
   const sub = [stampDate(fecha), iniciales, proyecto].filter(Boolean).join("  ·  ");
   g.fillText(sub, pad, h - pad * 0.8);
-  // Marca grande y tenue en diagonal: difícil de recortar.
-  g.save();
-  g.shadowBlur = 0;
-  g.translate(w / 2, (h - bandH) / 2);
-  g.rotate(-Math.atan2(h, w) * 0.6);
-  g.font = `800 ${Math.round(Math.min(w, h) * 0.09)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-  g.textAlign = "center";
-  g.fillStyle = "rgba(255,255,255,.16)";
-  g.strokeStyle = "rgba(0,0,0,.10)"; g.lineWidth = Math.max(1, u / 10);
-  g.strokeText("ABSOLUTE CONTROL", 0, 0);
-  g.fillText("ABSOLUTE CONTROL", 0, 0);
-  g.restore();
   const blob = await new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo procesar la foto"))), "image/jpeg", 0.9));
   return new File([blob], photoName(fecha, iniciales), { type: "image/jpeg", lastModified: fecha.getTime() });
 }
