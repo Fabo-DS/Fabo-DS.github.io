@@ -455,8 +455,9 @@ html.is-offline .off-btn:not(.on), html.is-offline #btnOffline:not(.on) { displa
   .breadcrumb { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; margin-bottom: 0; font-size: 13px; scrollbar-width: none; min-width: 0; }
   .breadcrumb::-webkit-scrollbar { display: none; }
   .breadcrumb .clear-search { flex: none; }
-  .folder-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    font-size: 22px; line-height: 1.2; font-weight: 700; margin: 6px 0 12px; overflow-wrap: anywhere; }
+  /* La carpeta actual se ve una sola vez: en la ruta, junto al icono de carpetas (sin título grande repetido). */
+  .crumb-row { margin-bottom: 10px; }
+  .breadcrumb .current { font-weight: 600; font-size: 15px; }
   .toolbar { gap: 6px; }
   .search-box { flex-basis: 100%; }
   .table-wrap { background: transparent; border: 0; border-radius: 0; overflow: visible; }
