@@ -19,13 +19,13 @@ test("plantilla por defecto AEI: automatización, electricidad e instrumentació
   const aei = findTemplate(c, "AEI");
   const base = resolveStructure(aei.estructura, []);
   const paths = templatePaths({ ...c, estructura: base }).map((t) => t.path);
-  assert.ok(paths.includes("01 Ingeniería/AT Automatización y control"));
-  assert.ok(paths.includes("01 Ingeniería/EL Electricidad"));
-  assert.ok(paths.includes("01 Ingeniería/IN Instrumentación"));
-  assert.ok(paths.includes("99 Obsoletos"));
-  assert.ok(!paths.some((p) => /Mecánica|montaje|estructural/i.test(p)), paths.join("\n"));
+  assert.ok(paths.includes("02_INGENIERIA/02_Automatizacion_Control/03_PLC/Siemens"));
+  assert.ok(paths.includes("02_INGENIERIA/03_Electricidad/02_Diagramas_Unilineales"));
+  assert.ok(paths.includes("02_INGENIERIA/04_Instrumentacion/09_Calibraciones"));
+  assert.ok(paths.includes("99_OBSOLETOS"));
+  assert.ok(!paths.some((p) => /Mecanica|MONTAJE|Estructural/i.test(p)), paths.join("\n"));
   assert.deepEqual(optionalPaths(aei.estructura).map((o) => o.nombre),
-    ["ME Mecánica", "CI Civil y estructuras", "Recepción de calidad estructural", "08 Construcción y montaje"]);
+    ["08_Mecanica", "09_Civil_y_Estructuras", "04_MONTAJE_E_INSTALACION", "06_Recepcion_Calidad_Estructural"]);
   assert.deepEqual(checkTemplate(aei, c), []);
 });
 
@@ -41,17 +41,18 @@ test("proyectos que ya existían (sin plantilla) siguen con la estructura anteri
 
 test("opcionales activadas por proyecto", () => {
   const c = cfg();
-  useProjectStructure(c, { plantilla: "aei", opcionales: "01 Ingeniería/ME Mecánica;08 Construcción y montaje" });
+  useProjectStructure(c, { plantilla: "aei", opcionales: "02_INGENIERIA/08_Mecanica;04_MONTAJE_E_INSTALACION" });
   const paths = templatePaths(c).map((t) => t.path);
-  assert.ok(paths.includes("01 Ingeniería/ME Mecánica"));
-  assert.ok(paths.includes("08 Construcción y montaje"));
-  assert.ok(!paths.includes("01 Ingeniería/CI Civil y estructuras"));
-  assert.equal(folderRules(c, "01 Ingeniería/IN Instrumentación").disciplina, "IN");
-  assert.equal(folderRules(c, "00 Gestión del proyecto/Actas internas").acceso, "restringida");
+  assert.ok(paths.includes("02_INGENIERIA/08_Mecanica"));
+  assert.ok(paths.includes("04_MONTAJE_E_INSTALACION"));
+  assert.ok(!paths.includes("02_INGENIERIA/09_Civil_y_Estructuras"));
+  assert.equal(folderRules(c, "02_INGENIERIA/04_Instrumentacion/04_Hojas_de_Datos").disciplina, "IN");
+  assert.equal(folderRules(c, "00_GESTION_PROYECTO/04_Carta_Gantt").acceso, "restringida");
+  assert.equal(folderRules(c, "01_ANTECEDENTES_CLIENTE/03_Planos_Existentes").externo, true);
   // Sólo faltan las que no existen; nunca propone borrar.
-  const miss = missingFolders(c, ["00 Gestión del proyecto", "MiCarpetaVieja"]);
-  assert.ok(!miss.includes("00 Gestión del proyecto"));
-  assert.ok(miss.includes("01 Ingeniería"));
+  const miss = missingFolders(c, ["00_GESTION_PROYECTO", "MiCarpetaVieja"]);
+  assert.ok(!miss.includes("00_GESTION_PROYECTO"));
+  assert.ok(miss.includes("02_INGENIERIA"));
   assert.deepEqual(parseOptionals(" a ; ;b"), ["a", "b"]);
   assert.equal(joinOptionals(["a", "b"]), "a;b");
 });
