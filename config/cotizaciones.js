@@ -2,8 +2,9 @@
  * Gestión de cotizaciones (/cotizaciones/). Se carga como script clásico:
  *   <script src="/config/cotizaciones.js"></script>
  *
- * Los datos se guardan en listas de SharePoint del mismo sitio que UsuariosPlataforma
- * (se crean desde la propia app, botón "Crear listas", la primera vez que entra un administrador):
+ * Los datos se guardan en listas del sitio SharePoint "Cotizaciones" (pedido de Fabian 2026-12-01: no en Tovaku).
+ * Se crean desde la propia app, botón "Crear listas", la primera vez que entra un administrador.
+ * Los usuarios y roles de la plataforma siguen en /config/roles.js (sitio Tovaku).
  *   Clientes               clientes con logo, RUT, dirección y contactos
  *   PlantillasCotizacion   bases de cotización (secciones, ítems de precio, hitos)
  *   Cotizaciones           cada cotización con su estado, fechas, montos y alertas
@@ -11,7 +12,8 @@
  */
 window.ABSOLUTE_COTIZACIONES = {
   hostname: "abscontrolcl.sharepoint.com",
-  sitio: "/sites/Tovaku",
+  // [SUPUESTO] ruta del sitio: https://abscontrolcl.sharepoint.com/sites/Cotizaciones
+  sitio: "/sites/Cotizaciones",
   listas: {
     clientes: "Clientes",
     plantillas: "PlantillasCotizacion",

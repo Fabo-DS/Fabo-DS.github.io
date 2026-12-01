@@ -806,7 +806,8 @@ function renderSetup(estado) {
         <button class="btn primary" type="button" data-setup="listas">Crear listas</button></div>`
       : `<div class="setup-row err">Las listas de cotizaciones aún no existen. Pide a un administrador que entre a esta página y las cree.</div>`);
   }
-  for (const [k, v] of Object.entries(estado)) if (v === "error") partes.push(`<div class="setup-row err">No se pudo leer la lista ${esc(cfg.listas[k])}: ${esc(state.store.l?.[k]?.error || "error")}</div>`);
+  const errores = new Set(Object.entries(estado).filter(([, v]) => v === "error").map(([k]) => state.store.l?.[k]?.error || "error"));
+  for (const e of errores) partes.push(`<div class="setup-row err">No se pudieron leer las listas de cotizaciones: ${esc(e)}</div>`);
   $("setup").innerHTML = partes.join(""); $("setup").hidden = !partes.length;
 }
 

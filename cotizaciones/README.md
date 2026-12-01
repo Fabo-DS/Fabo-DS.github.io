@@ -3,7 +3,7 @@
 App de la plataforma para crear ofertas técnico-económicas y hacerles seguimiento. Página: `/cotizaciones/`
 (demo sin SharePoint: `/cotizaciones/?demo=1`, y `&como=carlos` para entrar como cotizador).
 
-## Datos (SharePoint, sitio de `/config/cotizaciones.js`)
+## Datos (SharePoint, sitio Cotizaciones: `/sites/Cotizaciones`, ver `/config/cotizaciones.js`)
 
 | Lista | Qué guarda |
 | --- | --- |

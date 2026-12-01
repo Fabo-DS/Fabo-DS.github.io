@@ -12,7 +12,7 @@
 import { SpList, normEmail, ROLES } from "../sharepoint/roles.js";
 
 export const CFG_DEFAULTS = {
-  hostname: "abscontrolcl.sharepoint.com", sitio: "/sites/Tovaku",
+  hostname: "abscontrolcl.sharepoint.com", sitio: "/sites/Cotizaciones",
   listas: { clientes: "Clientes", plantillas: "PlantillasCotizacion", cotizaciones: "Cotizaciones", equipo: "CotizacionesEquipo" },
   numeroInicial: 1,
   monedas: [
@@ -316,7 +316,11 @@ export class CotStore {
   async estado() {
     const out = {};
     for (const [k, l] of Object.entries(this.l)) {
-      try { await l.list(); out[k] = l.status; } catch (e) { out[k] = "error"; l.error = e.message; }
+      try { await l.list(); out[k] = l.status; } catch (e) {
+        out[k] = "error";
+        l.error = e.status === 404 && !l.siteId ? `no encontré el sitio ${this.location} (revisa "sitio" en /config/cotizaciones.js)`
+          : e.status === 403 ? `sin permiso en el sitio ${this.location}` : e.message;
+      }
     }
     return out;
   }
