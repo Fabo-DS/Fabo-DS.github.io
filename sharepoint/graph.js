@@ -150,6 +150,7 @@ export class GraphLibrary {
 
   // Lista hijos de una carpeta (null = raíz) con columnas de la biblioteca.
   async listChildren(folderId) {
+    if (String(folderId).startsWith("local-")) return []; // carpeta creada sin señal, aún no está en SharePoint
     const base = this._folderBase(folderId);
     let url = `${base}/children?$select=${ITEM_SELECT}&$expand=listItem($expand=fields)&$top=200`;
     const items = [];
@@ -271,7 +272,11 @@ export class GraphLibrary {
   }
 
   async createFolder(parentId, name) {
-    const base = this._folderBase(parentId);
+    return this.createFolderIn(this.drive.id, parentId || this.rootId, name);
+  }
+  // Igual, pero en una biblioteca y carpeta explícitas (cola de lo agregado sin señal).
+  async createFolderIn(driveId, parentId, name) {
+    const base = parentId ? `/drives/${driveId}/items/${parentId}` : `/drives/${driveId}/root`;
     return this._fetch(`${base}/children`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -281,7 +286,10 @@ export class GraphLibrary {
 
   // Sube un archivo. onProgress(0..1).
   async upload(parentId, file, onProgress = () => {}) {
-    const parent = this._folderBase(parentId);
+    return this.uploadTo(this.drive.id, parentId || this.rootId, file, onProgress);
+  }
+  async uploadTo(driveId, parentId, file, onProgress = () => {}) {
+    const parent = parentId ? `/drives/${driveId}/items/${parentId}` : `/drives/${driveId}/root`;
     const path = encodeURIComponent(file.name);
     if (file.size <= CONFIG.simpleUploadMaxBytes) {
       const r = await this._fetch(`${parent}:/${path}:/content?@microsoft.graph.conflictBehavior=rename`, {
@@ -577,6 +585,7 @@ export class MockLibrary {
   _count(id) { return this.items.filter((i) => i.parent === id).length; }
   async listChildren(folderId) {
     await new Promise((r) => setTimeout(r, 150));
+    if (String(folderId).startsWith("local-")) return [];
     return this.items.filter((i) => i.parent === (folderId || this.rootId || null)).map((i) => this._pub(i));
   }
   async createFolder(parentId, name) {
@@ -585,6 +594,8 @@ export class MockLibrary {
     this.items.push(it);
     return it;
   }
+  createFolderIn(_drive, parentId, name) { return this.createFolder(parentId, name); }
+  uploadTo(_drive, parentId, file, onProgress) { return this.upload(parentId, file, onProgress); }
   async upload(parentId, file, onProgress = () => {}) {
     for (let p = 0.25; p <= 1; p += 0.25) { await new Promise((r) => setTimeout(r, 120)); onProgress(p); }
     // Como SharePoint con conflictBehavior=rename: "nombre 1.ext", "nombre 2.ext"…

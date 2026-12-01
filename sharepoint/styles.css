@@ -340,6 +340,14 @@ main { max-width: 1680px; }
 .off-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .off-badge.ok { background: var(--ok-bg); color: var(--ok); }
 .off-badge.old { background: var(--rev-bg); color: var(--rev); }
+/* Carpetas y fotos agregadas sin señal (por subir a SharePoint) */
+.off-badge.pend { background: var(--rev-bg); color: var(--rev); }
+.off-badge.err { background: var(--rej-bg, #fde8e8); color: var(--rej, #b42318); }
+.files tbody tr.queued .ico, .files tbody tr.queued .qname { opacity: .75; }
+.files tbody tr.queued .q-err { color: var(--rej, #b42318); }
+.add-offline { margin: 4px 16px 8px; padding: 8px 10px; border-radius: 6px; background: var(--rev-bg); color: var(--rev); font-size: 13px; }
+.add-acts li.needs-net button { opacity: .45; }
+.add-acts li.needs-net .al::after { content: "Necesita señal"; display: block; font-size: 12px; font-weight: 400; }
 .icon-btn.off-btn.on { color: var(--ok); }
 .btn.off-folder.on { color: var(--ok); border-color: var(--ok); }
 .off-bar { display: grid; gap: 6px; padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; background: var(--accent-soft); font-size: 14px; }
@@ -347,7 +355,7 @@ main { max-width: 1680px; }
 .off-prog { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .off-prog progress { flex: 1 1 160px; height: 10px; }
 .files tbody tr.unavail { opacity: .45; }
-html.is-offline #btnAdd, html.is-offline [data-nv] { display: none !important; }
+html.is-offline [data-nv] { display: none !important; }
 
 /* ---------- Tablet (Galaxy Tab S9 FE: 10,9", ~800×1280 vertical / 1280×800 horizontal) ---------- */
 /* Pantalla táctil: objetivos de 44 px, menú al mantener presionado y botón ⋮ en cada fila. */
