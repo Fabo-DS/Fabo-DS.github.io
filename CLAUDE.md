@@ -9,16 +9,14 @@ Antes de crear una lista, columna o biblioteca de SharePoint, elige el sitio seg
 
 | Tipo de dato | Sitio | Configuración |
 |---|---|---|
-| **Presupuesto, dinero, costos, precios, gastos, utilidad, facturas, pagos o cualquier dato financiero** | **Sitio de Finanzas** (el más privado) | `/config/sitio-finanzas.js` |
+| **Presupuesto, dinero, costos, precios, gastos, utilidad, facturas, pagos o cualquier dato financiero** | **`/sites/Administracion`** (el más privado) | `/config/sitio-admin.js` |
 | Usuarios, roles, proyectos registrados, solicitudes de borrado, métricas | `/sites/Administracion` | `/config/sitio-admin.js` |
 | Documentos de proyectos y lo que necesita la gente de cada proyecto (comentarios PDF, historial documental) | `/sites/Tovaku` | `/config/proyectos.js` |
 
-- **Nunca** crees una lista con datos de dinero en `/sites/Tovaku` (entra mucha gente) ni en
-  `/sites/Administracion` (es para usuarios y roles). Esto aplica también a columnas nuevas con montos en
-  listas existentes de esos sitios.
-- La ruta del sitio de Finanzas se lee siempre de `window.ABSOLUTE_SITIO_FINANZAS` (`/config/sitio-finanzas.js`).
-  No la escribas a mano en otro archivo. Si `sitio` es `null`, el código debe mostrar un error claro y no usar
-  otro sitio como respaldo.
+- **Nunca** crees una lista con datos de dinero en `/sites/Tovaku` (entra mucha gente). Esto aplica también a
+  columnas nuevas con montos en listas existentes de Tovaku.
+- La ruta del sitio de administración se lee siempre de `window.ABSOLUTE_SITIO_ADMIN.sitio`
+  (`/config/sitio-admin.js`). No la escribas a mano en otro archivo y no uses Tovaku como respaldo si falla.
 - Las listas con montos anteriores a esta regla (`Cotizaciones`, `PlantillasCotizacion`, `CentrosCosto`,
   `GastosCC` en `/sites/Cotizaciones`) siguen ahí hasta que el dueño del proyecto decida moverlas. No muevas ni
   copies datos entre sitios sin su confirmación explícita.

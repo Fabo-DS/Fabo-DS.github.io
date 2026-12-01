@@ -7,9 +7,9 @@ con comentarios, control documental, cotizaciones, centros de costo y app móvil
 
 | Datos | Sitio SharePoint |
 |---|---|
-| Presupuesto, dinero, costos, precios y finanzas | Sitio de Finanzas (`config/sitio-finanzas.js`) |
+| Presupuesto, dinero, costos, precios y finanzas | `/sites/Administracion` (`config/sitio-admin.js`) |
 | Usuarios, roles y métricas | `/sites/Administracion` (`config/sitio-admin.js`) |
 | Documentos de proyectos | `/sites/Tovaku` (`config/proyectos.js`) |
 
-**Regla:** ninguna lista nueva con datos de dinero se crea en Tovaku ni en Administracion. Ver
-[CONTRIBUTING.md](CONTRIBUTING.md) y [CLAUDE.md](CLAUDE.md).
+**Regla:** ninguna lista nueva con datos de dinero se crea en Tovaku. Ver [CONTRIBUTING.md](CONTRIBUTING.md) y
+[CLAUDE.md](CLAUDE.md).
