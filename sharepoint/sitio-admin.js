@@ -10,23 +10,25 @@
 // Parte pura (se prueba con node --test sharepoint/tests/sitio-admin.test.mjs):
 //   listasAdmin, planPermisos, miembrosGrupos, claveFila.
 // Parte SharePoint: AdminSite. Demo: MockAdminSite.
-import { SpList, sharedRolesConfig, adminSiteConfig, USER_COLS, REQ_COLS, normalizeRole, normEmail, ROLES } from "./roles.js";
+import { SpList, colDef, sharedRolesConfig, adminSiteConfig, USER_COLS, REQ_COLS, normalizeRole, normEmail, ROLES } from "./roles.js";
 import { COLS as PROJ_COLS } from "./proyectos.js";
 import { COLS as ACT_COLS, LISTA_ACTIVIDAD } from "./actividad.js";
 import { SharePointPermissions, CUSTOM_LEVEL } from "./permisos.js";
+import { LISTA_PLANTILLAS, COLS as PLANT_COLS, MULTILINEA as PLANT_MULTI } from "./plantillas.js";
 
-// Las cuatro listas que viven en el sitio de administración.
+// Las listas que viven en el sitio de administración.
 export function listasAdmin(roles = sharedRolesConfig(), proyectosLista = (typeof window !== "undefined" && window.ABSOLUTE_PROYECTOS_LISTA) || {}) {
   return [
     { clave: "usuarios", nombre: roles.listaUsuarios, cols: USER_COLS, texto: "Usuarios, roles y proyectos asignados" },
     { clave: "proyectos", nombre: proyectosLista.lista || "Proyectos", cols: PROJ_COLS, texto: "Registro de proyectos y su carpeta" },
     { clave: "solicitudes", nombre: roles.listaSolicitudes, cols: REQ_COLS, texto: "Solicitudes de borrado" },
     { clave: "actividad", nombre: roles.listaActividad || LISTA_ACTIVIDAD, cols: ACT_COLS, texto: "Actividad de documentos (métricas)" },
+    { clave: "plantillas", nombre: LISTA_PLANTILLAS, cols: PLANT_COLS, multilinea: PLANT_MULTI, texto: "Plantillas de carpetas ISO por proyecto" },
   ];
 }
 
 // Permisos de cada lista. Los propietarios del sitio conservan siempre Control total.
-//   usuarios / proyectos   todos los usuarios leen; sólo los administradores editan.
+//   usuarios / proyectos / plantillas   todos los usuarios leen; sólo los administradores editan.
 //   solicitudes            todos crean y editan (el jefe aprueba), sin eliminar.
 //   actividad              todos agregan filas, pero cada uno sólo ve las suyas; los administradores ven todo.
 export function planPermisos(grupos) {
@@ -34,6 +36,7 @@ export function planPermisos(grupos) {
   return {
     usuarios: { asignaciones: { [u]: "Leer", [a]: "Editar" } },
     proyectos: { asignaciones: { [u]: "Leer", [a]: "Editar" } },
+    plantillas: { asignaciones: { [u]: "Leer", [a]: "Editar" } },
     solicitudes: { asignaciones: { [u]: CUSTOM_LEVEL, [a]: "Editar" } },
     actividad: { asignaciones: { [u]: CUSTOM_LEVEL, [a]: "Editar" }, soloPropios: true },
   };
@@ -82,9 +85,9 @@ export class AdminSite {
     this.sitio = roles.sitio || cfg.sitio;
     this.location = `${cfg.hostname}${this.sitio}`;
     this.url = `https://${cfg.hostname}${this.sitio}`;
-    this.nueva = Object.fromEntries(this.defs.map((d) => [d.clave, new SpList(graph, cfg.hostname, this.sitio, d.nombre, d.cols)]));
+    this.nueva = Object.fromEntries(this.defs.map((d) => [d.clave, new SpList(graph, cfg.hostname, this.sitio, d.nombre, d.cols, d.multilinea)]));
     this.vieja = cfg.sitioAnterior && cfg.sitioAnterior !== this.sitio
-      ? Object.fromEntries(this.defs.map((d) => [d.clave, new SpList(graph, cfg.hostname, cfg.sitioAnterior, d.nombre, d.cols)]))
+      ? Object.fromEntries(this.defs.map((d) => [d.clave, new SpList(graph, cfg.hostname, cfg.sitioAnterior, d.nombre, d.cols, d.multilinea)]))
       : null;
   }
 
@@ -125,7 +128,7 @@ export class AdminSite {
       catch (e) { if (e.status === 404) continue; throw e; }
       if (!(await origen.list())) continue;
       await destino.create();
-      await this._columnas(destino, d.cols);
+      await this._columnas(destino, d.cols, d.multilinea);
       const ya = new Set((await filas(this.graph, destino)).map((f) => claveFila(f, d.cols)));
       let n = 0;
       for (const f of datos) {
@@ -144,11 +147,11 @@ export class AdminSite {
   }
 
   // Agrega a una lista existente las columnas de texto que le falten.
-  async _columnas(spList, cols) {
+  async _columnas(spList, cols, multilinea = []) {
     const site = await spList.site(), list = await spList.list();
     const have = new Set(((await this.graph(`/sites/${site}/lists/${list}/columns?$select=name`)).value || []).map((c) => c.name));
     for (const name of cols.filter((c) => !have.has(c))) {
-      await this.graph(`/sites/${site}/lists/${list}/columns`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, text: {} }) });
+      await this.graph(`/sites/${site}/lists/${list}/columns`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(colDef(name, multilinea)) });
     }
   }
 

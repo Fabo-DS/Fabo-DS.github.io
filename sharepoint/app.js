@@ -10,7 +10,10 @@ import {
 import {
   isoConfig, parseNameCode, checkFile, folderRules, templatePaths, missingFolders, nextNumber, buildCode,
   segment as isoSegment, codePrefix, withCode, codeFields, reviewReport, BLOCKING, projectSegmentValue, segments as isoSegments, splitExt,
+  withStoredTemplates, findTemplate, projectTemplateCode, useProjectStructure, resolveStructure, optionalPaths, parseOptionals, joinOptionals,
+  checkTemplate, cleanStructure,
 } from "./iso.js";
+import { TemplateStore, MockTemplateStore } from "./plantillas.js";
 import { openUploadWizard, segmentControl } from "./carga.js";
 import { blankDocx, blankXlsx, initialsOf, stampPhoto } from "./agregar.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
@@ -102,7 +105,7 @@ const rootLabel = () => state.project ? projLabel(state.project) : (state.libNam
 // ---------- proyectos ----------
 // En modo demo se usan proyectos de ejemplo que existen en la biblioteca simulada.
 const DEMO_PROJECTS = [
-  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01", cliente: "Tovaku", iniciales: "TO" },
+  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01", cliente: "Tovaku", iniciales: "TO", plantilla: "AEI" },
   { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02", cliente: "Oxiquim", iniciales: "OX" },
   { codigo: "GEN", nombre: "General / corporativo", carpeta: "General", archivo: true }, // simula /config/proyectos.js
 ];
@@ -135,6 +138,7 @@ async function connectProject() {
 }
 async function switchProject(code, path = []) {
   state.project = state.projects.find((p) => p.codigo === code) || null;
+  useProjectStructure(iso, state.project);
   $("projectSelect").value = state.project?.codigo || ALL;
   try { localStorage.setItem("explorador.proyecto", state.project?.codigo || ALL); } catch { /* sin almacenamiento */ }
   const u = new URL(location.href);
@@ -209,6 +213,20 @@ function suggestInitials(name) {
   return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).slice(0, 2);
 }
 
+// Plantilla de carpetas en el formulario del proyecto: uno nuevo propone la plantilla por defecto;
+// uno que ya existía muestra la que usa (sin plantilla guardada = plantillaSinAsignar, no se le cambia nada).
+function fillProjTemplate(p) {
+  const sel = $("projForm").elements.plantilla;
+  sel.innerHTML = iso.plantillas.map((t) => `<option value="${esc(t.codigo)}">${esc(t.nombre)}</option>`).join("");
+  sel.value = p ? projectTemplateCode(iso, p) : iso.plantillaPorDefecto;
+  renderProjTemplateDesc();
+}
+function renderProjTemplateDesc() {
+  const t = findTemplate(iso, $("projForm").elements.plantilla.value);
+  const opt = optionalPaths(t.estructura).length;
+  $("projTplDesc").textContent = [t.descripcion, opt ? `Carpetas opcionales (se activan en el panel ✓ ISO): ${optionalPaths(t.estructura).map((o) => o.nombre).join(", ")}.` : ""].filter(Boolean).join(" ");
+}
+
 // ---------- gestionar proyectos ----------
 function openProjects() {
   $("projectsDlg").showModal();
@@ -250,6 +268,7 @@ function resetProjectForm(p = null, focusFolder = false) {
   f.elements.id.value = p?.id || "";
   if (p) { f.elements.nombre.value = p.nombre; f.elements.codigo.value = p.codigo; f.elements.url.value = p.url || ""; }
   fillClientSelect(p);
+  fillProjTemplate(p);
   $("projFormTitle").textContent = !p ? "Agregar proyecto" : focusFolder ? `Cambiar carpeta de ${p.nombre}` : `Editar ${p.nombre}`;
   if (focusFolder) {
     f.scrollIntoView({ block: "nearest" });
@@ -262,7 +281,8 @@ function resetProjectForm(p = null, focusFolder = false) {
 async function saveProjectForm(e) {
   e.preventDefault();
   const f = e.target, msg = $("projMsg");
-  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value, ...clientFromForm() };
+  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value, ...clientFromForm(),
+    plantilla: f.elements.plantilla.value || undefined };
   msg.className = "muted"; msg.textContent = "Comprobando la carpeta…";
   try {
     const saved = await state.registry.save(data, state.allProjects.filter((p) => p.origen === "lista"), knownClients());
@@ -289,7 +309,7 @@ async function projectsDlgClick(e) {
   if (fileFolder) {
     // Proyecto del archivo de configuración: se guarda en la lista con el mismo código (la lista gana).
     const p = state.allProjects.find((x) => x.origen !== "lista" && x.codigo === fileFolder.dataset.pfilefolder);
-    if (p) resetProjectForm({ nombre: p.nombre, codigo: p.codigo, url: "", cliente: p.cliente, iniciales: p.iniciales }, true);
+    if (p) resetProjectForm({ nombre: p.nombre, codigo: p.codigo, url: "", cliente: p.cliente, iniciales: p.iniciales, plantilla: p.plantilla, opcionales: p.opcionales }, true);
   }
   if (del) {
     const p = state.allProjects.find((x) => x.id === del.dataset.pdel);
@@ -312,6 +332,7 @@ async function reloadProjects(selectCode) {
     return switchProject(selectCode ?? (state.projects[0]?.codigo || ALL));
   }
   if (state.project) state.project = state.projects.find((p) => p.codigo === state.project.codigo) || state.project;
+  useProjectStructure(iso, state.project);
   renderProjectSelect();
 }
 
@@ -1705,6 +1726,8 @@ const normKey = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]
 async function openIsoPanel() {
   if (!permissions(state.me, null).auditIso) return;
   if (!state.project) { banner("Elige un proyecto para revisar su estructura ISO.", true); return; }
+  state.isoDraft = null; state.isoFolders = null;
+  renderIsoTemplate();
   $("isoPanelTitle").textContent = `ISO 9001 · ${projLabel(state.project)}`;
   $("isoReport").innerHTML = ""; $("isoReviewMsg").textContent = ""; $("isoPermOut").innerHTML = ""; $("isoPermMsg").textContent = "";
   $("isoPermApply").hidden = true;
@@ -1717,20 +1740,246 @@ async function openIsoPanel() {
 async function renderIsoTree() {
   const ul = $("isoTree");
   ul.innerHTML = `<li class="muted">Revisando carpetas…</li>`;
-  const depth = Math.max(1, ...templatePaths(iso).map((t) => t.path.split("/").length));
+  // Si el administrador está probando otra plantilla (sin guardar), se muestra ésa.
+  const cfg = isoDraftCfg(), dirty = isoDraftDirty();
+  const depth = Math.max(1, ...templatePaths(cfg).map((t) => t.path.split("/").length));
   try {
-    const { items } = await walkProject({ onlyFolders: true, maxDepth: depth });
-    state.isoFolders = new Map(items.map((i) => [normKey(i.path), i]));
-    const miss = missingFolders(iso, items.map((i) => i.path));
-    ul.innerHTML = templatePaths(iso).map((t) => {
+    if (!state.isoFolders || state.isoFoldersDepth < depth) {
+      const { items } = await walkProject({ onlyFolders: true, maxDepth: depth });
+      state.isoFolders = new Map(items.map((i) => [normKey(i.path), i]));
+      state.isoFoldersDepth = depth;
+    }
+    const items = [...state.isoFolders.values()];
+    const miss = missingFolders(cfg, items.map((i) => i.path));
+    const notes = new Map();
+    const walkNotes = (nodes, prefix) => (nodes || []).forEach((n) => { const pth = prefix ? `${prefix}/${n.nombre}` : n.nombre; if (n.nota) notes.set(pth, n.nota); walkNotes(n.subcarpetas, pth); });
+    walkNotes(cfg.estructura, "");
+    ul.innerHTML = templatePaths(cfg).map((t) => {
       const has = !miss.includes(t.path), lvl = t.path.split("/").length - 1;
-      return `<li class="${has ? "" : "missing"}" style="padding-left:${12 + lvl * 18}px"><span>${ic(has ? "check" : "plus")} ${esc(t.path.split("/").pop())}${t.disciplina ? ` <span class="muted">· ${esc(t.disciplina)}</span>` : ""}${t.externo ? ` <span class="muted">· externos, sin código ABS</span>` : ""}</span><span class="muted">${has ? "" : "falta "}${esc(ACCESS_LABEL[t.acceso] || "")}</span></li>`;
-    }).join("") || `<li class="muted">La plantilla está vacía (/config/iso.js › estructura).</li>`;
+      const nota = notes.get(t.path);
+      return `<li class="${has ? "" : "missing"}" style="padding-left:${12 + lvl * 18}px"><span>${ic(has ? "check" : "plus")} ${esc(t.path.split("/").pop())}${t.disciplina ? ` <span class="muted">· ${esc(t.disciplina)}</span>` : ""}${t.externo ? ` <span class="muted">· externos, sin código</span>` : ""}${nota ? `<br><span class="muted small">${esc(nota)}</span>` : ""}</span><span class="muted">${has ? "" : "falta "}${esc(ACCESS_LABEL[t.acceso] || "")}</span></li>`;
+    }).join("") || `<li class="muted">La plantilla está vacía.</li>`;
+    // Carpetas principales que ya existen y no son de la plantilla: se dejan tal cual.
+    const top = new Set(cfg.estructura.map((n) => normKey(n.nombre)));
+    const extra = items.filter((i) => !i.path.includes("/") && !top.has(normKey(i.path))).map((i) => i.path);
+    $("isoExtra").hidden = !extra.length;
+    $("isoExtra").textContent = extra.length ? `Otras carpetas del proyecto, fuera de la plantilla (no se tocan): ${extra.join(", ")}.` : "";
     const canCreate = can().createFolder && isoLead();
-    $("isoCreate").hidden = !miss.length || !canCreate;
+    $("isoCreate").hidden = !miss.length || !canCreate || dirty;
     $("isoCreate").textContent = `Crear ${miss.length} carpeta${miss.length === 1 ? "" : "s"} que faltan`;
-    $("isoCreateMsg").textContent = !miss.length ? "La estructura está completa." : canCreate ? "" : "Solo el jefe de proyecto o el administrador puede crearlas.";
+    $("isoCreateMsg").textContent = !miss.length ? "La estructura está completa." : dirty ? "Guarda la plantilla del proyecto para crear sus carpetas."
+      : canCreate ? "" : "Solo el jefe de proyecto o el administrador puede crearlas.";
   } catch (e) { ul.innerHTML = `<li class="err">No se pudo leer la carpeta del proyecto: ${esc(e.message)}</li>`; }
+}
+
+// ---- plantilla del proyecto (panel ISO) ----
+// Borrador: plantilla y opcionales elegidas en el panel y aún no guardadas en el proyecto.
+const isoDraftProject = () => state.isoDraft ? { ...state.project, ...state.isoDraft } : state.project;
+const isoDraftCfg = () => {
+  const p = isoDraftProject();
+  return { ...iso, estructura: resolveStructure(findTemplate(iso, projectTemplateCode(iso, p)).estructura, p?.opcionales) };
+};
+const isoDraftDirty = () => {
+  if (!state.isoDraft) return false;
+  const p = state.project;
+  return state.isoDraft.plantilla !== projectTemplateCode(iso, p) || joinOptionals(state.isoDraft.opcionales) !== joinOptionals(p.opcionales);
+};
+
+function renderIsoTemplate() {
+  const p = isoDraftProject(), code = projectTemplateCode(iso, p), t = findTemplate(iso, code);
+  const sel = $("isoTplSel");
+  sel.innerHTML = iso.plantillas.map((x) => `<option value="${esc(x.codigo)}">${esc(x.nombre)}</option>`).join("");
+  sel.value = code;
+  const isAdmin = permissions(state.me, null).manageUsers;
+  const canSave = isAdmin && state.project.origen === "lista";
+  sel.disabled = !isAdmin;
+  $("isoTplEdit").hidden = !isAdmin;
+  const unset = !state.project.plantilla;
+  $("isoTplDesc").textContent = [t.descripcion,
+    unset && !state.isoDraft ? "Este proyecto ya existía y sigue con su estructura de siempre; puedes cambiarle la plantilla aquí." : "",
+    state.project.origen !== "lista" ? "Este proyecto está en /config/proyectos.js: para cambiarle la plantilla agrégalo a la lista (⚙ Proyectos › Cambiar carpeta)." : ""].filter(Boolean).join(" ");
+  const opts = optionalPaths(t.estructura), on = new Set(parseOptionals(p.opcionales).map(normKey));
+  $("isoTplOpt").innerHTML = opts.length ? `<div class="muted small">Carpetas opcionales para este proyecto:</div>` + opts.map((o) =>
+    `<label class="chk"><input type="checkbox" value="${esc(o.path)}"${on.has(normKey(o.path)) ? " checked" : ""}${isAdmin ? "" : " disabled"}> ${esc(o.path.replace(/\//g, " › "))}</label>`).join("") : "";
+  const dirty = isoDraftDirty();
+  $("isoTplSaveRow").hidden = !dirty;
+  $("isoTplSave").hidden = false;
+  $("isoTplSave").disabled = !canSave;
+  $("isoTplMsg").textContent = dirty && !canSave ? "Sólo se puede guardar en proyectos de la lista." : "";
+}
+
+async function saveIsoTemplate() {
+  const p = state.project, d = state.isoDraft, btn = $("isoTplSave"), msg = $("isoTplMsg");
+  if (!d || p.origen !== "lista") return;
+  btn.disabled = true; msg.textContent = "Guardando…";
+  try {
+    await state.registry.setTemplate(p.id, d.plantilla, joinOptionals(d.opcionales));
+    await reloadProjects();
+    state.isoDraft = null;
+    renderIsoTemplate();
+    await renderIsoTree();
+    renderMatrix();
+    $("isoTplSaveRow").hidden = false; $("isoTplSave").hidden = true;
+    msg.textContent = "✓ Plantilla guardada. Las carpetas que ya existían no se tocaron.";
+  } catch (e) { msg.textContent = "✗ " + e.message; }
+  finally { btn.disabled = false; }
+}
+
+// ---- plantillas guardadas por el administrador (lista PlantillasCarpetas) ----
+function applyStoredTemplates(stored) {
+  state.storedTemplates = stored || [];
+  Object.assign(iso, withStoredTemplates(iso, state.storedTemplates));
+  useProjectStructure(iso, state.project);
+}
+
+const tplEd = { cur: null, isNew: false };
+const clone = (x) => JSON.parse(JSON.stringify(x ?? null));
+const ACCESS_OPTS = [["normal", "Todos"], ["restringida", "Restringida"], ["solo-lectura", "Sólo lectura"]];
+
+function openTemplates(code) {
+  if (!permissions(state.me, null).manageUsers) return;
+  $("tplDisc").innerHTML = (isoSegment(iso, "disciplina")?.opciones || []).map((o) => `<option value="${esc(o.codigo)}">${esc(o.nombre)}</option>`).join("");
+  $("tplMsg").textContent = "";
+  selectTemplate(code || iso.plantillaPorDefecto);
+  $("tplDlg").showModal();
+}
+
+function renderTplSelect(code) {
+  $("tplSel").innerHTML = iso.plantillas.map((t) => `<option value="${esc(t.codigo)}">${esc(t.nombre)}${t.origen === "lista" && t.base ? " (editada)" : ""}${t.codigo === iso.plantillaPorDefecto ? " · por defecto" : ""}</option>`).join("")
+    + (tplEd.isNew ? `<option value="">${esc(tplEd.cur.nombre || "Plantilla nueva")} (sin guardar)</option>` : "");
+  $("tplSel").value = tplEd.isNew ? "" : code;
+}
+
+function selectTemplate(code) {
+  if (!code) return;
+  const t = findTemplate(iso, code);
+  tplEd.isNew = false;
+  tplEd.cur = { codigo: t.codigo, nombre: t.nombre, descripcion: t.descripcion, porDefecto: t.codigo === iso.plantillaPorDefecto, estructura: clone(t.estructura), origen: t.origen, base: t.base, id: t.id };
+  renderTplForm();
+}
+
+function newTemplate() {
+  const src = tplEd.cur;
+  tplEd.isNew = true;
+  tplEd.cur = { codigo: "", nombre: `${src.nombre} (copia)`, descripcion: src.descripcion, porDefecto: false, estructura: clone(src.estructura), origen: "nueva" };
+  renderTplForm();
+  $("tplForm").elements.codigo.focus();
+}
+
+function renderTplForm() {
+  const f = $("tplForm"), t = tplEd.cur;
+  renderTplSelect(t.codigo);
+  f.elements.codigo.value = t.codigo; f.elements.codigo.readOnly = !tplEd.isNew;
+  f.elements.nombre.value = t.nombre; f.elements.descripcion.value = t.descripcion || ""; f.elements.porDefecto.checked = !!t.porDefecto;
+  $("tplReset").hidden = tplEd.isNew || !(t.origen === "lista" && t.base);
+  $("tplDel").hidden = tplEd.isNew || !(t.origen === "lista" && !t.base);
+  $("tplErrs").hidden = true;
+  renderTplTree();
+}
+
+const tplNodeAt = (path) => {
+  const idx = path.split(".").map(Number);
+  let list = tplEd.cur.estructura, node = null;
+  for (let i = 0; i < idx.length; i++) { node = list[idx[i]]; if (i < idx.length - 1) list = node.subcarpetas ||= []; }
+  return { node, list, i: idx[idx.length - 1] };
+};
+
+function renderTplTree(focusLast = false) {
+  const rows = [];
+  const walk = (nodes, prefix, lvl) => nodes.forEach((n, i) => {
+    const p = prefix ? `${prefix}.${i}` : String(i);
+    rows.push(`<li class="tpl-row${n.opcional ? " opt" : ""}" data-p="${p}" style="--lvl:${lvl}">
+      <input class="tpl-name" data-f="nombre" value="${esc(n.nombre || "")}" aria-label="Nombre de la carpeta" placeholder="Nombre de la carpeta">
+      <span class="tpl-props">
+        <select data-f="acceso" aria-label="Acceso">${ACCESS_OPTS.map(([v, l]) => `<option value="${v}"${(n.acceso || "normal") === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+        <input data-f="disciplina" list="tplDisc" value="${esc(n.disciplina || "")}" placeholder="Disc." aria-label="Disciplina" maxlength="8" size="5">
+        <label class="chk" title="No se crea salvo que el proyecto la active"><input type="checkbox" data-f="opcional"${n.opcional ? " checked" : ""}> Opcional</label>
+        <label class="chk" title="Documentos de origen externo: no exigen código"><input type="checkbox" data-f="externo"${n.externo ? " checked" : ""}> Externos</label>
+        <span class="tpl-acts">
+          <button type="button" class="icon-btn" data-a="sub" title="Agregar subcarpeta" aria-label="Agregar subcarpeta">${ic("plus")}</button>
+          <button type="button" class="icon-btn" data-a="up" title="Subir" aria-label="Subir"${i === 0 ? " disabled" : ""}>${ic("arrow-up")}</button>
+          <button type="button" class="icon-btn" data-a="down" title="Bajar" aria-label="Bajar"${i === nodes.length - 1 ? " disabled" : ""}>${ic("arrow-down")}</button>
+          <button type="button" class="icon-btn danger" data-a="del" title="Quitar de la plantilla" aria-label="Quitar de la plantilla">${ic("trash")}</button>
+        </span>
+      </span>
+    </li>`);
+    if (n.subcarpetas?.length) walk(n.subcarpetas, p, lvl + 1);
+  });
+  walk(tplEd.cur.estructura, "", 0);
+  $("tplTree").innerHTML = rows.join("") || `<li class="muted">Sin carpetas.</li>`;
+  if (typeof focusLast === "string") $("tplTree").querySelector(`[data-p="${focusLast}"] .tpl-name`)?.select();
+  else if (focusLast) [...$("tplTree").querySelectorAll(".tpl-name")].pop()?.select();
+}
+
+function tplInput(e) {
+  const el = e.target;
+  if (["codigo", "nombre", "descripcion", "porDefecto"].includes(el.name)) {
+    tplEd.cur[el.name] = el.type === "checkbox" ? el.checked : el.name === "codigo" ? el.value.toUpperCase() : el.value;
+    if (el.name === "codigo" && el.value !== el.value.toUpperCase()) { const pos = el.selectionStart; el.value = el.value.toUpperCase(); el.setSelectionRange(pos, pos); }
+    return;
+  }
+  const row = el.closest("[data-p]");
+  if (!row || !el.dataset.f) return;
+  const { node } = tplNodeAt(row.dataset.p), k = el.dataset.f;
+  if (el.type === "checkbox") { if (el.checked) node[k] = true; else delete node[k]; row.classList.toggle("opt", !!node.opcional); }
+  else if (k === "acceso") { if (el.value === "normal") delete node.acceso; else node.acceso = el.value; }
+  else if (k === "disciplina") { const v = el.value.trim().toUpperCase(); if (v) node.disciplina = v; else delete node.disciplina; }
+  else node[k] = el.value;
+}
+
+function tplClick(e) {
+  const b = e.target.closest("[data-a]");
+  if (!b) return;
+  const p = b.closest("[data-p]").dataset.p, { node, list, i } = tplNodeAt(p);
+  if (b.dataset.a === "sub") { (node.subcarpetas ||= []).push({ nombre: "Subcarpeta nueva" }); renderTplTree(`${p}.${node.subcarpetas.length - 1}`); }
+  if (b.dataset.a === "up" && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; renderTplTree(); }
+  if (b.dataset.a === "down" && i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; renderTplTree(); }
+  if (b.dataset.a === "del") {
+    const n = (node.subcarpetas || []).length;
+    if (n && !confirm(`¿Quitar "${node.nombre}" y sus ${n} subcarpeta${n === 1 ? "" : "s"} de la plantilla?\nEn SharePoint no se borra nada.`)) return;
+    list.splice(i, 1); renderTplTree();
+  }
+}
+
+async function saveTemplate(e) {
+  e.preventDefault();
+  const t = { ...tplEd.cur, codigo: String(tplEd.cur.codigo || "").trim().toUpperCase(), estructura: cleanStructure(tplEd.cur.estructura) };
+  const errs = checkTemplate(t, iso);
+  if (tplEd.isNew && iso.plantillas.some((x) => x.codigo === t.codigo)) errs.unshift(`Ya existe una plantilla con el código ${t.codigo}.`);
+  $("tplErrs").hidden = !errs.length;
+  $("tplErrs").innerHTML = errs.map((m) => `<li class="bad">${esc(m)}</li>`).join("");
+  if (errs.length) return;
+  const msg = $("tplMsg");
+  msg.textContent = "Guardando…";
+  try {
+    await state.tplStore.save(t, iso.plantillas);
+    applyStoredTemplates(await state.tplStore.load());
+    tplEd.isNew = false;
+    selectTemplate(t.codigo);
+    msg.textContent = "✓ Plantilla guardada. Las carpetas que ya existen en los proyectos no se tocaron.";
+    afterTemplatesChanged();
+  } catch (err) { msg.textContent = "✗ " + err.message + (state.tplStore.location ? ` (${state.tplStore.location})` : ""); }
+}
+
+// reset: volver a la de fábrica (borra la versión editada). Si no: eliminar una plantilla creada por el administrador.
+async function removeTemplate(reset) {
+  const t = tplEd.cur, msg = $("tplMsg");
+  if (!t.id) return;
+  const using = state.allProjects.filter((p) => projectTemplateCode(iso, p) === t.codigo);
+  if (!reset && using.length) { msg.textContent = `✗ La usan ${using.length} proyecto${using.length === 1 ? "" : "s"} (${using.map((p) => p.nombre).join(", ")}). Cámbiales la plantilla primero.`; return; }
+  if (!confirm(reset ? `¿Volver "${t.nombre}" a como venía de fábrica? Se pierden los cambios hechos aquí.` : `¿Eliminar la plantilla "${t.nombre}"?`)) return;
+  try {
+    await state.tplStore.remove(t.id);
+    applyStoredTemplates(await state.tplStore.load());
+    selectTemplate(reset ? t.codigo : iso.plantillaPorDefecto);
+    msg.textContent = reset ? "✓ Restablecida." : "✓ Eliminada.";
+    afterTemplatesChanged();
+  } catch (err) { msg.textContent = "✗ " + err.message; }
+}
+
+// Refresca el panel ISO (si está abierto) con las plantillas nuevas.
+function afterTemplatesChanged() {
+  if ($("isoPanel").open && state.project) { renderIsoTemplate(); renderIsoTree(); renderMatrix(); }
 }
 
 async function createIsoFolders() {
@@ -2194,6 +2443,23 @@ function wire() {
   $("btnIso").addEventListener("click", openIsoPanel);
   $("isoPanelClose").addEventListener("click", () => $("isoPanel").close());
   $("isoCreate").addEventListener("click", createIsoFolders);
+  $("isoTplSel").addEventListener("change", () => { state.isoDraft = { plantilla: $("isoTplSel").value, opcionales: state.isoDraft?.opcionales || "" }; renderIsoTemplate(); renderIsoTree(); });
+  $("isoTplOpt").addEventListener("change", () => {
+    state.isoDraft = { plantilla: $("isoTplSel").value, opcionales: joinOptionals([...$("isoTplOpt").querySelectorAll("input:checked")].map((i) => i.value)) };
+    renderIsoTemplate(); renderIsoTree();
+  });
+  $("isoTplSave").addEventListener("click", saveIsoTemplate);
+  $("isoTplEdit").addEventListener("click", () => openTemplates(projectTemplateCode(iso, isoDraftProject())));
+  $("tplClose").addEventListener("click", () => $("tplDlg").close());
+  $("tplSel").addEventListener("change", () => selectTemplate($("tplSel").value));
+  $("tplNew").addEventListener("click", newTemplate);
+  $("tplForm").addEventListener("input", tplInput);
+  $("tplForm").addEventListener("change", tplInput);
+  $("tplForm").addEventListener("click", tplClick);
+  $("tplForm").addEventListener("submit", saveTemplate);
+  $("tplAddRoot").addEventListener("click", () => { tplEd.cur.estructura.push({ nombre: "Carpeta nueva" }); renderTplTree(true); });
+  $("tplReset").addEventListener("click", () => removeTemplate(true));
+  $("tplDel").addEventListener("click", () => removeTemplate(false));
   $("isoReview").addEventListener("click", runIsoReview);
   $("isoPermPreview").addEventListener("click", previewPermissions);
   $("isoPermApply").addEventListener("click", applyPermissionsPlan);
@@ -2503,14 +2769,17 @@ async function main() {
   // En demo, ?como=<correo> elige el usuario simulado (por defecto el administrador).
   const demoUser = DEMO && (DEMO_USERS.find((u) => u.correo === new URLSearchParams(location.search).get("como")) || DEMO_USERS[0]);
   state.account = DEMO ? { email: demoUser.correo, name: demoUser.nombre } : { email: acc.username, name: acc.name };
-  const [projects, who] = await Promise.all([state.registry.load(), state.roles.whoAmI(state.account)]);
+  state.tplStore = DEMO ? new MockTemplateStore() : new TemplateStore((u, o) => state.regLib.api(u, o));
+  const [projects, who, stored] = await Promise.all([state.registry.load(), state.roles.whoAmI(state.account), state.tplStore.load()]);
   state.allProjects = projects; state.me = who.user; state.users = who.users;
+  applyStoredTemplates(stored);
   syncClients();
   state.projects = visibleProjects(state.me, state.allProjects);
   if (DEMO) setupActAs();
   const saved = savedProjectCode();
   state.project = saved === ALL && wholeLibraryAllowed() ? null
     : state.projects.find((p) => p.codigo === saved) || state.projects[0] || null;
+  useProjectStructure(iso, state.project);
   renderProjectSelect();
   applyPermissions();
   loadRequests().then(() => renderRows());
@@ -2528,6 +2797,7 @@ async function main() {
   $("btnProjects").addEventListener("click", openProjects);
   $("projClose").addEventListener("click", () => $("projectsDlg").close());
   $("projForm").addEventListener("submit", saveProjectForm);
+  $("projForm").elements.plantilla.addEventListener("change", renderProjTemplateDesc);
   $("projForm").elements.cliente.addEventListener("change", () => { renderClientFields(); if ($("projForm").elements.cliente.value === NEW_CLIENT) $("projForm").elements.clienteNuevo.focus(); });
   $("projForm").elements.clienteNuevo.addEventListener("input", (e) => {
     const ini = $("projForm").elements.iniciales;

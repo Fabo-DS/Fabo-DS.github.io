@@ -7,8 +7,8 @@
  *   codigo      Formato del código de documento que va en el nombre del archivo (guía Tovaku).
  *               Ej.: "TO-FS-PC027971-7000-AP-INF-0001.pdf". Al subir PDF o Word se abre una pantalla
  *               con una casilla por segmento que arma el nombre.
- *   estructura  Carpetas estándar de cada proyecto. "Aplicar estructura ISO" crea las que falten;
- *               nunca borra ni mueve nada.
+ *   plantillas  Carpetas estándar de cada proyecto, por plantilla (cada proyecto elige la suya).
+ *               "Crear carpetas que faltan" crea las que falten; nunca borra ni mueve nada.
  *   acceso      Qué puede hacer cada rol en cada tipo de carpeta (matriz de acceso).
  *
  * Todo se puede cambiar aquí sin tocar el código de la plataforma.
@@ -344,25 +344,98 @@ window.ABSOLUTE_ISO = {
     ignorar: ["tmp", "lnk", "ini", "db"],
   },
 
-  // acceso: "normal" | "restringida" | "solo-lectura" (ver matriz más abajo).
-  // disciplina: código (de la guía Tovaku) que deben tener los documentos guardados en esa carpeta o debajo.
-  estructura: [
-    { nombre: "00 Gestión del proyecto", acceso: "restringida",
-      subcarpetas: [{ nombre: "Contrato y alcance" }, { nombre: "Presupuesto y costos" }, { nombre: "Actas internas" }] },
-    { nombre: "01 Ingeniería",
-      subcarpetas: [
-        { nombre: "MEC Mecánica", disciplina: "ME" },
-        { nombre: "ELE Eléctrica", disciplina: "EL" },
-        { nombre: "CIV Civil", disciplina: "CI" },
-        { nombre: "INS Instrumentación", disciplina: "IN" },
-      ] },
-    { nombre: "02 Calidad", disciplina: "CC",
-      subcarpetas: [{ nombre: "Plan de calidad" }, { nombre: "Inspecciones y ensayos" }, { nombre: "No conformidades" }, { nombre: "Auditorías" }] },
-    { nombre: "03 Construcción y montaje" },
-    { nombre: "04 Comunicaciones", subcarpetas: [{ nombre: "Enviados" }, { nombre: "Recibidos" }] },
-    // Información de origen externo (7.5.3.2): normas, documentos del cliente y de proveedores. No exige código ABS.
-    { nombre: "05 Documentos externos", externo: true },
-    { nombre: "99 Obsoletos", acceso: "solo-lectura" },
+  // ---------- Plantillas de carpetas por proyecto (ISO 9001, 7.5.3: información documentada controlada) ----------
+  // Cada proyecto usa una plantilla (se elige en ⚙ Proyectos o en el panel ✓ ISO). "Crear carpetas que faltan"
+  // crea sólo las que no existan: nunca borra, renombra ni mueve nada de lo que ya hay en SharePoint.
+  // El administrador puede editar estas plantillas o crear otras desde el panel ✓ ISO › "Editar plantillas";
+  // lo que se guarda ahí vive en la lista "PlantillasCarpetas" del sitio de administración y gana sobre lo de aquí.
+  //
+  // Cada carpeta: { nombre, subcarpetas?, acceso?, disciplina?, externo?, opcional?, nota? }
+  //   acceso      "normal" (por defecto) | "restringida" | "solo-lectura" (ver matriz de acceso más abajo).
+  //   disciplina  código de la guía (AT, EL, IN…) que deben tener los documentos guardados en esa carpeta.
+  //   externo     documentos de origen externo (7.5.3.2): normas, cliente, proveedores. No exigen código.
+  //   opcional    no se crea salvo que el proyecto la active (Mecánica, Civil, Montaje…).
+  //   nota        para qué sirve (y qué punto de la norma cubre). Se muestra en el panel.
+  plantillaPorDefecto: "AEI",     // la que se propone al crear un proyecto nuevo
+  plantillaSinAsignar: "GENERAL", // la que siguen usando los proyectos que ya existían (no se les cambia nada)
+  plantillas: [
+    {
+      // Estructura enviada por Fabian (2026-12-01). Montaje, mecánica y civil quedan como opcionales.
+      codigo: "AEI",
+      nombre: "Automatización, electricidad e instrumentación",
+      descripcion: "Proyectos de automatización y control, electricidad e instrumentación. Montaje, mecánica, civil y calidad estructural quedan como opcionales.",
+      estructura: [
+        { nombre: "00_GESTION_PROYECTO", acceso: "restringida", nota: "Contrato, planificación, riesgos y cambios (6.1, 8.1, 8.5.6)",
+          subcarpetas: [{ nombre: "01_Acta_de_Inicio" }, { nombre: "02_Contrato_y_Alcance" }, { nombre: "03_Oferta_Tecnica_y_Economica" }, { nombre: "04_Carta_Gantt" }, { nombre: "05_Planificacion_Recursos" }, { nombre: "06_Reuniones_y_Minutas" }, { nombre: "07_Control_de_Avance" }, { nombre: "08_Gestion_de_Riesgos" }, { nombre: "09_Control_de_Cambios" }, { nombre: "10_Cierre_de_Proyecto" }] },
+        { nombre: "01_ANTECEDENTES_CLIENTE", externo: true, nota: "Información de origen externo: no exige código (7.5.3.2, 8.2)",
+          subcarpetas: [{ nombre: "01_Bases_Tecnicas" }, { nombre: "02_Especificaciones_Cliente" }, { nombre: "03_Planos_Existentes" }, { nombre: "04_Documentacion_Equipos" }, { nombre: "05_Normativas_y_Estandares" }, { nombre: "06_Informacion_Proceso" }, { nombre: "07_Levantamientos_Terreno" }, { nombre: "08_Comunicaciones_Cliente" }] },
+        { nombre: "02_INGENIERIA", nota: "Diseño y desarrollo (8.3)",
+          subcarpetas: [
+            { nombre: "01_Ingenieria_General" },
+            { nombre: "02_Automatizacion_Control", disciplina: "AT",
+              subcarpetas: [
+                { nombre: "01_Arquitectura_de_Control" },
+                { nombre: "02_Filosofia_de_Control" },
+                { nombre: "03_PLC", subcarpetas: [{ nombre: "Siemens" }, { nombre: "Rockwell" }, { nombre: "Otros" }] },
+                { nombre: "04_HMI_SCADA" },
+                { nombre: "05_DCS_PCS7" },
+                { nombre: "06_Redes_Industriales" },
+                { nombre: "07_Matriz_IO" },
+                { nombre: "08_Lista_de_Alarmas" },
+                { nombre: "09_Programas_y_Configuraciones" },
+                { nombre: "10_Pruebas_de_Software" },
+                { nombre: "11_Documentacion_AsBuilt" },
+              ] },
+            { nombre: "03_Electricidad", disciplina: "EL", subcarpetas: [{ nombre: "01_Criterios_de_Diseno" }, { nombre: "02_Diagramas_Unilineales" }, { nombre: "03_Planos_de_Fuerza" }, { nombre: "04_Planos_de_Control" }, { nombre: "05_Planos_de_Tablero" }, { nombre: "06_Canalizaciones" }, { nombre: "07_Calculos_Electricos" }, { nombre: "08_Listado_de_Cables" }, { nombre: "09_Listado_de_Materiales" }, { nombre: "10_Documentacion_AsBuilt" }] },
+            { nombre: "04_Instrumentacion", disciplina: "IN", subcarpetas: [{ nombre: "01_Criterios_de_Diseno" }, { nombre: "02_Diagramas_PID" }, { nombre: "03_Lista_de_Instrumentos" }, { nombre: "04_Hojas_de_Datos" }, { nombre: "05_Diagramas_de_Lazo" }, { nombre: "06_Arquitectura_de_Instrumentacion" }, { nombre: "07_Listado_de_Cables" }, { nombre: "08_Cajas_de_Conexion" }, { nombre: "09_Calibraciones" }, { nombre: "10_Documentacion_AsBuilt" }] },
+            { nombre: "05_Redes_y_Comunicaciones_Industriales" },
+            { nombre: "06_Integracion_de_Sistemas" },
+            { nombre: "07_Revision_y_Aprobacion_de_Ingenieria", nota: "Revisión, verificación y validación del diseño (8.3.4)" },
+            { nombre: "08_Mecanica", disciplina: "ME", opcional: true },
+            { nombre: "09_Civil_y_Estructuras", disciplina: "CI", opcional: true },
+          ] },
+        { nombre: "03_COMPRAS_Y_SUMINISTROS", nota: "Proveedores externos (8.4)",
+          subcarpetas: [{ nombre: "01_Requisiciones_y_Especificaciones" }, { nombre: "02_Ordenes_de_Compra" }, { nombre: "03_Documentos_Proveedores", externo: true }] },
+        { nombre: "04_MONTAJE_E_INSTALACION", opcional: true },
+        { nombre: "05_PRUEBAS_Y_COMISIONAMIENTO", nota: "Liberación de productos y servicios (8.6)",
+          subcarpetas: [{ nombre: "01_Protocolos_de_Prueba" }, { nombre: "02_FAT" }, { nombre: "03_SAT" }, { nombre: "04_Puesta_en_Marcha" }] },
+        { nombre: "06_ENTREGABLES_FINALES", nota: "Entrega al cliente (8.5.5)",
+          subcarpetas: [{ nombre: "01_Planos_AsBuilt" }, { nombre: "02_Manuales_Operacion_y_Mantencion" }, { nombre: "03_Dossier_de_Entrega" }, { nombre: "04_Capacitacion" }, { nombre: "05_Actas_de_Recepcion" }] },
+        { nombre: "07_CALIDAD_Y_CONTROL_DOCUMENTAL", disciplina: "CC", nota: "Control documental, no conformidades y auditorías (7.5, 8.7, 9.2, 10.2)",
+          subcarpetas: [
+            { nombre: "01_Plan_de_Calidad" },
+            { nombre: "02_Listado_Maestro_de_Documentos" },
+            { nombre: "03_Transmittals" },
+            { nombre: "04_No_Conformidades_y_Acciones_Correctivas" },
+            { nombre: "05_Auditorias" },
+            { nombre: "06_Recepcion_Calidad_Estructural", opcional: true },
+          ] },
+        { nombre: "99_OBSOLETOS", acceso: "solo-lectura", nota: "Documentos reemplazados, sólo lectura (7.5.3.2 d)" },
+      ],
+    },
+    {
+      // La plantilla que se usaba hasta 2026-12-01. La siguen usando los proyectos que ya existían.
+      codigo: "GENERAL",
+      nombre: "General (anterior)",
+      descripcion: "Estructura usada hasta diciembre de 2026, con mecánica, civil y montaje.",
+      estructura: [
+        { nombre: "00 Gestión del proyecto", acceso: "restringida",
+          subcarpetas: [{ nombre: "Contrato y alcance" }, { nombre: "Presupuesto y costos" }, { nombre: "Actas internas" }] },
+        { nombre: "01 Ingeniería",
+          subcarpetas: [
+            { nombre: "MEC Mecánica", disciplina: "ME" },
+            { nombre: "ELE Eléctrica", disciplina: "EL" },
+            { nombre: "CIV Civil", disciplina: "CI" },
+            { nombre: "INS Instrumentación", disciplina: "IN" },
+          ] },
+        { nombre: "02 Calidad", disciplina: "CC",
+          subcarpetas: [{ nombre: "Plan de calidad" }, { nombre: "Inspecciones y ensayos" }, { nombre: "No conformidades" }, { nombre: "Auditorías" }] },
+        { nombre: "03 Construcción y montaje" },
+        { nombre: "04 Comunicaciones", subcarpetas: [{ nombre: "Enviados" }, { nombre: "Recibidos" }] },
+        { nombre: "05 Documentos externos", externo: true },
+        { nombre: "99 Obsoletos", acceso: "solo-lectura" },
+      ],
+    },
   ],
 
   // Matriz de acceso: nivel de permiso de SharePoint por rol y tipo de carpeta. null = sin acceso.

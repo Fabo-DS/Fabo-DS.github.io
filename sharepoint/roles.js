@@ -178,9 +178,13 @@ const reqFromItem = (it) => {
 };
 
 // Acceso a una lista de SharePoint por nombre (crea la lista si hace falta).
+// Definición de una columna de texto para Graph (multilinea = nombres de columnas de texto largo).
+export const colDef = (name, multilinea = []) => ({ name, text: multilinea.includes(name) ? { allowMultipleLines: true, textType: "plain" } : {} });
+
 export class SpList {
-  constructor(graph, hostname, sitePath, name, cols) {
-    Object.assign(this, { graph, hostname, sitePath, name, cols });
+  // multilinea: columnas de texto largo (más de 255 caracteres, ej. la estructura JSON de una plantilla).
+  constructor(graph, hostname, sitePath, name, cols, multilinea = []) {
+    Object.assign(this, { graph, hostname, sitePath, name, cols, multilinea });
     this.siteId = null; this.listId = null; this.status = "unknown"; this.error = null;
   }
   async site() {
@@ -218,7 +222,7 @@ export class SpList {
     const site = await this.site();
     const r = await this.graph(`/sites/${site}/lists`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ displayName: this.name, list: { template: "genericList" }, columns: this.cols.map((name) => ({ name, text: {} })) }),
+      body: JSON.stringify({ displayName: this.name, list: { template: "genericList" }, columns: this.cols.map((name) => colDef(name, this.multilinea)) }),
     });
     this.listId = r.id; this.status = "ok";
     return r.id;
