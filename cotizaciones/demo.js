@@ -8,9 +8,9 @@ const logo = (txt, color) => "data:image/svg+xml;base64," + btoa(`<svg xmlns="ht
 export function datosDemo(hoy = hoyISO()) {
   const d = (n) => sumarDias(hoy, n);
   const equipo = [
-    { id: "e1", nombre: "Jorge Díaz", correo: "jorge.diaz@absolute.example", permiso: "Supervisor", telefono: "+56 9 1111 1111" },
-    { id: "e2", nombre: "Ana Pérez", correo: "ana.perez@absolute.example", permiso: "Cotizador", telefono: "+56 9 2222 2222" },
-    { id: "e3", nombre: "Carlos Ruiz", correo: "carlos.ruiz@absolute.example", permiso: "Cotizador", telefono: "" },
+    { id: "e1", nombre: "Jorge Díaz", correo: "jorge.diaz@absolute.example", clientes: [], telefono: "+56 9 1111 1111" },
+    { id: "e2", nombre: "Ana Pérez", correo: "ana.perez@absolute.example", clientes: ["c1"], telefono: "+56 9 2222 2222" },
+    { id: "e3", nombre: "Carlos Ruiz", correo: "carlos.ruiz@absolute.example", clientes: ["c2"], telefono: "" },
   ];
   const clientes = [
     { id: "c1", nombre: "Pucobre", iniciales: "PU", rut: "96.561.560-1", giro: "Minería", direccion: "Av. Copayapu 2601", ciudad: "Copiapó", web: "", logo: logo("PU", "#8a8170"), notas: "",
@@ -50,14 +50,14 @@ export function datosDemo(hoy = hoyISO()) {
     cot(6926, { ...conCliente(pu), titulo: "Integración de filtros línea B", estado: ESTADOS.NEGOCIACION, fechaEmision: d(-35), fechaEnvio: d(-35), validezDias: 40, fechaSeguimiento: d(0),
       aprobador: equipo[0].correo, aprobadorNombre: equipo[0].nombre,
       secciones: base.secciones.map((s) => ({ ...s, incluida: true, texto: s.titulo === "Antecedentes" ? "El cliente incorporará nuevos filtros que deben integrarse al sistema de control existente de la planta." : s.texto })) }),
-    cot(6927, { ...conCliente(to), titulo: "Migración de PLC planta de bombeo", estado: ESTADOS.ENVIADA, fechaEmision: d(-12), fechaEnvio: d(-12), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
-    cot(6928, { ...conCliente(ox), titulo: "Instrumentación línea de ácido", estado: ESTADOS.ENVIADA, fechaEmision: d(-27), fechaEnvio: d(-27), validezDias: 30, fechaSeguimiento: d(3) }),
+    cot(6927, { ...conCliente(to), titulo: "Migración de PLC planta de bombeo", estado: ESTADOS.ENVIADA, privada: true, fechaEmision: d(-12), fechaEnvio: d(-12), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
+    cot(6928, { ...conCliente(ox), titulo: "Instrumentación línea de ácido", estado: ESTADOS.ENVIADA, fechaEmision: d(-27), fechaEnvio: d(-27), validezDias: 30, fechaSeguimiento: d(3), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
     cot(6929, { ...conCliente(pu), titulo: "Mantención CCM sala eléctrica", estado: ESTADOS.BORRADOR, fechaEmision: d(-18), creado: d(-18) + "T12:00:00Z", moneda: "CLP",
       items: mant.items.map((i) => ({ ...i, incluido: true })), hitos: [] }, mant),
-    cot(6930, { ...conCliente(to), titulo: "Ampliación sistema SCADA", estado: ESTADOS.GANADA, fechaEmision: d(-60), fechaEnvio: d(-60), fechaCierre: d(-20) }),
-    cot(6931, { ...conCliente(ox), titulo: "Estudio de coordinación de protecciones", estado: ESTADOS.PERDIDA, fechaEmision: d(-75), fechaEnvio: d(-74), fechaCierre: d(-40), motivoCierre: "Precio" }),
+    cot(6930, { ...conCliente(to), titulo: "Ampliación sistema SCADA", estado: ESTADOS.GANADA, fechaEmision: d(-60), fechaEnvio: d(-60), fechaCierre: d(-20), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
+    cot(6931, { ...conCliente(ox), titulo: "Estudio de coordinación de protecciones", estado: ESTADOS.PERDIDA, fechaEmision: d(-75), fechaEnvio: d(-74), fechaCierre: d(-40), motivoCierre: "Precio", resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
     cot(6932, { ...conCliente(pu), titulo: "Reemplazo de variadores bombas", estado: ESTADOS.GANADA, fechaEmision: d(-45), fechaEnvio: d(-44), fechaCierre: d(-10), resp: { email: equipo[2].correo, name: equipo[2].nombre } }),
-    cot(6933, { ...conCliente(to), titulo: "Levantamiento de lazos de control", estado: ESTADOS.BORRADOR, fechaEmision: d(-1),
+    cot(6933, { ...conCliente(to), titulo: "Levantamiento de lazos de control", estado: ESTADOS.BORRADOR, fechaEmision: d(-1), resp: { email: equipo[2].correo, name: equipo[2].nombre },
       alertas: [{ id: "a1", fecha: d(2), nota: "Confirmar precios de tableros con proveedor", hecha: false }] }),
   ];
   return { equipo, clientes, plantillas: [base, mant], cotizaciones };

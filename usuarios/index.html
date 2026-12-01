@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f4c81">
   <title>Gestión de usuarios · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=2">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos -->
@@ -13,6 +13,7 @@
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js')"></script>
   <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
   <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
+  <script src="/config/cotizaciones.js" onerror="console.info('Sin /config/cotizaciones.js')"></script>
   <!-- Logo y botón Inicio, como en los demás módulos -->
   <script src="/config/marca.js" defer></script>
 </head>
@@ -101,6 +102,15 @@
         <label>Rol<select name="rol"></select></label>
         <p id="rolInfo" class="note"></p>
         <fieldset id="projBox"><legend>Proyectos asignados</legend><div id="projList" class="checks"></div></fieldset>
+        <fieldset id="cotBox"><legend>Cotizaciones</legend>
+          <label class="check" id="cotAccLbl"><input type="checkbox" name="cotAcceso"><span><b>Puede crear cotizaciones</b></span></label>
+          <p id="cotInfo" class="note"></p>
+          <div id="cotDet" hidden>
+            <label>Teléfono para la oferta<input name="cotTel" type="tel" placeholder="+56 9 1234 5678"></label>
+            <p class="sub-legend" id="cotCliLeg">Clientes asignados</p>
+            <div id="cotClientes" class="checks"></div>
+          </div>
+        </fieldset>
         <p id="formMsg" class="note" role="status"></p>
       </div>
       <div class="dlg-foot">
@@ -113,6 +123,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
-  <script type="module" src="app.js?v=1"></script>
+  <script type="module" src="app.js?v=2"></script>
 </body>
 </html>

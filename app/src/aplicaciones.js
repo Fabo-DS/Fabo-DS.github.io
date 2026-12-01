@@ -8,6 +8,7 @@
  *   href         dirección de la aplicación en el sitio (o https://... externa)
  *   icono        nombre de un icono de ICONOS_APP (mismo trazo que /compartido/iconos.js)
  *   soloAdmin    true = sólo la ven los administradores (rol de /sharepoint/roles.js)
+ *   requiere     acceso que hace falta para verla ("cotizaciones" = asignado en Gestión de usuarios)
  *   etiqueta     texto pequeño opcional junto al título (p. ej. "Administración")
  *
  * El control documental (/control-documental/) sigue publicado, pero no aparece en el
@@ -27,6 +28,7 @@ export const APLICACIONES = [
     descripcion: "Ofertas técnico-económicas: clientes, precios, plazos, Word y seguimiento.",
     href: "/cotizaciones/",
     icono: "cotizaciones",
+    requiere: "cotizaciones",
   },
   {
     id: "gestion-usuarios",

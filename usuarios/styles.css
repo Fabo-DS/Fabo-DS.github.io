@@ -159,3 +159,13 @@ legend { padding: 0 4px; font-weight: 500; }
   .users td.c-last { grid-column: 4; grid-row: 4; }
   .chips { max-width: none; }
 }
+
+/* Acceso a Cotizaciones */
+#cotBox { display: grid; gap: 8px; }
+#cotBox .note { margin: 0; }
+#cotDet { display: grid; gap: 8px; }
+.sub-legend { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.cot-tag { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.cot-tag .ic { width: 14px; height: 14px; }
+.c-rol .cot-tag { display: flex; white-space: normal; align-items: flex-start; min-width: 0; }
+.c-rol .cot-tag .ic { flex: none; margin-top: 1px; }

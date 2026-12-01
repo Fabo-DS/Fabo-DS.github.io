@@ -504,9 +504,11 @@ function saludo(hora = new Date().getHours()) {
  * Devuelve null mientras no se sabe. Si no se puede leer (sin señal, sin permiso aún),
  * devuelve true para no esconder el acceso: el explorador vuelve a validar el rol al abrir.
  */
-function useEsAdmin() {
+// Rol en la plataforma y acceso a Cotizaciones (lista CotizacionesEquipo del sitio Cotizaciones).
+// Si algo falla se muestran las aplicaciones: cada una vuelve a revisar el acceso al abrirse.
+function useAcceso() {
   const { instance } = useMsal();
-  const [esAdmin, setEsAdmin] = useState(null);
+  const [acceso, setAcceso] = useState({ admin: null, cotizaciones: null });
   useEffect(() => {
     let vigente = true;
     const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
@@ -527,16 +529,27 @@ function useEsAdmin() {
           return r.json();
         };
         const { user } = await new RoleRegistry(graph).whoAmI({ email: account.username, name: account.name });
-        if (vigente) setEsAdmin(user?.role === ROLES.ADMIN);
+        const admin = user?.role === ROLES.ADMIN;
+        let cotizaciones = admin;
+        if (!admin) {
+          try {
+            const { CotStore, permisosCot } = await import(/* @vite-ignore */ "/cotizaciones/datos.js");
+            const equipo = await new CotStore(graph).equipo();
+            cotizaciones = permisosCot(user, equipo).acceso;
+          } catch {
+            cotizaciones = false; // sin lista o sin permiso en el sitio: no puede cotizar
+          }
+        }
+        if (vigente) setAcceso({ admin, cotizaciones });
       } catch {
-        if (vigente) setEsAdmin(true);
+        if (vigente) setAcceso({ admin: true, cotizaciones: true });
       }
     })();
     return () => {
       vigente = false;
     };
   }, [instance]);
-  return esAdmin;
+  return acceso;
 }
 
 function IconoApp({ nombre }) {
@@ -551,8 +564,8 @@ function Inicio() {
   const { instance, accounts } = useMsal();
   const account = instance.getActiveAccount() || accounts[0];
   const nombre = (account?.name || "").split(" ")[0];
-  const esAdmin = useEsAdmin();
-  const apps = APLICACIONES.filter((a) => !a.soloAdmin || esAdmin);
+  const acceso = useAcceso();
+  const apps = APLICACIONES.filter((a) => (!a.soloAdmin || acceso.admin) && (!a.requiere || acceso[a.requiere]));
   const fecha = new Date().toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" });
 
   useEffect(() => {

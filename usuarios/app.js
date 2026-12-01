@@ -5,12 +5,16 @@
 //   usuarios     lista "UsuariosPlataforma"    (/sharepoint/roles.js, RoleRegistry)
 //   proyectos    lista "Proyectos" + /config   (/sharepoint/proyectos.js, ProjectRegistry)
 //   actividad    lista "ActividadDocumentos"   (/sharepoint/actividad.js, ActivityLog; la escribe Gestión documental)
+//   cotizaciones lista "CotizacionesEquipo" del sitio Cotizaciones (/cotizaciones/datos.js, CotStore):
+//                quién puede cotizar, sus clientes asignados y su teléfono para la oferta.
 // Modo demo: ?demo=1 (datos simulados).
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary, MockLibrary } from "/sharepoint/graph.js";
 import { ProjectRegistry, MockProjectRegistry } from "/sharepoint/proyectos.js";
 import { ROLES, ROLE_LIST, ROLE_INFO, RoleRegistry, MockRoleRegistry, DEMO_USERS, permissions, sameCode } from "/sharepoint/roles.js";
 import { ActivityLog, MockActivity, PERIODOS, desdePeriodo, resumirActividad, totales } from "/sharepoint/actividad.js";
+import { CotStore, MockCotStore, cotConfig, ROLES_COTIZAN, ACCESO_INFO } from "/cotizaciones/datos.js";
+import { datosDemo } from "/cotizaciones/demo.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -28,6 +32,8 @@ const state = {
   auth: null, roles: null, registry: null, activity: null,
   me: null, users: [], projects: [], events: [], actStatus: "unknown",
   periodo: "semana", sort: { key: "nombre", desc: false },
+  // Cotizaciones: status "cargando" | "ok" | "missing" | "error"
+  cot: { store: null, status: "cargando", error: "", equipo: [], clientes: [] },
 };
 
 function toast(msg) {
@@ -42,6 +48,18 @@ const hace = (iso) => {
   const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
   return d <= 0 ? "Hoy" : d === 1 ? "Ayer" : d < 7 ? `Hace ${d} días` : fechaCorta.format(new Date(iso));
 };
+const mail = (s) => String(s || "").trim().toLowerCase();
+const filaCot = (correo) => state.cot.equipo.find((e) => mail(e.correo) === mail(correo));
+const cliNombre = (id) => state.cot.clientes.find((c) => c.id === id)?.nombre || "cliente eliminado";
+// Texto corto del acceso a Cotizaciones para la tabla ("" = sin acceso).
+function etiquetaCot(u) {
+  if (state.cot.status !== "ok") return "";
+  if (u.rol === ROLES.ADMIN) return "Cotizaciones: todo";
+  const f = filaCot(u.correo);
+  if (!f || !ROLES_COTIZAN.includes(u.rol)) return "";
+  const n = f.clientes.length;
+  return n ? `Cotiza · ${n === 1 ? cliNombre(f.clientes[0]) : `${n} clientes`}` : u.rol === ROLES.JEFE ? "Cotiza · todos los clientes" : "Cotiza · sin clientes";
+}
 // Avisa a Gestión documental que actualice los grupos de SharePoint de cada proyecto al abrirlo.
 const marcarCambio = () => { try { localStorage.setItem("absolute.usuariosCambiados", String(Date.now())); } catch {} };
 
@@ -90,7 +108,7 @@ function render() {
     return `<tr>
       <td class="c-user"><div class="c-user-in"><span class="avatar" aria-hidden="true">${esc(iniciales(u.nombre))}</span>
         <span class="who"><b>${esc(u.nombre)}</b><span class="muted">${esc(u.correo)}</span></span></div></td>
-      <td class="c-rol"><span class="role" data-role="${esc(u.rol)}">${esc(u.rol)}</span></td>
+      <td class="c-rol"><span class="role" data-role="${esc(u.rol)}">${esc(u.rol)}</span>${etiquetaCot(u) ? `<span class="cot-tag" title="Acceso a Cotizaciones">${ic("file")}${esc(etiquetaCot(u))}</span>` : ""}</td>
       <td class="c-proy"><div class="chips">${proys}</div></td>
       <td class="num" data-label="Subidos">${m(u.subidos)}</td>
       <td class="num" data-label="Modificados">${m(u.modificados)}</td>
@@ -134,6 +152,36 @@ function renderProjChecks(sel = []) {
     : '<span class="muted">No hay proyectos. Créalos en Gestión documental › Proyectos.</span>';
 }
 
+// Sección Cotizaciones del formulario: acceso (Ingeniero y Jefe; el administrador siempre lo tiene),
+// clientes asignados y teléfono que sale en la oferta.
+function renderCot(sel = null) {
+  const f = $("userForm"), rol = f.elements.rol.value, c = state.cot;
+  const admin = rol === ROLES.ADMIN, puede = ROLES_COTIZAN.includes(rol);
+  const chk = f.elements.cotAcceso;
+  $("cotAccLbl").hidden = !puede;
+  if (c.status !== "ok") {
+    chk.disabled = true; $("cotDet").hidden = true;
+    $("cotInfo").textContent = c.status === "cargando" ? "Cargando…"
+      : c.status === "missing" ? "Las listas de Cotizaciones aún no existen: créalas desde la app Cotizaciones (botón Crear listas) y vuelve aquí."
+      : `No se pudo leer el equipo de Cotizaciones: ${c.error}`;
+    return;
+  }
+  chk.disabled = false;
+  if (!puede && !admin) { $("cotInfo").textContent = `El rol ${rol} no tiene acceso a Cotizaciones.`; $("cotDet").hidden = true; return; }
+  const on = admin || chk.checked;
+  $("cotInfo").textContent = !on ? "Sin acceso: no verá la aplicación Cotizaciones." : ACCESO_INFO[rol];
+  $("cotDet").hidden = !on;
+  $("cotClientes").parentElement.querySelector(".sub-legend").hidden = admin;
+  $("cotClientes").hidden = admin;
+  $("cotCliLeg").textContent = rol === ROLES.JEFE ? "Clientes asignados (ninguno = todos)" : "Clientes asignados";
+  const marcados = sel ?? [...f.querySelectorAll("input[name=cotClientes]:checked")].map((i) => i.value);
+  const lista = c.clientes.filter((x) => x.id);
+  $("cotClientes").innerHTML = lista.length ? lista.map((x) => `<label class="check">
+      <input type="checkbox" name="cotClientes" value="${esc(x.id)}"${marcados.includes(x.id) ? " checked" : ""}>
+      <span><b>${esc(x.nombre)}</b>${x.iniciales ? ` <span class="muted">${esc(x.iniciales)}</span>` : ""}</span></label>`).join("")
+    : '<span class="muted">Aún no hay clientes guardados. Créalos en Cotizaciones › Clientes.</span>';
+}
+
 function openForm(u = null) {
   const f = $("userForm");
   f.reset();
@@ -144,6 +192,10 @@ function openForm(u = null) {
   $("btnRemove").hidden = !u;
   $("formMsg").textContent = ""; $("formMsg").className = "note";
   renderProjChecks(u?.proyectos || []);
+  const fc = u ? filaCot(u.correo) : null;
+  f.elements.cotAcceso.checked = !!fc;
+  f.elements.cotTel.value = fc?.telefono || "";
+  renderCot(fc?.clientes || []);
   $("userDlg").showModal();
 }
 
@@ -152,14 +204,47 @@ async function save(e) {
   const f = $("userForm"), msg = $("formMsg");
   const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, correo: f.elements.correo.value, rol: f.elements.rol.value,
     proyectos: [...f.querySelectorAll("input[name=proyectos]:checked")].map((i) => i.value) };
+  const cot = datosCot(data);
+  if (cot?.error) { msg.className = "note err"; msg.textContent = cot.error; return; }
   msg.className = "note"; msg.textContent = "Guardando…";
   try {
     const u = await state.roles.saveUser(data, state.users);
     marcarCambio();
+    if (cot) await guardarCot(cot, data);
     await reloadUsers();
     $("userDlg").close();
     toast(`Guardado: ${u.nombre} (${u.rol})`);
   } catch (err) { msg.className = "note err"; msg.textContent = err.message; }
+}
+
+// Qué guardar en CotizacionesEquipo: null = no tocar (listas sin crear), { quitar } o { fila }.
+function datosCot(data) {
+  if (state.cot.status !== "ok") return null;
+  const f = $("userForm"), previa = filaCot(data.correo) || (data.id ? filaCot(state.users.find((x) => x.id === data.id)?.correo) : null);
+  const admin = data.rol === ROLES.ADMIN, puede = ROLES_COTIZAN.includes(data.rol);
+  const tel = f.elements.cotTel.value.trim();
+  const acceso = puede && f.elements.cotAcceso.checked;
+  const clientes = acceso ? [...f.querySelectorAll("input[name=cotClientes]:checked")].map((i) => i.value) : [];
+  if (acceso && data.rol === ROLES.INGENIERO && !clientes.length) return { error: "Asigna al menos un cliente: un ingeniero sólo ve las cotizaciones de sus clientes." };
+  // El administrador no necesita fila; se guarda sólo para conservar su teléfono en la oferta.
+  if (acceso || (admin && (tel || previa))) return { fila: { id: previa?.id, nombre: data.nombre, correo: data.correo, telefono: tel, clientes } };
+  return previa ? { quitar: previa.id } : { nada: true };
+}
+async function guardarCot(cot) {
+  if (cot.quitar) await state.cot.store.quitarMiembro(cot.quitar);
+  else if (cot.fila) await state.cot.store.guardarMiembro(cot.fila);
+  if (!cot.nada) await cargarCot();
+}
+async function cargarCot() {
+  const c = state.cot;
+  try {
+    const st = await c.store.estado();
+    if (st.equipo === "missing" || st.clientes === "missing") { c.status = "missing"; return; }
+    if (st.equipo !== "ok" || st.clientes !== "ok") { c.status = "error"; c.error = c.store.l?.equipo?.error || c.store.l?.clientes?.error || "error desconocido"; return; }
+    [c.equipo, c.clientes] = await Promise.all([c.store.equipo(), c.store.clientes()]);
+    c.clientes.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    c.status = "ok";
+  } catch (e) { c.status = "error"; c.error = e.message; }
 }
 
 async function remove() {
@@ -168,6 +253,8 @@ async function remove() {
   try {
     await state.roles.removeUser(u.id, state.users);
     marcarCambio();
+    const fc = state.cot.status === "ok" && filaCot(u.correo);
+    if (fc) { await state.cot.store.quitarMiembro(fc.id); await cargarCot(); }
     await reloadUsers();
     $("userDlg").close();
     toast(`${u.nombre} quedó fuera de la plataforma.`);
@@ -221,7 +308,8 @@ function wire() {
   });
   $("btnAdd").addEventListener("click", () => openForm());
   $("userForm").addEventListener("submit", save);
-  $("userForm").elements.rol.addEventListener("change", () => renderProjChecks([...$("userForm").querySelectorAll("input[name=proyectos]:checked")].map((i) => i.value)));
+  $("userForm").elements.rol.addEventListener("change", () => { renderProjChecks([...$("userForm").querySelectorAll("input[name=proyectos]:checked")].map((i) => i.value)); renderCot(); });
+  $("userForm").elements.cotAcceso.addEventListener("change", () => renderCot());
   $("btnRemove").addEventListener("click", remove);
   $("btnCancel").addEventListener("click", () => $("userDlg").close());
   $("dlgClose").addEventListener("click", () => $("userDlg").close());
@@ -239,6 +327,7 @@ async function main() {
     state.registry = new MockProjectRegistry(lib, DEMO_PROJECTS);
     state.roles = new MockRoleRegistry(DEMO_USERS);
     state.activity = new MockActivity(DEMO_USERS);
+    state.cot.store = new MockCotStore(datosDemo());
     state.account = { email: DEMO_USERS[0].correo, name: DEMO_USERS[0].nombre };
     banner("Modo demostración: datos simulados, nada se guarda en SharePoint.");
     $("toDocs").href += "?demo=1";
@@ -248,6 +337,7 @@ async function main() {
     state.registry = new ProjectRegistry(api);
     state.roles = new RoleRegistry(api);
     state.activity = new ActivityLog(api);
+    state.cot.store = new CotStore(api, cotConfig());
     state.account = { email: acc.username, name: acc.name };
   }
   $("userName").textContent = state.account.name || state.account.email;
@@ -267,6 +357,7 @@ async function main() {
   $("btnAdd").hidden = false; $("panel").hidden = false;
   renderSetup(); render();
   loadActivity();
+  cargarCot().then(() => { render(); if ($("userDlg").open) renderCot(); });
 }
 
 main().catch((e) => banner("Error: " + e.message, true));
