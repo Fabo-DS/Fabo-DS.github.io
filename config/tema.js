@@ -8,8 +8,8 @@
 //   el tema del sistema (sin atributo).
 // - Guarda la elección en localStorage ("absolute-tema") para todas las páginas
 //   del sitio y la sincroniza entre pestañas abiertas.
-// - En las páginas de módulos añade un botón ☀/☾ al final de la cabecera.
-//   El portal (/plataforma/) dibuja su propio botón con window.AbsoluteTema.
+// - No dibuja ningún botón: la elección se hace en el portal, pestaña Cuenta
+//   (/plataforma/?vista=cuenta), con window.AbsoluteTema.
 (function () {
   var CLAVE = "absolute-tema";
   var root = document.documentElement;
@@ -38,13 +38,18 @@
     if (meta) meta.content = efectivo() === "dark" ? "#111820" : meta.dataset.claro;
     oyentes.forEach(function (fn) { try { fn(efectivo()); } catch (e) {} });
   }
+  // t = "light" | "dark" | "sistema" (borra la elección y sigue al sistema).
   function fijar(t) {
-    try { localStorage.setItem(CLAVE, t); } catch (e) {}
+    try {
+      if (t === "light" || t === "dark") localStorage.setItem(CLAVE, t);
+      else localStorage.removeItem(CLAVE);
+    } catch (e) {}
     aplicar();
   }
 
   window.AbsoluteTema = {
     actual: efectivo,
+    elegido: function () { return leer() || "sistema"; },
     fijar: fijar,
     alternar: function () { fijar(efectivo() === "dark" ? "light" : "dark"); },
     alCambiar: function (fn) {
@@ -59,34 +64,4 @@
     var mq = window.matchMedia("(prefers-color-scheme: dark)");
     if (mq.addEventListener) mq.addEventListener("change", aplicar);
   }
-
-  // Botón en la cabecera de los módulos (el portal pone el suyo).
-  function boton() {
-    if (location.pathname.indexOf("/plataforma/") === 0) return;
-    var header = document.querySelector("body > header, header");
-    if (!header || header.querySelector(".abs-tema")) return;
-    var css = document.createElement("style");
-    css.textContent =
-      ".abs-tema{flex:none;display:inline-grid;place-items:center;width:34px;height:34px;margin-left:8px;" +
-      "border:1px solid rgba(127,127,127,.35);border-radius:8px;background:transparent;color:inherit;" +
-      "font-size:17px;line-height:1;cursor:pointer;padding:0}" +
-      ".abs-tema:hover{background:rgba(127,127,127,.12)}" +
-      ".abs-tema:focus-visible{outline:2px solid currentColor;outline-offset:2px}";
-    document.head.appendChild(css);
-    var b = document.createElement("button");
-    b.type = "button";
-    b.className = "abs-tema";
-    function pintar(t) {
-      var oscuro = t === "dark";
-      b.textContent = oscuro ? "☀" : "☾";
-      b.title = oscuro ? "Cambiar a tema claro" : "Cambiar a tema oscuro";
-      b.setAttribute("aria-label", b.title);
-    }
-    pintar(efectivo());
-    window.AbsoluteTema.alCambiar(pintar);
-    b.addEventListener("click", window.AbsoluteTema.alternar);
-    header.appendChild(b);
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boton);
-  else boton();
 })();
