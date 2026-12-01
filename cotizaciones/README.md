@@ -40,6 +40,9 @@ categoría (desde los ítems) y, si se marca, el proyecto en Control documental:
 `Proyectos/<CC-N° - Proyecto>` en la biblioteca del sitio Cotizaciones (`proyectos.carpeta`), registrada en la lista
 Proyectos de la plataforma con el código `<N°>` (ej. `7026VP`) y las iniciales del cliente.
 
+Los gastos y la utilidad de cada centro se llevan en la app **Centros de costo** (`/centros-costo/`, ver su README);
+el código del centro en el registro y en la cotización lleva a su ficha.
+
 ## Acceso
 
 Se asigna en **Gestión de usuarios** (sección Cotizaciones del usuario):

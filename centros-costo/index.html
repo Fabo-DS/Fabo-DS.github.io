@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f4c81">
+  <title>Centros de costo · Absolute</title>
+  <!-- Mismos estilos base que Cotizaciones, más los propios de esta app -->
+  <link rel="stylesheet" href="/cotizaciones/styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=1">
+  <script src="/config/tema.js"></script>
+  <script src="/compartido/iconos.js"></script>
+  <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js')"></script>
+  <script src="/config/sitio-admin.js" onerror="console.info('Sin /config/sitio-admin.js')"></script>
+  <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
+  <script src="/config/cotizaciones.js" onerror="console.info('Sin /config/cotizaciones.js')"></script>
+  <script src="/config/marca.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▣</span>
+      <div>
+        <div class="title">Centros de costo</div>
+        <div class="subtitle" id="sub">Conectando…</div>
+      </div>
+    </div>
+    <div class="user"><span id="userName" class="user-name"></span></div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+
+    <header class="page-head" id="head">
+      <div>
+        <p class="eyebrow">Proyectos</p>
+        <h1>Centros de costo</h1>
+        <p class="lead">Proyectos ganados: gastos, utilidad contra lo cotizado y lo adjudicado, y acceso a sus carpetas y cotizaciones.</p>
+      </div>
+    </header>
+
+    <div id="setup" class="setup" hidden></div>
+    <section id="view" aria-live="polite"></section>
+  </main>
+
+  <!-- Gasto -->
+  <dialog id="dlgGasto" class="dlg wide" aria-labelledby="dlgGastoT">
+    <form id="formGasto" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgGastoT">Agregar gasto</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="gastoBody"></div>
+      <div class="dlg-foot">
+        <button type="button" id="btnQuitarGasto" class="btn danger" hidden>Eliminar</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Guardar gasto</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Datos del centro -->
+  <dialog id="dlgCentro" class="dlg wide" aria-labelledby="dlgCentroT">
+    <form id="formCentro" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgCentroT">Datos del centro de costo</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="centroBody"></div>
+      <div class="dlg-foot"><span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="app.js?v=1"></script>
+</body>
+</html>

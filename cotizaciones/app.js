@@ -14,7 +14,8 @@ import {
   registro, vigencia, textoVigencia, centroDesdeCot, validarCentro, codigoProyecto, carpetaProyecto, alertas, resumen, plantillaVacia, nuevaDesdePlantilla, permisosCot, puedeEditar,
   unirClientes, validarCliente, uid, rutaArchivo,
 } from "./datos.js";
-import { generarWord, nombreArchivo, cargarJSZip } from "./word.js";
+import { generarWord, nombreArchivo } from "./word.js";
+import { libroExcel } from "/compartido/excel.js";
 import { montarVistaPrevia } from "./vista-previa.js";
 import { datosDemo } from "./demo.js";
 
@@ -180,7 +181,7 @@ function vistaRegistro() {
       <td data-label="Vigencia"><span class="sem ${sem[v.nivel]}">${esc(textoVigencia(v))}</span></td>
       <td class="num" data-label="Monto neto">${esc(fmtMonto(neto, c.moneda, cfg))}</td>
       <td data-label="Estado">${estadoBadge(c.estado)}</td>
-      <td data-label="Centro de costo">${c.centroCosto?.codigo ? `<b>${esc(c.centroCosto.codigo)}</b>` : '<span class="muted">—</span>'}</td>
+      <td data-label="Centro de costo">${c.centroCosto?.codigo ? `<a href="/centros-costo/${c.centroCosto.id ? `#/cc/${encodeURIComponent(c.centroCosto.id)}` : ""}"><b>${esc(c.centroCosto.codigo)}</b></a>` : '<span class="muted">—</span>'}</td>
     </tr>`).join("");
   const kpi = (n, t) => `<div class="kpi"><div class="kpi-n kpi-m">${n}</div><div class="kpi-t">${esc(t)}</div></div>`;
   return `
@@ -651,7 +652,7 @@ function htmlSeguimiento(d) {
       ${campo("Próximo seguimiento", "fechaSeguimiento", d.fechaSeguimiento, "", `type="date"${ro_}`)}
       ${d.fechaCierre ? campo(`Fecha de cierre (${d.estado})`, "fechaCierre", d.fechaCierre, "", `type="date"${ro_}`) : "<span></span>"}
       ${d.motivoCierre ? `<p class="note span3">Motivo: ${esc(d.motivoCierre)}</p>` : ""}
-      ${d.centroCosto ? `<p class="span3 cc-info">${ic("check")} Centro de costo <b>${esc(d.centroCosto.codigo)}</b>${d.centroCosto.proyecto ? ` · proyecto <b>${esc(d.centroCosto.proyecto)}</b> en Control documental` : ""}${d.centroCosto.carpetaUrl ? ` · <a href="${esc(d.centroCosto.carpetaUrl)}" target="_blank" rel="noopener">carpeta del proyecto</a>` : ""}</p>` : ""}
+      ${d.centroCosto ? `<p class="span3 cc-info">${ic("check")} Centro de costo <b>${esc(d.centroCosto.codigo)}</b>${d.centroCosto.proyecto ? ` · proyecto <b>${esc(d.centroCosto.proyecto)}</b> en Control documental` : ""}${d.centroCosto.carpetaUrl ? ` · <a href="${esc(d.centroCosto.carpetaUrl)}" target="_blank" rel="noopener">carpeta del proyecto</a>` : ""}${d.centroCosto.id ? ` · <a href="/centros-costo/#/cc/${encodeURIComponent(d.centroCosto.id)}">gastos y utilidad</a>` : ""}</p>` : ""}
     </div>
     <h3 class="sub-title">Recordatorios</h3>
     <ul class="recordatorios">${(d.alertas || []).map((a, i) => `<li class="${a.hecha ? "hecha" : a.fecha < state.hoy ? "atraso" : ""}">
@@ -934,26 +935,6 @@ function abrirCentro(d) {
     finally { btn.disabled = false; }
   };
   $("dlgCentro").showModal();
-}
-
-// ---------- Excel ----------
-// Libro .xlsx de una hoja (texto y números), armado con JSZip.
-async function libroExcel(filas, hoja = "Hoja1") {
-  const JSZip = await cargarJSZip();
-  const x = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const col = (i) => { let s = ""; for (i++; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
-  const celdas = filas.map((f, r) => `<row r="${r + 1}">${f.map((v, c) => typeof v === "number" && Number.isFinite(v)
-    ? `<c r="${col(c)}${r + 1}"${r ? "" : ' s="1"'}><v>${v}</v></c>`
-    : `<c r="${col(c)}${r + 1}" t="inlineStr"${r ? "" : ' s="1"'}><is><t xml:space="preserve">${x(v)}</t></is></c>`).join("")}</row>`).join("");
-  const anchos = filas[0].map((_, c) => Math.min(60, Math.max(8, ...filas.map((f) => String(f[c] ?? "").length + 2))));
-  const z = new JSZip();
-  z.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
-  z.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-  z.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${x(hoja)}" sheetId="1" r:id="rId1"/></sheets></workbook>`);
-  z.file("xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
-  z.file("xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>');
-  z.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${anchos.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${celdas}</sheetData><autoFilter ref="A1:${col(filas[0].length - 1)}${filas.length}"/></worksheet>`);
-  return z.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 
 // ---------- vista preliminar ----------

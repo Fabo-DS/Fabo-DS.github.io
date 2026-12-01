@@ -1,0 +1,39 @@
+# Centros de costo
+
+App de la plataforma para seguir los proyectos ganados: gastos, utilidad y vínculos a sus carpetas y cotizaciones.
+Página: `/centros-costo/` (demo sin SharePoint: `/centros-costo/?demo=1`).
+
+Los centros de costo nacen en **Cotizaciones** al marcar una oferta como Ganada (`CC-<N° oferta>`, ver `/cotizaciones/README.md`).
+
+## Qué hace
+
+- **Lista** de centros en curso, cerrados o todos, con cotizado, adjudicado, gastado (barra de consumo), utilidad y margen;
+  filtros por cliente, jefe de proyecto y búsqueda; **Exportar a Excel**.
+- **Ficha** de cada centro: accesos a la carpeta del proyecto (o botón para crearla), la cotización, el Word enviado y la
+  gestión documental del proyecto; utilidad; gasto por categoría contra el presupuesto de la oferta; lista de gastos.
+- **Gastos**: fecha, categoría (Equipos, Materiales, Mano de obra, Subcontratos, Viáticos y traslados, Otros), descripción,
+  proveedor, documento, moneda, monto y respaldo opcional (se sube a `<carpeta del proyecto>/Gastos/`). Se corrigen o eliminan con un clic.
+- **Cerrar proyecto** deja la ficha sin nuevos gastos (se puede reabrir). **Editar datos**: jefe, OC, monto adjudicado y fecha de inicio.
+
+## Reglas (Ignacio, 2026-12-01)
+
+- **Utilidad = adjudicado − gastado**, en la moneda en que se cotizó el centro. Margen = utilidad / adjudicado:
+  verde desde `centrosCosto.margenAviso` (15 %), amarillo bajo eso, rojo con pérdida.
+- **Moneda**: un gasto se ingresa en pesos, UF, dólares o euros y se pasa a la moneda del centro con el valor del día del gasto.
+  Siempre se muestra la equivalencia en pesos: cada gasto guarda sus pesos, y los totales se muestran también en pesos al valor de hoy.
+- **Tipo de cambio**: valores del Banco Central de Chile (UF y dólar observado). La API del Banco Central pide usuario y clave y
+  no acepta llamadas desde el navegador, así que se leen de [mindicador.cl](https://mindicador.cl), que republica esas series.
+  Si un día no hay dato (fin de semana, feriado) se usa el último publicado. El valor se puede corregir a mano en el gasto.
+  La fuente se cambia en `/config/cotizaciones.js` (`centrosCosto.tipoCambio.fuente`).
+- **Acceso**: por ahora todos los usuarios de la plataforma ven la utilidad y registran gastos (los permisos del sitio
+  Cotizaciones en SharePoint siguen mandando).
+
+## Datos (sitio Cotizaciones)
+
+| Lista | Qué guarda |
+| --- | --- |
+| `CentrosCosto` | La de Cotizaciones. Esta app usa además `Estado` (Activo / Cerrado) y `fechaCierre` (en `Datos`). |
+| `Cotizaciones` | Sólo lectura: el cotizado (neto de la revisión ganada) y el enlace al Word. |
+| `GastosCC` | Nueva. Columnas de texto `CentroId`, `Centro`, `Fecha`, `Categoria`, `Proveedor`, `Documento`, `Moneda`, `Monto`, `MontoCLP`, `MontoCentro`, `Respaldo`, `RegistradoPor`; el resto (valores de cambio, quién registró) en `Datos`. Se crea con el botón **Crear lista** la primera vez. |
+
+Pruebas: `node --test centros-costo/tests/*.mjs`

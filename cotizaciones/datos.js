@@ -283,7 +283,7 @@ export function centroDesdeCot(c, { hoy = hoyISO(), cfg = CFG_DEFAULTS } = {}) {
   const t = calcular(c, cfg), cat = porCategoria(c);
   return {
     codigo: codigoCentro(c), nombre: c.titulo || "", cotId: c.id || "", numero: c.numero || "", revision: c.revision ?? 0,
-    clienteId: c.clienteId || "", clienteNombre: c.clienteNombre || "", moneda: c.moneda, monto: t.neto,
+    clienteId: c.clienteId || "", clienteNombre: c.clienteNombre || "", moneda: c.moneda, monto: t.neto, cotizado: t.neto,
     presupuesto: CATEGORIAS.map((k) => ({ categoria: k, monto: cat[k] })).filter((x) => x.monto),
     jefe: c.responsable || "", jefeNombre: c.responsableNombre || "", oc: "", fechaInicio: hoy, estado: "Activo", proyecto: null,
   };
@@ -399,7 +399,7 @@ export function rutaArchivo(c, nombre, cfg = CFG_DEFAULTS) {
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
 
 // SpList con columnas de varias líneas (las listas de usuarios sólo usan texto de una línea).
-class Lista extends SpList {
+export class Lista extends SpList {
   constructor(graph, cfg, name, cols) {
     super(graph, cfg.hostname, cfg.sitio, name, cols.map((c) => c.name || c));
     this.defs = cols.map((c) => (typeof c === "string" ? { name: c } : c));
