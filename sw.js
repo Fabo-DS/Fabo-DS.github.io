@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v19";
+const VERSION = "v21";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -65,7 +65,7 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=20",
+  "/sharepoint/app.js?v=21",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
   "/sharepoint/graph.js",
@@ -74,13 +74,14 @@ const OPCIONALES = [
   "/sharepoint/roles.js",
   "/sharepoint/iso.js",
   "/sharepoint/carga.js",
+  "/sharepoint/agregar.js",
   "/sharepoint/permisos.js",
   "/compartido/sin-conexion.js",
   "/config/proyectos.js",
   "/config/roles.js",
   "/config/iso.js",
   "/config/marca.js",
-  "/sharepoint/styles.css?v=20",
+  "/sharepoint/styles.css?v=21",
   "/visor-pdf/",
   "/visor-pdf/index.html",
   "/visor-pdf/app.js",

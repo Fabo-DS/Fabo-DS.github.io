@@ -347,7 +347,7 @@ main { max-width: 1680px; }
 .off-prog { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .off-prog progress { flex: 1 1 160px; height: 10px; }
 .files tbody tr.unavail { opacity: .45; }
-html.is-offline #btnUpload, html.is-offline #btnNewFolder, html.is-offline [data-nv] { display: none !important; }
+html.is-offline #btnAdd, html.is-offline [data-nv] { display: none !important; }
 
 /* ---------- Tablet (Galaxy Tab S9 FE: 10,9", ~800×1280 vertical / 1280×800 horizontal) ---------- */
 /* Pantalla táctil: objetivos de 44 px, menú al mantener presionado y botón ⋮ en cada fila. */
@@ -658,3 +658,74 @@ select[data-k="__rev"].cg-ctl { width: 120px; }
 }
 .proj-newclient { display: grid; grid-template-columns: 1fr 120px; gap: 8px; }
 @media (max-width: 520px) { .proj-newclient { grid-template-columns: 1fr; } }
+
+/* ---------- Barra del explorador: lupa, filtros activos y botón único "Agregar" ---------- */
+.toolbar { flex-wrap: nowrap; }
+.tb-right { display: flex; gap: 8px; align-items: center; margin-left: auto; flex: none; }
+.search-btn { position: relative; padding: 7px 10px; color: var(--muted); }
+.search-btn:hover, .search-btn.on { color: var(--accent); }
+.search-btn.on { border-color: var(--accent); background: var(--accent-soft); }
+.search-dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.filter-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 420px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; }
+.filter-chip button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.fc-text { padding: 6px 4px 6px 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-x { padding: 6px 10px; font-weight: 700; flex: none; }
+.add-btn { font-weight: 600; }
+.add-plus { font-size: 1.15em; line-height: 1; }
+
+/* Diálogo de búsqueda: menú bajo la lupa (escritorio) o tarjeta arriba (celular). */
+.search-dlg { border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(440px, calc(100vw - 16px));
+  background: var(--surface); color: var(--text); box-shadow: 0 12px 40px rgba(0,0,0,.22); margin: 72px auto auto; }
+.search-dlg.as-menu { position: fixed; margin: 0; }
+.search-dlg::backdrop { background: rgba(0,0,0,.08); }
+.search-dlg form { display: grid; gap: 10px; padding: 12px; }
+.sd-input { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 0 4px 0 10px; color: var(--muted); }
+.sd-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sd-input input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 16px; padding: 10px 0; }
+.sd-close { border: 0; background: none; color: var(--muted); font-size: 16px; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; }
+.sd-close:hover { background: var(--accent-soft); }
+.sd-scope { display: flex; gap: 6px; }
+.sd-scope label { flex: 1; cursor: pointer; }
+.sd-scope input { position: absolute; opacity: 0; pointer-events: none; }
+.sd-scope span { display: block; text-align: center; padding: 7px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
+.sd-scope input:checked + span { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.sd-scope input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sd-adv summary { cursor: pointer; color: var(--accent); font-size: 14px; padding: 4px 0; }
+.sd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; padding-top: 8px; }
+.sd-grid label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+.sd-grid select, .sd-grid input { font: inherit; font-size: 14px; color: var(--text); padding: 7px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--surface); min-width: 0; width: 100%; box-sizing: border-box; }
+.sd-foot { display: flex; align-items: center; gap: 8px; }
+.sd-foot .muted { margin-right: auto; font-size: 13px; }
+
+/* Menú "Agregar" */
+.add-menu.as-menu, .sheet.as-menu { position: fixed; margin: 0; }
+.add-menu.as-menu { width: 320px; border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 12px 40px rgba(0,0,0,.22); }
+.add-menu.as-menu .sheet-grip, .add-menu.as-menu form { display: none; }
+.add-menu.as-menu::backdrop { background: transparent; }
+.add-menu.as-menu[open] { animation: none; }
+.add-acts .al { display: grid; line-height: 1.25; }
+.add-acts .al b { font-weight: 500; }
+.add-acts .al small { color: var(--muted); font-size: 12px; }
+.add-acts button { min-height: 52px; }
+.add-acts .si { font-size: 20px; }
+.open-office { margin-top: 6px; padding: 4px 10px; font-size: 13px; }
+
+/* Cámara web (computador) */
+.projects.cam { max-width: 720px; }
+#camVideo { width: 100%; max-height: 60vh; background: #000; border-radius: 8px; }
+
+@media (max-width: 720px) {
+  .toolbar { gap: 6px; }
+  .search-btn { width: 44px; height: 44px; justify-content: center; padding: 0; }
+  .filter-chip { flex: 1 1 auto; max-width: none; }
+  .tb-right { gap: 6px; }
+  .search-dlg { margin: 8px auto auto; width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto; }
+  .sd-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (pointer: coarse) {
+  .search-btn { min-width: 44px; }
+  .sd-grid select, .sd-grid input { min-height: 40px; }
+}
+.add-menu.as-menu .sheet-head { display: block; padding: 10px 14px 8px; }

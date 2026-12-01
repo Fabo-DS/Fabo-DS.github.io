@@ -108,6 +108,8 @@ export function permissions(user, project) {
     approveDeletes: role === ROLES.JEFE || isAdmin(user),
     manageProjects: isAdmin(user),
     manageUsers: isAdmin(user),
+    // Auditoría ISO 9001 (estructura de carpetas, revisión de códigos y permisos reales): sólo administradores.
+    auditIso: isAdmin(user),
     wholeLibrary: isAdmin(user),
   };
 }
