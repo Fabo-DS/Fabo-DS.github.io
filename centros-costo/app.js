@@ -131,7 +131,7 @@ function vistaLista() {
 function notaPesosHoy() {
   const ms = [...new Set(state.centros.map((c) => c.moneda))].filter((x) => x && x !== "CLP");
   if (!ms.length) return "";
-  const partes = ms.map((mo) => { const v = state.hoyTC[mo]; return v ? `${nombreMoneda(mo)} $ ${new Intl.NumberFormat("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v.valor)} (${fechaNum(v.fecha)})` : `${nombreMoneda(mo)} sin dato`; });
+  const partes = ms.map((mo) => { const v = state.hoyTC[mo]; return v ? `${nombreMoneda(mo)} $ ${new Intl.NumberFormat("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v.valor)} (${fechaNum(v.fecha)})` : `${nombreMoneda(mo)} ${state.tcCargando ? "cargando…" : "sin dato"}`; });
   return `Equivalencia en pesos al valor de hoy según el Banco Central de Chile: ${esc(partes.join(", "))}.`;
 }
 async function exportarLista() {
@@ -456,9 +456,21 @@ async function main() {
     ]);
     Object.assign(state, { centros, cots, gastos });
   } catch (e) { banner("No se pudieron leer los centros de costo: " + e.message, true); }
-  await cargarValoresHoy();
   $("sub").textContent = `${state.centros.filter((c) => (c.estado || ESTADOS_CC.ACTIVO) === ESTADOS_CC.ACTIVO).length} proyectos en curso`;
+  // El tipo de cambio (mindicador.cl, otro servidor) ya no detiene la pantalla: se muestra todo y luego se
+  // completan las equivalencias en pesos.
+  state.tcCargando = true;
   render();
+  await cargarValoresHoy();
+  state.tcCargando = false;
+  refrescarSinSalto();
+}
+// Vuelve a dibujar la vista actual sin mover la página ni quitar el cursor del buscador.
+function refrescarSinSalto() {
+  if (document.querySelector("dialog[open]") || $("view").contains(document.activeElement)) return;
+  const y = window.scrollY;
+  render();
+  window.scrollTo(0, y);
 }
 
 main().catch((e) => { console.error(e); banner("Error: " + e.message, true); });

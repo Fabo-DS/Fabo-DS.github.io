@@ -1049,7 +1049,7 @@ async function main() {
   catch (e) { $("sub").textContent = "Sin conexión"; banner("No se pudo iniciar la autenticación: " + e.message, true); return; }
   const acc = auth.getAccount();
   if (!acc) { $("sub").textContent = "Inicia sesión"; await auth.login(); return; }
-  let projects = [];
+  let projects = Promise.resolve([]);
   if (DEMO) {
     const como = P.get("como");
     const u = DEMO_USERS.find((x) => como && x.correo.startsWith(como)) || DEMO_USERS[0];
@@ -1062,14 +1062,15 @@ async function main() {
     state.account = { email: acc.username, name: acc.name };
     state.roles = new RoleRegistry(api);
     state.store = new CotStore(api, cfg);
-    projects = await new ProjectRegistry(api).load().catch(() => []);
+    // Los proyectos (para la lista de clientes conocidos) se leen en paralelo con el resto, no antes.
+    projects = new ProjectRegistry(api).load().catch(() => []);
   }
   $("userName").textContent = state.account.name || state.account.email;
   $("sub").textContent = "Cargando…";
-  const [who, estado] = await Promise.all([state.roles.whoAmI(state.account), state.store.estado()]);
+  const [who, estado, proyectos] = await Promise.all([state.roles.whoAmI(state.account), state.store.estado(), projects]);
   state.me = who.user; state.usuarios = who.users;
   const iso = window.ABSOLUTE_ISO?.codigo?.segmentos?.find((s) => s.clave === "proyecto")?.opciones || [];
-  state.conocidos = clientList(iso, projects);
+  state.conocidos = clientList(iso, proyectos);
   if (estado.equipo === "ok") state.equipo = await state.store.equipo().catch(() => []);
   state.perm = permisosCot(state.me, state.equipo);
   renderSetup(estado);
@@ -1079,7 +1080,8 @@ async function main() {
     $("view").innerHTML = `<div class="empty">No tienes acceso a Cotizaciones. Un administrador lo asigna en Gestión de usuarios.</div>`;
     return;
   }
-  await recargar().catch((e) => banner("No se pudieron leer las cotizaciones: " + e.message, true));
+  // El equipo ya se leyó arriba (para los permisos): no se vuelve a pedir.
+  await recargar("clientes", "plantillas", "cotizaciones", "centros").catch((e) => banner("No se pudieron leer las cotizaciones: " + e.message, true));
   $("sub").textContent = state.perm.permiso;
   $("tabs").hidden = false;
   $("btnNueva").hidden = !state.perm.crear || !!state.store.faltan().length;

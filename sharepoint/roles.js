@@ -181,27 +181,48 @@ const reqFromItem = (it) => {
 // Definición de una columna de texto para Graph (multilinea = nombres de columnas de texto largo).
 export const colDef = (name, multilinea = []) => ({ name, text: multilinea.includes(name) ? { allowMultipleLines: true, textType: "plain" } : {} });
 
+// graph → Map("host:/sitio" → Promise<siteId>)
+const SITIOS = new WeakMap();
+
 export class SpList {
   // multilinea: columnas de texto largo (más de 255 caracteres, ej. la estructura JSON de una plantilla).
   constructor(graph, hostname, sitePath, name, cols, multilinea = []) {
     Object.assign(this, { graph, hostname, sitePath, name, cols, multilinea });
     this.siteId = null; this.listId = null; this.status = "unknown"; this.error = null;
   }
+  // El id del sitio se pide una sola vez por página: todas las listas del mismo sitio (y con la misma función
+  // graph) comparten la misma consulta, aunque la pidan al mismo tiempo.
   async site() {
-    if (!this.siteId) this.siteId = (await this.graph(`/sites/${this.hostname}:${this.sitePath}?$select=id`)).id;
+    if (!this.siteId) {
+      let porSitio = SITIOS.get(this.graph);
+      if (!porSitio) { porSitio = new Map(); SITIOS.set(this.graph, porSitio); }
+      const k = `${this.hostname}:${this.sitePath}`;
+      if (!porSitio.has(k)) {
+        const p = this.graph(`/sites/${this.hostname}:${this.sitePath}?$select=id`).then((r) => r.id);
+        p.catch(() => porSitio.delete(k));
+        porSitio.set(k, p);
+      }
+      this.siteId = await porSitio.get(k);
+    }
     return this.siteId;
   }
+  // Dos llamadas simultáneas a list() hacen una sola consulta.
   async list() {
     if (this.listId) return this.listId;
-    const site = await this.site();
-    try {
-      this.listId = (await this.graph(`/sites/${site}/lists/${encodeURIComponent(this.name)}?$select=id`)).id;
-      this.status = "ok";
-      return this.listId;
-    } catch (e) {
-      if (e.status === 404) { this.status = "missing"; return null; }
-      throw e;
+    if (!this._listP) {
+      this._listP = (async () => {
+        const site = await this.site();
+        try {
+          this.listId = (await this.graph(`/sites/${site}/lists/${encodeURIComponent(this.name)}?$select=id`)).id;
+          this.status = "ok";
+          return this.listId;
+        } catch (e) {
+          if (e.status === 404) { this.status = "missing"; return null; }
+          throw e;
+        }
+      })().finally(() => { this._listP = null; });
     }
+    return this._listP;
   }
   async items(map) {
     const list = await this.list();

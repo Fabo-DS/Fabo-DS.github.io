@@ -4,6 +4,7 @@ import {
   ESTADOS, calcular, fmtMonto, siguienteCorrelativo, asignarNumero, partesNumero, ordenarTipos, numeroProvisorio, registro, vigencia, textoVigencia,
   centroDesdeCot, validarCentro, codigoProyecto, carpetaProyecto, CFG_DEFAULTS, validar, alertas, resumen, nuevaDesdePlantilla, plantillaVacia,
   plazoHitos, permisosCot, puedeEditar, puedeVer, clientesVisibles, unirClientes, validarCliente, porCategoria, sumarDias, vencimiento, textoSeccion,
+  CotStore,
 } from "../datos.js";
 import { datosDemo } from "../demo.js";
 
@@ -181,4 +182,24 @@ test("rutaArchivo: carpeta por cliente y oferta, sin caracteres no válidos", as
   assert.equal(rutaArchivo({ numero: "6926", revision: 1, titulo: "Filtros: línea B/C", clienteNombre: "Pucobre" }, "Oferta.docx"),
     "Ofertas/Pucobre/6926 Rev1 - Filtros línea B C/Oferta.docx");
   assert.equal(rutaArchivo({ titulo: "" }, "x.docx"), "Ofertas/Sin cliente/sin-numero Rev0 - sin título/x.docx");
+});
+
+test("estado: pide el sitio una sola vez y revisa las listas en paralelo", async () => {
+  const llamadas = [];
+  let enCurso = 0, maxEnCurso = 0;
+  const graph = async (url) => {
+    llamadas.push(url); enCurso++; maxEnCurso = Math.max(maxEnCurso, enCurso);
+    await new Promise((r) => setTimeout(r, 5));
+    enCurso--;
+    if (/\/columns/.test(url)) return { value: ["Title", "Iniciales", "Rut", "Direccion", "Datos", "Logo", "Descripcion", "Numero", "Correlativo", "Anio", "Tipo", "Revision", "Cliente", "Estado", "Moneda", "Total", "Responsable", "FechaEmision", "FechaVencimiento", "FechaSeguimiento", "CentroCosto", "Correo", "Telefono", "Clientes", "Codigo", "Cotizacion", "Monto", "JefeProyecto", "OrdenCompra", "FechaInicio", "Proyecto"].map((name) => ({ name })) };
+    if (/\/lists\//.test(url)) return { id: "lista-" + url.split("/lists/")[1].split("?")[0] };
+    return { id: "sitio-1" };
+  };
+  const store = new CotStore(graph, { ...CFG_DEFAULTS });
+  const estado = await store.estado();
+  assert.deepEqual(Object.keys(estado), ["clientes", "plantillas", "cotizaciones", "equipo", "centros"]);
+  assert.ok(Object.values(estado).every((v) => v === "ok"));
+  assert.equal(llamadas.filter((u) => /^\/sites\/[^/]+:\//.test(u)).length, 1);
+  assert.equal(llamadas.length, 11); // 1 sitio + 5 listas + 5 revisiones de columnas
+  assert.ok(maxEnCurso >= 5);
 });

@@ -157,7 +157,8 @@ export class CentrosStore {
   async estado() {
     const out = {};
     const listas = { centros: this.cot.l.centros, cotizaciones: this.cot.l.cotizaciones, gastos: this.gastosL };
-    for (const [k, l] of Object.entries(listas)) {
+    // En paralelo: antes se revisaban de a una.
+    await Promise.all(Object.entries(listas).map(async ([k, l]) => {
       try {
         await l.list(); out[k] = l.status;
         if (l.status === "ok" && k !== "cotizaciones") await l.asegurarColumnas().catch((e) => console.warn(e));
@@ -165,7 +166,7 @@ export class CentrosStore {
         out[k] = "error";
         l.error = e.status === 404 && !l.siteId ? `no encontré el sitio ${this.location}` : e.status === 403 ? `sin permiso en el sitio ${this.location}` : e.message;
       }
-    }
+    }));
     this.listas = listas;
     return out;
   }
