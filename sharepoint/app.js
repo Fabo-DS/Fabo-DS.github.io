@@ -12,6 +12,7 @@ import {
   segment as isoSegment, codePrefix, withCode, codeFields, reviewReport, BLOCKING, projectSegmentValue, segments as isoSegments, splitExt,
 } from "./iso.js";
 import { openUploadWizard, segmentControl } from "./carga.js";
+import { blankDocx, blankXlsx, initialsOf, stampPhoto } from "./agregar.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import * as off from "/compartido/sin-conexion.js";
 
@@ -145,7 +146,7 @@ async function switchProject(code) {
   u.searchParams.set("proyecto", state.project?.codigo || ALL);
   u.hash = "";
   history.replaceState(null, "", u);
-  state.path = []; state.query = ""; $("search").value = ""; $("statusFilter").value = "";
+  state.path = []; state.query = ""; resetFilters();
   applyPermissions();
   if (!state.project && !wholeLibraryAllowed()) { noProjects(); return; }
   if (!DEMO) state.lib = new GraphLibrary(state.auth); // cachés por sitio
@@ -344,10 +345,12 @@ function renderBreadcrumb() {
 function visibleItems() {
   const q = state.query ? "" : $("search").value.trim().toLowerCase();
   const st = $("statusFilter").value;
+  const adv = advFilters();
   const { key, desc } = state.sort;
   return state.items
-    .filter((i) => !q || i.name.toLowerCase().includes(q) || String(i.reviewer).toLowerCase().includes(q))
+    .filter((i) => !q || i.name.toLowerCase().includes(q) || String(i.reviewer).toLowerCase().includes(q) || String(i.code || "").toLowerCase().includes(q))
     .filter((i) => !st || i.status === st)
+    .filter((i) => matchesAdv(i, adv))
     .sort((a, b) => {
       if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1; // carpetas primero
       let x = a[key] ?? "", y = b[key] ?? "";
@@ -435,6 +438,7 @@ async function load() {
   $("loading").hidden = false; $("rows").innerHTML = ""; $("empty").hidden = true;
   state.comments = new Map();
   renderBreadcrumb();
+  renderFilterChip();
   try {
     state.items = state.query
       ? await state.lib.search(state.query)
@@ -478,7 +482,7 @@ function openFolder(id) {
   } else {
     state.path.push({ id: it.id, name: it.name });
   }
-  $("search").value = ""; $("statusFilter").value = "";
+  resetFilters();
   load();
 }
 
@@ -735,9 +739,9 @@ function toast(msg) {
 // Muestra u oculta los botones según lo que puede hacer el usuario en el proyecto activo.
 function applyPermissions() {
   const perm = can(), all = permissions(state.me, null);
-  $("btnUpload").hidden = !perm.upload;
-  $("btnNewFolder").hidden = !perm.createFolder;
-  $("btnIso").hidden = !state.project || !perm.read;
+  $("btnAdd").hidden = !perm.upload && !perm.createFolder;
+  // Auditoría ISO 9001 (carpetas estándar, revisión de códigos y permisos): sólo administradores.
+  $("btnIso").hidden = !state.project || !all.auditIso;
   $("btnProjects").hidden = !all.manageProjects;
   $("btnUsers").hidden = !all.manageUsers;
   $("btnRequests").hidden = !all.approveDeletes;
@@ -976,19 +980,176 @@ async function downloadVersion(vid, isCurrent) {
 }
 
 function startSearch() {
-  const q = $("search").value.trim();
-  if (q.length < 2) return;
+  // En todo el proyecto busca el texto (o, si no hay, el código de la búsqueda avanzada);
+  // los filtros avanzados se aplican después sobre los resultados.
+  const q = $("search").value.trim() || $("codeFilter").value.trim();
+  if (q.length < 2) return false;
   state.query = q;
-  $("statusFilter").value = "";
   load();
+  return true;
 }
 
 function clearSearch() {
-  state.query = ""; $("search").value = "";
+  state.query = ""; resetFilters();
   load();
 }
 
-async function uploadFiles(files) {
+// ---------- búsqueda (lupa): básica y avanzada ----------
+const TYPE_RE = { pdf: /\.pdf$/i, word: /\.(docx?|rtf|odt)$/i, excel: /\.(xlsx?|xlsm|csv|ods)$/i,
+  img: /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?)$/i, cad: /\.(dwg|dxf|nwd|nwc|ifc|rvt)$/i };
+function advFilters() {
+  return { type: $("typeFilter").value, code: $("codeFilter").value.trim().toLowerCase(), by: $("byFilter").value.trim().toLowerCase(),
+    from: $("fromFilter").value, to: $("toFilter").value };
+}
+function matchesAdv(it, a) {
+  if (a.type === "folder" && !it.isFolder) return false;
+  if (a.type && a.type !== "folder" && (it.isFolder || !TYPE_RE[a.type].test(it.name))) return false;
+  if (a.code && !String(it.code || it.name).toLowerCase().includes(a.code)) return false;
+  if (a.by && !String(it.modifiedBy || "").toLowerCase().includes(a.by)) return false;
+  if (a.from || a.to) {
+    if (!it.modified) return false;
+    const d = new Date(it.modified), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (a.from && day < a.from) return false;
+    if (a.to && day > a.to) return false;
+  }
+  return true;
+}
+function resetFilters() {
+  for (const id of ["search", "statusFilter", "typeFilter", "codeFilter", "byFilter", "fromFilter", "toFilter"]) $(id).value = "";
+  renderFilterChip();
+}
+// Resumen de lo que está filtrando, junto a la lupa (con ✕ para quitarlo).
+function filterSummary() {
+  const a = advFilters(), st = $("statusFilter").value, txt = state.query ? "" : $("search").value.trim();
+  const tipo = a.type ? $("typeFilter").selectedOptions[0].textContent : "";
+  const f = (s) => s.split("-").reverse().join("-");
+  return [txt && `“${txt}”`, st, tipo, a.code && `código ${$("codeFilter").value.trim()}`, a.by && `por ${$("byFilter").value.trim()}`,
+    a.from && a.to ? `${f(a.from)} a ${f(a.to)}` : a.from ? `desde ${f(a.from)}` : a.to ? `hasta ${f(a.to)}` : ""].filter(Boolean);
+}
+function renderFilterChip() {
+  const parts = filterSummary();
+  $("filterChip").hidden = !parts.length;
+  $("filterChipEdit").textContent = parts.join(" · ");
+  $("searchDot").hidden = !parts.length && !state.query;
+  $("btnSearchOpen").classList.toggle("on", !!(parts.length || state.query));
+}
+function updateSearchCount() {
+  if (state.query || searchScope() === "all") { $("searchCount").textContent = ""; return; }
+  const n = visibleItems().length;
+  $("searchCount").textContent = `${n} de ${state.items.length}`;
+}
+const searchScope = () => $("searchForm").elements.scope.value;
+function openSearch() {
+  const dlg = $("searchDlg");
+  $("scopeAllLbl").textContent = state.project ? "Todo el proyecto" : "Toda la biblioteca";
+  $("searchForm").elements.scope.value = state.query ? "all" : "folder";
+  if (state.query) $("search").value = state.query;
+  if (advFilters().type || advFilters().code || advFilters().by || advFilters().from || advFilters().to || $("statusFilter").value) $("advSearch").open = true;
+  dlg.showModal();
+  placeMenu(dlg, PHONE() ? null : $("btnSearchOpen"), "left");
+  updateSearchCount();
+  $("search").focus();
+}
+function submitSearch(e) {
+  e?.preventDefault();
+  if (searchScope() === "all") {
+    if (!startSearch()) { $("searchCount").textContent = "Escribe al menos 2 letras o un código."; $("search").focus(); return; }
+  } else if (state.query) { state.query = ""; load(); }
+  else renderRows();
+  $("searchDlg").close();
+  renderFilterChip();
+}
+function clearAllFilters() {
+  const had = state.query;
+  state.query = ""; resetFilters();
+  if (had) load(); else renderRows();
+  updateSearchCount();
+}
+
+// Ubica un diálogo como menú desplegable junto a su botón (en el celular queda con su estilo de hoja).
+function placeMenu(dlg, anchor, align = "right") {
+  dlg.classList.toggle("as-menu", !!anchor);
+  dlg.style.left = dlg.style.top = "";
+  if (!anchor) return;
+  const r = anchor.getBoundingClientRect(), w = dlg.offsetWidth, h = dlg.offsetHeight, m = 8;
+  const x = Math.min(align === "left" ? r.left : r.right - w, innerWidth - w - m);
+  let y = r.bottom + 4; if (y + h > innerHeight - m) y = Math.max(m, r.top - h - 4);
+  dlg.style.left = Math.max(m, x) + "px"; dlg.style.top = y + "px";
+}
+
+// ---------- botón único "Agregar" ----------
+function openAddMenu() {
+  const perm = can(), dlg = $("addMenu");
+  $("addWhere").textContent = "En " + [rootLabel(), ...state.path.map((p) => p.name)].join(" / ");
+  for (const b of dlg.querySelectorAll("[data-add]")) {
+    b.closest("li").hidden = b.dataset.add === "folder" ? !perm.createFolder : !perm.upload;
+  }
+  dlg.showModal();
+  placeMenu(dlg, PHONE() ? null : $("btnAdd"));
+}
+async function addAction(act) {
+  $("addMenu").close();
+  if (state.query) { toast("Cierra la búsqueda para agregar en una carpeta."); return; }
+  if (act === "folder") return newFolder();
+  if (act === "upload") return $("fileInput").click();
+  if (act === "photo") return $("photoInput").click();
+  if (act === "camera") return takePhoto();
+  if (act === "word") return uploadFiles([blankDocx()], { open: true });
+  if (act === "excel") {
+    const name = prompt("Nombre del Excel nuevo:", "Libro nuevo");
+    if (!name?.trim()) return;
+    return uploadFiles([blankXlsx(/\.xlsx$/i.test(name.trim()) ? name.trim() : name.trim() + ".xlsx")], { open: true });
+  }
+}
+
+// Sacar foto: en celular y tablet abre la cámara del sistema; en el computador, la cámara web en la página.
+function takePhoto() {
+  if (TOUCH() || !navigator.mediaDevices?.getUserMedia) return $("cameraInput").click();
+  openWebcam();
+}
+let camStream = null;
+async function openWebcam() {
+  const dlg = $("camDlg"), v = $("camVideo");
+  $("camMsg").textContent = "Conectando con la cámara…"; $("camShot").disabled = true;
+  dlg.showModal();
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 } }, audio: false });
+    v.srcObject = camStream; await v.play();
+    $("camMsg").textContent = ""; $("camShot").disabled = false;
+  } catch (e) {
+    $("camMsg").textContent = "No se pudo usar la cámara (" + (e.name === "NotAllowedError" ? "permiso denegado" : e.message) + "). Elige una foto del equipo.";
+    dlg.close();
+    $("cameraInput").click();
+  }
+}
+function closeWebcam() {
+  camStream?.getTracks().forEach((t) => t.stop()); camStream = null;
+  $("camVideo").srcObject = null;
+}
+async function webcamShot() {
+  const v = $("camVideo"), cv = document.createElement("canvas");
+  cv.width = v.videoWidth; cv.height = v.videoHeight;
+  cv.getContext("2d").drawImage(v, 0, 0);
+  const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.95));
+  $("camDlg").close();
+  await uploadPhotos([new File([blob], "camara.jpg", { type: "image/jpeg" })], true);
+}
+// Fotos: las sacadas llevan marca de agua y nombre FOTO_fecha_hora_INICIALES.jpg; las subidas van tal cual.
+// No pasan por la revisión del código ISO (son registros de obra, no documentos controlados).
+async function uploadPhotos(files, taken) {
+  if (!files.length) return;
+  if (!taken) return uploadFiles(files, { skipIso: true });
+  const ini = initialsOf(state.me?.name, state.me?.email), out = [];
+  for (const f of files) {
+    const fecha = new Date(Date.now() + out.length * 1000); // varias a la vez: nombres distintos
+    try { out.push(await stampPhoto(f, { fecha, iniciales: ini, proyecto: state.project?.codigo || "" })); }
+    catch (e) { banner(`No se pudo procesar la foto ${f.name}: ${e.message}`, true); }
+  }
+  return uploadFiles(out, { skipIso: true });
+}
+
+// opts.skipIso: no revisa el código ISO (fotos). opts.open: deja un enlace para abrir el archivo en Office.
+async function uploadFiles(files, opts = {}) {
   if (!files.length) return;
   if (!can().upload) { banner("Tu rol no permite subir archivos en este proyecto.", true); return; }
   const folder = currentFolderId();
@@ -1002,7 +1163,7 @@ async function uploadFiles(files) {
       defaults: { proyecto: projectSegmentValue(iso, state.project?.codigo), disciplina: folderRules(iso, relFolder()).disciplina },
       lookup: (prefix) => sameCodeFiles(prefix),
     });
-    if (picked) await uploadAssisted(folder, picked);
+    if (picked) await uploadAssisted(folder, picked, opts);
   }
   if (!files.length) return;
   const box = $("uploads"), list = $("uploadList");
@@ -1017,7 +1178,7 @@ async function uploadFiles(files) {
     }
     // ISO 9001: el nombre debe empezar con un código válido, del proyecto y no repetido.
     let upFile = file, parsed = null;
-    if (state.project) {
+    if (state.project && !opts.skipIso) {
       const r = await isoCheck(file.name, { selfId: same?.id });
       parsed = r.parsed;
       if (r.issues.length) {
@@ -1035,6 +1196,7 @@ async function uploadFiles(files) {
     try {
       const up = await state.lib.upload(folder, upFile, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
       li.querySelector(".muted").textContent = "✓ subido";
+      if (opts.open) officeLink(li, up);
       if (parsed && up?.id) await writeCodeFields(up.id, parsed);
     } catch (e) {
       li.classList.add("err");
@@ -1045,7 +1207,7 @@ async function uploadFiles(files) {
 }
 
 // Sube lo que devolvió la pantalla de carga: con el nombre del código y las columnas completas.
-async function uploadAssisted(folder, picked) {
+async function uploadAssisted(folder, picked, opts = {}) {
   const box = $("uploads"), list = $("uploadList");
   box.hidden = false;
   for (const p of picked) {
@@ -1058,6 +1220,7 @@ async function uploadAssisted(folder, picked) {
     try {
       const up = await state.lib.upload(folder, upFile, (x) => { bar.style.width = `${Math.round(x * 100)}%`; });
       li.querySelector(".muted").textContent = "✓ subido";
+      if (opts.open) officeLink(li, up);
       if (up?.id) await writeCodeFields(up.id, p.parsed, { Title: p.original, Revision: p.revision });
     } catch (e) {
       li.classList.add("err");
@@ -1065,6 +1228,14 @@ async function uploadAssisted(folder, picked) {
     }
   }
   if (folder === currentFolderId()) load();
+}
+
+// Archivo de Office recién creado: enlace para abrirlo en Word o Excel para la web.
+function officeLink(li, up) {
+  const app = /\.xlsx$/i.test(up?.name || "") ? "Excel" : "Word";
+  toast(`${app} creado: ${up?.name || ""}`);
+  if (!up?.webUrl || up.webUrl === "#") return;
+  li.insertAdjacentHTML("beforeend", ` <a class="btn ghost open-office" href="${esc(up.webUrl)}" target="_blank" rel="noopener">Abrir en ${app} ↗</a>`);
 }
 
 // ---------- nueva versión ----------
@@ -1293,6 +1464,7 @@ const ACCESS_LABEL = { restringida: "🔒 Solo jefe de proyecto y administrador"
 const normKey = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 async function openIsoPanel() {
+  if (!permissions(state.me, null).auditIso) return;
   if (!state.project) { banner("Elige un proyecto para revisar su estructura ISO.", true); return; }
   $("isoPanelTitle").textContent = `ISO 9001 · ${projLabel(state.project)}`;
   $("isoReport").innerHTML = ""; $("isoReviewMsg").textContent = ""; $("isoPermOut").innerHTML = ""; $("isoPermMsg").textContent = "";
@@ -1608,7 +1780,7 @@ function wireTree() {
   state.tree = new FolderTree($("tree"), {
     listFolders: async (id) => (await state.lib.listChildren(id)).filter((i) => i.isFolder),
     onSelect: (path) => {
-      state.query = ""; $("search").value = ""; $("statusFilter").value = "";
+      state.query = ""; resetFilters();
       state.path = path;
       if (MOBILE()) setTreeOpen(false);
       load();
@@ -1701,12 +1873,23 @@ function wire() {
   $("sortKey").addEventListener("change", (e) => { state.sort = { key: e.target.value, desc: e.target.value === "modified" }; renderRows(); });
   $("sortDir").addEventListener("click", () => { state.sort = { ...state.sort, desc: !state.sort.desc }; renderRows(); });
   $("btnUp").addEventListener("click", () => $("breadcrumb").querySelector(`[data-depth="${state.path.length - 1}"]`)?.click());
-  $("search").addEventListener("input", () => { if (!state.query) renderRows(); });
-  $("search").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); startSearch(); }
-    if (e.key === "Escape" && state.query) clearSearch();
+  // Lupa: búsqueda en esta carpeta (filtra al escribir) o en todo el proyecto (al pulsar Buscar).
+  const live = () => { if (!state.query && searchScope() === "folder") { renderRows(); renderFilterChip(); } updateSearchCount(); };
+  $("searchForm").addEventListener("input", live);
+  $("searchForm").addEventListener("change", live);
+  $("searchForm").addEventListener("submit", submitSearch);
+  $("btnSearchOpen").addEventListener("click", openSearch);
+  $("filterChipEdit").addEventListener("click", openSearch);
+  $("filterChipClear").addEventListener("click", clearAllFilters);
+  $("searchClear").addEventListener("click", clearAllFilters);
+  $("searchClose").addEventListener("click", () => $("searchDlg").close());
+  $("searchDlg").addEventListener("click", (e) => { if (e.target === $("searchDlg")) $("searchDlg").close(); });
+  $("searchDlg").addEventListener("close", renderFilterChip);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+    if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
+    e.preventDefault(); openSearch();
   });
-  $("btnSearch").addEventListener("click", startSearch);
   $("previewClose").addEventListener("click", () => $("preview").close());
   // Visor PDF embebido: sus acciones de archivo van en su menú ⋮ y se ejecutan aquí.
   window.addEventListener("message", (e) => {
@@ -1736,9 +1919,18 @@ function wire() {
   });
   $("preview").addEventListener("close", () => { $("previewFrame").src = "about:blank"; });
   $("preview").addEventListener("click", (e) => { if (e.target === $("preview")) $("preview").close(); });
-  $("statusFilter").addEventListener("change", renderRows);
   $("fileInput").addEventListener("change", (e) => { uploadFiles([...e.target.files]); e.target.value = ""; });
-  $("btnNewFolder").addEventListener("click", newFolder);
+  $("photoInput").addEventListener("change", (e) => { uploadPhotos([...e.target.files], false); e.target.value = ""; });
+  $("cameraInput").addEventListener("change", (e) => { uploadPhotos([...e.target.files], true); e.target.value = ""; });
+  $("btnAdd").addEventListener("click", openAddMenu);
+  $("addMenu").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-add]");
+    if (b) addAction(b.dataset.add);
+    else if (e.target === $("addMenu")) $("addMenu").close();
+  });
+  $("camShot").addEventListener("click", webcamShot);
+  $("camClose").addEventListener("click", () => $("camDlg").close());
+  $("camDlg").addEventListener("close", closeWebcam);
   $("btnIso").addEventListener("click", openIsoPanel);
   $("isoPanelClose").addEventListener("click", () => $("isoPanel").close());
   $("isoCreate").addEventListener("click", createIsoFolders);
