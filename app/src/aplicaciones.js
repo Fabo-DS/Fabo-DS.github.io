@@ -22,6 +22,13 @@ export const APLICACIONES = [
     icono: "carpetas",
   },
   {
+    id: "cotizaciones",
+    titulo: "Cotizaciones",
+    descripcion: "Ofertas técnico-económicas: clientes, precios, plazos, Word y seguimiento.",
+    href: "/cotizaciones/",
+    icono: "cotizaciones",
+  },
+  {
     id: "gestion-usuarios",
     titulo: "Gestión de usuarios",
     descripcion: "Usuarios, roles y acceso a cada proyecto.",
@@ -38,5 +45,6 @@ export const ICONOS_APP = {
     "M8.5 4h3.2l1.6 1.6h5.2A1.5 1.5 0 0 1 20 7.1v6.4a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 7 13.5v-8A1.5 1.5 0 0 1 8.5 4zM4 8.5v9A1.5 1.5 0 0 0 5.5 19H16",
   usuarios:
     "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8",
+  cotizaciones: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3.5",
   flecha: "m9.5 6 6 6-6 6",
 };
