@@ -93,7 +93,7 @@ En el repo: **Settings → Pages → Build and deployment → Source = GitHub Ac
 Desde ese momento cada push a `main` compila `app/` y publica:
 
 - `https://documentos.abscontrol.cl/plataforma/` → la plataforma (SPA)
-- el resto de archivos de la raíz (demos VR, `/config`, `/sharepoint`, …) tal cual.
+- el resto de archivos de la raíz (`/config`, `/sharepoint`, `/visor-pdf`, …) tal cual.
 
 ## 6. Comprobar
 
