@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f4c81">
+  <title>Cotizaciones · Absolute</title>
+  <link rel="stylesheet" href="styles.css?v=1">
+  <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
+  <script src="/config/tema.js"></script>
+  <!-- Iconos de línea monocromáticos -->
+  <script src="/compartido/iconos.js"></script>
+  <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js')"></script>
+  <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
+  <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
+  <script src="/config/iso.js" onerror="console.info('Sin /config/iso.js')"></script>
+  <script src="/config/cotizaciones.js" onerror="console.info('Sin /config/cotizaciones.js')"></script>
+  <!-- Logo y botón Inicio, como en los demás módulos -->
+  <script src="/config/marca.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▣</span>
+      <div>
+        <div class="title">Cotizaciones</div>
+        <div class="subtitle" id="sub">Conectando…</div>
+      </div>
+    </div>
+    <div class="user"><span id="userName" class="user-name"></span></div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+
+    <header class="page-head" id="head">
+      <div>
+        <p class="eyebrow">Comercial</p>
+        <h1>Cotizaciones</h1>
+        <p class="lead">Ofertas técnico-económicas: clientes, bases, precios, plazos y seguimiento hasta ganarlas.</p>
+      </div>
+      <button id="btnNueva" class="btn primary" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Nueva cotización</button>
+    </header>
+
+    <nav class="tabs" id="tabs" aria-label="Secciones" hidden>
+      <a href="#/resumen" data-tab="resumen">Resumen</a>
+      <a href="#/cotizaciones" data-tab="cotizaciones">Cotizaciones</a>
+      <a href="#/clientes" data-tab="clientes">Clientes</a>
+      <a href="#/plantillas" data-tab="plantillas">Plantillas</a>
+      <a href="#/equipo" data-tab="equipo" hidden>Equipo</a>
+    </nav>
+
+    <div id="setup" class="setup" hidden></div>
+    <section id="view" aria-live="polite"></section>
+  </main>
+
+  <!-- Elegir plantilla para una cotización nueva -->
+  <dialog id="dlgNueva" class="dlg" aria-labelledby="dlgNuevaT">
+    <div class="dlg-head"><h2 id="dlgNuevaT">Nueva cotización</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+    <div class="dlg-body"><p class="note">Elige la base. Trae las secciones, los ítems de precio y los hitos ya armados.</p><div id="listaBases" class="bases"></div></div>
+  </dialog>
+
+  <!-- Cliente -->
+  <dialog id="dlgCliente" class="dlg wide" aria-labelledby="dlgClienteT">
+    <form id="formCliente" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgClienteT">Cliente</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="clienteBody"></div>
+      <div class="dlg-foot">
+        <button type="button" id="btnQuitarCliente" class="btn danger" hidden>Eliminar</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Integrante del equipo -->
+  <dialog id="dlgMiembro" class="dlg" aria-labelledby="dlgMiembroT">
+    <form id="formMiembro" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgMiembroT">Agregar al equipo</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="miembroBody"></div>
+      <div class="dlg-foot">
+        <button type="button" id="btnQuitarMiembro" class="btn danger" hidden>Quitar del equipo</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Cambio de estado -->
+  <dialog id="dlgEstado" class="dlg" aria-labelledby="dlgEstadoT">
+    <form id="formEstado" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgEstadoT">Cambiar estado</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="estadoBody"></div>
+      <div class="dlg-foot"><span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Confirmar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="app.js?v=1"></script>
+</body>
+</html>

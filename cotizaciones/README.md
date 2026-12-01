@@ -1,0 +1,34 @@
+# Cotizaciones
+
+App de la plataforma para crear ofertas técnico-económicas y hacerles seguimiento. Página: `/cotizaciones/`
+(demo sin SharePoint: `/cotizaciones/?demo=1`, y `&como=carlos` para entrar como cotizador).
+
+## Datos (SharePoint, sitio de `/config/cotizaciones.js`)
+
+| Lista | Qué guarda |
+| --- | --- |
+| `Clientes` | Nombre, iniciales (las del código de documentos), RUT, dirección; `Datos` (JSON: giro, ciudad, contactos con cargo, teléfono y correo) y `Logo` (imagen reducida). |
+| `PlantillasCotizacion` | Bases: secciones obligatorias u opcionales, ítems de precio (Servicios, Materiales o Equipos, opcionales), hitos, moneda, validez, IVA. |
+| `Cotizaciones` | Número, revisión, cliente, estado, moneda, total neto, responsable, fechas; el resto en `Datos` (JSON). |
+| `CotizacionesEquipo` | Quién puede cotizar: `Cotizador` (crea y edita las suyas) o `Supervisor` (edita todas y las plantillas). Teléfono para el Word. |
+
+Las listas se crean con el botón **Crear listas** la primera vez que entra un administrador de la plataforma.
+Los administradores siempre tienen acceso; el resto debe estar en el equipo.
+
+## Word con el formato Absolute
+
+`plantilla-absolute.docx` sale de la oferta real N°6926 (estilos, encabezado con logo, pie, portada,
+índice, tablas "Detalle de servicios" y "Vista general de pago", recepción de OC). `word.js` la rellena
+en el navegador. Se puede editar en Word mientras se mantengan los marcadores:
+
+- Portada y encabezado: `{{NUMERO}}` `{{REV}}` `{{FECHA}}` `{{PROYECTO}}` `{{ATENCION}}` `{{PREPARADA}}` `{{APROBADA}}` `{{LOGO_CLIENTE}}`
+- Secciones: bloque `{{#SECCIONES}}` … `{{/SECCIONES}}` con los párrafos muestra `{{S.TITULO}}` `{{S.TEXTO}}` `{{S.VINETA}}` `{{S.SUBTITULO}}`
+- Hitos: bloque `{{#HITOS}}` … `{{/HITOS}}` (se quita si no hay hitos), fila `{{H.N}}` `{{H.NOMBRE}}` `{{H.INICIO}}` `{{H.DURACION}}` `{{H.PAGO}}`
+- Detalle de servicios: fila `{{I.N}}` `{{I.DESC}}` `{{I.PU}}` `{{I.CANT}}` `{{I.TOTAL}}`, `{{TOTAL_NETO}}`, `{{OBSERVACIONES}}`
+- Vista general: `{{V.SERV}}` `{{V.MAT}}` `{{V.EQ}}` `{{V.TOTAL}}` `{{VALIDEZ}}` `{{DURACION}}` `{{CONDICIONES}}` `{{PAGO}}` `{{IVA_TXT}}`
+- Recepción de OC: `{{EMP_RAZON}}` `{{EMP_RUT}}` `{{EMP_DIR}}` `{{EMP_GIRO}}` `{{TELEFONOS}}` `{{CORREOS}}`
+
+En el texto de las secciones: línea en blanco = párrafo nuevo, `- ` = viñeta, `## ` = subtítulo,
+`{cliente}` y `{proyecto}` se reemplazan.
+
+Pruebas: `node --test cotizaciones/tests/*.mjs`

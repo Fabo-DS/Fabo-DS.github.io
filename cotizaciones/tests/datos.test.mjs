@@ -1,0 +1,100 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  ESTADOS, calcular, fmtMonto, siguienteNumero, validar, alertas, resumen, nuevaDesdePlantilla, plantillaVacia,
+  plazoHitos, permisosCot, puedeEditar, unirClientes, validarCliente, porCategoria, sumarDias, vencimiento, textoSeccion,
+} from "../datos.js";
+import { datosDemo } from "../demo.js";
+
+const hoy = "2026-12-01";
+
+test("calcular: opcionales fuera del total hasta incluirlos, descuento e IVA", () => {
+  const c = { moneda: "UF", ivaPct: 19, descuentoPct: 10, items: [
+    { cantidad: 2, precio: 100 }, { cantidad: 1, precio: 50, opcional: true, incluido: false }, { cantidad: 1, precio: 30.555, opcional: true, incluido: true }] };
+  const t = calcular(c);
+  assert.equal(t.subtotal, 230.56); assert.equal(t.opcionales, 50); assert.equal(t.descuento, 23.06);
+  assert.equal(t.neto, 207.5); assert.equal(t.iva, 39.43); assert.equal(t.total, 246.93);
+  assert.equal(calcular({ ...c, moneda: "CLP", items: [{ cantidad: 3, precio: 333.4 }], descuentoPct: 0 }).subtotal, 1000);
+});
+
+test("fmtMonto según la moneda", () => {
+  assert.equal(fmtMonto(1234.5, "UF"), "1.234,50 UF");
+  assert.equal(fmtMonto(1120000, "CLP"), "$ 1.120.000");
+  assert.equal(fmtMonto(10, "USD"), "US$ 10,00");
+});
+
+test("siguienteNumero: mayor + 1, nunca bajo el inicial", () => {
+  assert.equal(siguienteNumero([], 6927), "6927");
+  assert.equal(siguienteNumero([{ numero: "6930" }, { numero: "6928" }], 6927), "6931");
+  assert.equal(siguienteNumero([{ numero: "12" }], 6927), "6927");
+});
+
+test("validar exige lo obligatorio", () => {
+  const c = nuevaDesdePlantilla(plantillaVacia(), { hoy });
+  const f = validar(c);
+  assert.ok(f.some((x) => /título/.test(x)));
+  assert.ok(f.some((x) => /cliente/.test(x)));
+  assert.ok(f.some((x) => /Antecedentes/.test(x)));
+  assert.ok(f.some((x) => /precio/.test(x)));
+  const d = datosDemo(hoy).cotizaciones[0];
+  assert.deepEqual(validar(d), []);
+  assert.ok(validar({ ...d, hitos: [{ nombre: "A", duracion: 1, pago: 50 }] }).some((x) => /100%/.test(x)));
+  // una sección opcional vacía no bloquea
+  assert.deepEqual(validar({ ...d, secciones: [...d.secciones, { titulo: "Extra", texto: "", obligatoria: false }] }), []);
+});
+
+test("alertas: seguimiento, validez, sin respuesta, borrador y recordatorios", () => {
+  const { cotizaciones } = datosDemo(hoy);
+  const a = alertas(cotizaciones, hoy);
+  const tipos = (n) => a.filter((x) => x.numero === n).map((x) => x.tipo).sort();
+  assert.deepEqual(tipos("6926"), ["seguimiento", "validez"]);
+  assert.deepEqual(tipos("6927"), ["sin-respuesta"]);
+  assert.deepEqual(tipos("6929"), ["borrador"]);
+  assert.deepEqual(tipos("6933"), ["recordatorio"]);
+  assert.equal(tipos("6930").length, 0); // ganada: sin alertas
+  assert.equal(a[0].nivel, "vencida");
+  assert.ok(a.findIndex((x) => x.nivel === "hoy") < a.findIndex((x) => x.nivel === "proxima"));
+  assert.equal(alertas([{ ...cotizaciones[7], alertas: [{ fecha: hoy, nota: "x", hecha: true }] }], hoy).length, 0);
+});
+
+test("resumen: abiertas, en curso por moneda y tasa de éxito", () => {
+  const r = resumen(datosDemo(hoy).cotizaciones, { hoy });
+  assert.equal(r.abiertas, 5); assert.equal(r.ganadas, 2); assert.equal(r.perdidas, 1);
+  assert.equal(Math.round(r.tasaExito * 100), 67);
+  assert.deepEqual(Object.keys(r.abiertoPorMoneda), ["UF"]);
+});
+
+test("plantilla a cotización: opcionales sin incluir, hitos y plazo", () => {
+  const { plantillas } = datosDemo(hoy);
+  const c = nuevaDesdePlantilla(plantillas[0], { numero: "7000", hoy, responsable: { email: "a@x.cl", name: "A" } });
+  assert.equal(c.estado, ESTADOS.BORRADOR);
+  assert.equal(c.items.filter((i) => !i.incluido).length, 1);
+  assert.equal(plazoHitos(c.hitos), 11);
+  assert.equal(vencimiento(c), sumarDias(hoy, 30));
+  assert.equal(porCategoria(c).Equipos, 434.03);
+});
+
+test("textoSeccion reemplaza {cliente} y {proyecto}", () => {
+  assert.equal(textoSeccion("Para {cliente}: “{proyecto}”", { clienteNombre: "Pucobre", titulo: "TT-120" }), "Para Pucobre: “TT-120”");
+});
+
+test("permisos: admin, supervisor, cotizador y sin equipo", () => {
+  const eq = [{ correo: "sup@x.cl", permiso: "Supervisor" }, { correo: "cot@x.cl", permiso: "Cotizador" }];
+  assert.equal(permisosCot({ role: "Administrador", email: "z@x.cl" }, eq).equipo, true);
+  const sup = permisosCot({ role: "Ingeniero", email: "SUP@x.cl" }, eq);
+  assert.ok(sup.plantillas && sup.editarTodas && !sup.equipo);
+  const cot = permisosCot({ role: "Ingeniero", email: "cot@x.cl" }, eq);
+  assert.ok(cot.crear && !cot.plantillas);
+  assert.equal(puedeEditar(cot, { responsable: "cot@x.cl" }, "cot@x.cl"), true);
+  assert.equal(puedeEditar(cot, { responsable: "otro@x.cl" }, "cot@x.cl"), false);
+  assert.equal(permisosCot({ role: "Visita", email: "v@x.cl" }, eq).ver, false);
+});
+
+test("clientes: une los de los proyectos y valida iniciales repetidas", () => {
+  const l = unirClientes([{ id: "1", nombre: "Pucobre", iniciales: "PU", contactos: [] }], [{ codigo: "PU", nombre: "Pucobre" }, { codigo: "OX", nombre: "Oxiquim" }]);
+  assert.deepEqual(l.map((c) => [c.nombre, c.id]), [["Oxiquim", ""], ["Pucobre", "1"]]);
+  assert.throws(() => validarCliente({ nombre: "Otro", iniciales: "pu" }, l), /PU/);
+  assert.throws(() => validarCliente({ nombre: "X", iniciales: "P1" }, l), /2 letras/);
+  assert.throws(() => validarCliente({ nombre: "X", contactos: [{ correo: "malo" }] }, l), /Correo/);
+  assert.equal(validarCliente({ nombre: " Nuevo ", iniciales: "nu" }, l).iniciales, "NU");
+});
