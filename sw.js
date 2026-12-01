@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v23";
+const VERSION = "v24";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -65,7 +65,7 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=22",
+  "/sharepoint/app.js?v=23",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
   "/sharepoint/graph.js",
@@ -77,11 +77,12 @@ const OPCIONALES = [
   "/sharepoint/agregar.js",
   "/sharepoint/permisos.js",
   "/compartido/sin-conexion.js",
+  "/compartido/pdf-comentarios.js",
   "/config/proyectos.js",
   "/config/roles.js",
   "/config/iso.js",
   "/config/marca.js",
-  "/sharepoint/styles.css?v=22",
+  "/sharepoint/styles.css?v=23",
   "/visor-pdf/",
   "/visor-pdf/index.html",
   "/visor-pdf/app.js",
@@ -91,6 +92,8 @@ const OPCIONALES = [
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs",
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs",
   "https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.29.1/lib/msal-browser.min.js",
+  // PDF "con comentarios" al descargar (compartido/pdf-comentarios.js)
+  "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.esm.min.js",
 ];
 
 self.addEventListener("install", (event) => {

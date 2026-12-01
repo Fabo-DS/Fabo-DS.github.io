@@ -4,6 +4,7 @@
 // v2: respuestas en hilo, resaltado de áreas, comentarios por versión del
 // documento y copia en caché para abrir sin conexión (app móvil).
 import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "../compartido/pdf-comentarios.js";
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
 
@@ -481,6 +482,7 @@ function setStatus(msg, kind = "info", action) {
 let observer;
 async function openPdf(data, doc) {
   state.pdf?.destroy();
+  state.bytes = data.slice();   // PDF.js se queda con el buffer; copia para "Descargar"
   state.pdf = await pdfjsLib.getDocument({ data }).promise;
   state.doc = doc;
   state.selected = null; state.replyTo = null;
@@ -492,6 +494,7 @@ async function openPdf(data, doc) {
   $("pageInput").max = state.pdf.numPages;
   document.title = `${doc.name} · Visor PDF`;
   renderVersionPicker();
+  if (!EMBED) { moreItems = ["download"]; $("moreBtn").hidden = false; }
   await layoutPages();
   await loadComments();
 }
@@ -1525,12 +1528,44 @@ $("moreBtn").onclick = () => {
   pop.onclick = (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
     pop.remove();
+    if (!EMBED) { if (a === "download") descargar(); return; }
     safe(() => window.parent.postMessage({ visorMenu: a }, location.origin));
   };
   setTimeout(() => document.addEventListener("pointerdown", function off(e) {
     if (!pop.contains(e.target) && e.target.closest("#moreBtn") == null) { pop.remove(); document.removeEventListener("pointerdown", off, true); }
   }, true));
 };
+
+// Descargar desde el visor a pantalla completa (dentro del explorador lo hace el explorador).
+// Si la versión abierta tiene comentarios, pregunta "Original" o "Con comentarios".
+async function descargar() {
+  const d = state.doc; if (!d || !state.bytes) return;
+  let name = d.version && d.latest && d.version !== d.latest
+    ? d.name.replace(/(\.[^.]+)?$/, (ext) => ` (v${d.version})${ext}`) : d.name;
+  let bytes = state.bytes;
+  const marks = deVersion(state.comments, d.version || null);
+  if (marks.length) {
+    const ch = await preguntarDescarga(d.name);
+    if (!ch) return;
+    if (ch === "comentarios") {
+      try {
+        setStatus("Preparando el PDF con comentarios…");
+        bytes = await pdfConComentarios(state.bytes.slice(), marks);
+        name = nombreConComentarios(name);
+        setStatus("");
+      } catch (e) { return setStatus("No se pudo preparar el PDF con comentarios: " + e.message, "err"); }
+    }
+  }
+  const file = new File([bytes], name, { type: "application/pdf" });
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (ios && navigator.canShare?.({ files: [file] })) {
+    try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const url = URL.createObjectURL(file), a = document.createElement("a");
+  a.href = url; a.download = name; a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 
 // Mantener presionado (o clic derecho) el destacador o el lápiz abre el selector de color.
 let pressTimer = null, longPressed = false;

@@ -1,5 +1,6 @@
 // Cliente mínimo de Microsoft Graph para una biblioteca de documentos de SharePoint.
 import { CONFIG } from "./config.js";
+import { deLista, pdfDemo } from "/compartido/pdf-comentarios.js";
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const CHUNK = 320 * 1024 * 16; // 5 MiB, múltiplo de 320 KiB (requisito de Graph)
@@ -422,6 +423,27 @@ export class GraphLibrary {
     return counts;
   }
 
+  // Comentarios completos de un PDF (formas, destacador, lápiz, respuestas) para
+  // descargarlo "con comentarios". Ver /compartido/pdf-comentarios.js.
+  async commentsFor(itemId) {
+    if (this._commentsListId === undefined) {
+      try {
+        const l = await this._fetch(`/sites/${this.site.id}/lists/${encodeURIComponent(CONFIG.comments.listName)}?$select=id`);
+        this._commentsListId = l.id;
+      } catch { this._commentsListId = null; }
+    }
+    if (!this._commentsListId) return [];
+    const key = `sp:${this.drive.id}:${itemId}`.replace(/'/g, "''");
+    let url = `/sites/${this.site.id}/lists/${this._commentsListId}/items?$expand=fields&$top=500&$filter=fields/${CONFIG.comments.docIdColumn} eq '${encodeURIComponent(key)}'`;
+    const out = [];
+    while (url) {
+      const r = await this._fetch(url, { headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" } });
+      out.push(...(r.value || []).map(deLista));
+      url = r["@odata.nextLink"];
+    }
+    return out;
+  }
+
   // Historial de versiones (la más reciente primero).
   async versions(itemId) {
     const r = await this._fetch(`/drives/${this.drive.id}/items/${itemId}/versions`);
@@ -588,6 +610,21 @@ export class MockLibrary {
     const preset = { m5: [4, 1], m7: [2, 2], m9: [7, 0], m11: [1, 1] };
     return new Map(ids.map((id) => [id, { total: preset[id]?.[0] || 0, open: preset[id]?.[1] || 0 }]));
   }
+  // Demo: comentarios de ejemplo en los PDF con contador (versión actual).
+  async commentsFor(itemId) {
+    const n = { m5: 4, m7: 2, m9: 7, m11: 1 }[itemId] || 0;
+    const it = this.items.find((i) => i.id === itemId);
+    const who = ["Ana Pérez", "Carlos Ruiz", "María López", "Jorge Díaz"];
+    const out = [];
+    for (let k = 0; k < n; k++) out.push({
+      id: `${itemId}-c${k}`, page: 1 + (k % 2), x: 0.12 + 0.18 * (k % 4), y: 0.3 + 0.12 * (k % 3), w: 0.14, h: 0.2,
+      shape: ["rect", "ellipse", "arrow", null][k % 4], text: `Comentario de ejemplo ${k + 1}`, author: who[k % 4],
+      status: k % 3 === 2 ? "Resuelto" : "Abierto", version: it?.version || null, created: new Date(Date.now() - k * 36e5).toISOString(),
+    });
+    if (n) out.push({ id: `${itemId}-hl`, page: 1, shape: "highlight", points: [[0.05, 0.1], [0.42, 0.1]], width: 18, author: who[0], version: it?.version || null },
+      { id: `${itemId}-ink`, page: 1, shape: "ink", points: [[0.55, 0.85], [0.65, 0.92], [0.78, 0.84]], color: "#e03131", width: 3, author: who[1], version: it?.version || null });
+    return out;
+  }
   async previewUrl(itemId) {
     const it = this.items.find((i) => i.id === itemId);
     if (it?._blob) return URL.createObjectURL(it._blob);
@@ -660,11 +697,13 @@ export class MockLibrary {
   }
   async versionBlob(itemId, versionId) {
     const it = this.items.find((i) => i.id === itemId);
+    if (/\.pdf$/i.test(it?.name || "")) return new Blob([await pdfDemo(`${it.name} (v${versionId})`)], { type: "application/pdf" });
     return new Blob([`${it?.name} — versión ${versionId} (demo)\n`], { type: "text/plain" });
   }
   async versionBlobUrl(itemId, versionId) { return URL.createObjectURL(await this.versionBlob(itemId, versionId)); }
   async fileBlob(itemId) {
     const it = this.items.find((i) => i.id === itemId);
+    if (!it?._blob && /\.pdf$/i.test(it?.name || "")) return new Blob([await pdfDemo(it.name)], { type: "application/pdf" });
     return it?._blob || new Blob([`Archivo de demostración: ${it?.name}\n`], { type: "text/plain" });
   }
   async downloadUrl(itemId) { return URL.createObjectURL(await this.fileBlob(itemId)); }

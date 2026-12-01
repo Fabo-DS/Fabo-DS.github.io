@@ -15,6 +15,7 @@ import { openUploadWizard, segmentControl } from "./carga.js";
 import { blankDocx, blankXlsx, initialsOf, stampPhoto } from "./agregar.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import * as off from "/compartido/sin-conexion.js";
+import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "/compartido/pdf-comentarios.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -498,10 +499,39 @@ const IOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platf
 const STANDALONE = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const MOBILE_DL = () => PHONE() || STANDALONE() || matchMedia("(pointer: coarse)").matches;
 
+// PDF con comentarios del visor en esa versión: pregunta "Original" o "Con comentarios".
+// Devuelve "cancel", null (descargar el original como siempre) o el File ya aplanado.
+async function withCommentsChoice(it, versionId) {
+  if (!it || !/\.pdf$/i.test(it.name) || !navigator.onLine) return null;
+  const known = state.comments.get(it.id);
+  if (known && !known.total) return null;            // el contador ya dice que no tiene
+  let marks;
+  try {
+    const all = await state.lib.commentsFor(it.id);
+    if (!all.length) return null;
+    const ver = versionId || (await state.lib.versions(it.id).catch(() => []))[0]?.id || null;
+    marks = deVersion(all, ver);
+  } catch (e) { console.warn("Comentarios para descargar:", e.message); return null; }
+  if (!marks.length) return null;
+  const choice = await preguntarDescarga(it.name);
+  if (!choice) return "cancel";
+  if (choice === "original") return null;
+  banner(`Preparando ${it.name} con comentarios…`);
+  const blob = versionId ? await state.lib.versionBlob(it.id, versionId) : await state.lib.fileBlob(it.id);
+  const bytes = await pdfConComentarios(new Uint8Array(await blob.arrayBuffer()), marks);
+  banner("");
+  const name = versionId ? withVersion(it.name, versionId) : it.name;
+  return new File([bytes], nombreConComentarios(name), { type: "application/pdf" });
+}
+const withVersion = (n, vid) => { const dot = n.lastIndexOf("."); return dot > 0 ? `${n.slice(0, dot)} (v${vid})${n.slice(dot)}` : `${n} (v${vid})`; };
+
 async function download(id) {
   const it = state.items.find((i) => i.id === id);
   const name = it?.name || "archivo";
   try {
+    const flat = await withCommentsChoice(it);
+    if (flat === "cancel") return;
+    if (flat) return await saveFile(flat);
     if (!MOBILE_DL() && navigator.onLine) {
       const url = await state.lib.downloadUrl(id);
       if (!url) throw new Error("SharePoint no entregó el enlace de descarga.");
@@ -970,9 +1000,11 @@ async function downloadVersion(vid, isCurrent) {
   if (isCurrent) return download(id);
   const it = state.items.find((i) => i.id === id);
   try {
+    const flat = await withCommentsChoice(it, vid);
+    if (flat === "cancel") return;
+    if (flat) return await saveFile(flat);
     const blob = await state.lib.versionBlob(id, vid);
-    const dot = it.name.lastIndexOf(".");
-    const name = dot > 0 ? `${it.name.slice(0, dot)} (v${vid})${it.name.slice(dot)}` : `${it.name} (v${vid})`;
+    const name = withVersion(it.name, vid);
     await saveFile(new File([blob], name, { type: blob.type || it.mimeType || "application/octet-stream" }));
   } catch (e) {
     $("versionsList").insertAdjacentHTML("afterbegin", `<li class="empty">No se pudo descargar v${esc(vid)}: ${esc(e.message)}</li>`);
