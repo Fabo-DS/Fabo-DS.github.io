@@ -16,6 +16,7 @@ import { blankDocx, blankXlsx, initialsOf, stampPhoto } from "./agregar.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import { ActivityLog, MockActivity, ACCIONES } from "./actividad.js";
 import * as off from "/compartido/sin-conexion.js";
+import * as cola from "./cola-subidas.js";
 import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "/compartido/pdf-comentarios.js";
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +39,8 @@ const state = {
   requests: [],        // solicitudes de borrado
   offIx: null,         // índice de lo guardado en el equipo (/compartido/sin-conexion.js)
   offJob: null,        // { nombre, hechos, total, cancelar } mientras se guarda una carpeta
+  cola: [],            // carpetas y fotos agregadas sin señal, por subir (./cola-subidas.js)
+  subiendo: null,      // { hechos, total, nombre } mientras se sube la cola
 };
 
 // Registro de actividad para las métricas de Gestión de usuarios (/usuarios/). No bloquea ni falla.
@@ -363,6 +366,7 @@ function renderRows() {
   $("sortDir").title = state.sort.desc ? "Descendente" : "Ascendente";
   $("itemCount").textContent = `${items.length} elemento${items.length === 1 ? "" : "s"}`;
   $("rows").innerHTML = items.map((it) => {
+    if (it.queued) return queuedRow(it);
     const name = it.isFolder
       ? `<button data-open="${esc(it.id)}">${esc(it.name)}</button><span class="muted">${it.childCount != null ? ` · ${it.childCount}` : ""}</span>`
       : `<button data-pv="${esc(it.id)}" title="Vista previa">${esc(it.name)}</button>`;
@@ -435,7 +439,7 @@ async function load() {
   try {
     state.items = state.query
       ? await state.lib.search(state.query)
-      : await state.lib.listChildren(currentFolderId());
+      : [...await state.lib.listChildren(currentFolderId()), ...queuedHere()];
     banner(DEMO ? "Modo demostración: datos simulados, nada se guarda en SharePoint." : "");
     renderOfflineBar();
     if (state.query) state.tree.clearSelection();
@@ -445,8 +449,8 @@ async function load() {
       state.tree.setPath(state.path).then(() => state.tree.setChildren(folder, items));
     }
   } catch (e) {
-    state.items = [];
-    banner(e.offline ? "Sin conexión: esta carpeta no está guardada en el equipo. Las carpetas marcadas con ✓ se pueden abrir sin señal."
+    state.items = state.query ? [] : queuedHere();
+    banner(e.offline ? "Sin conexión: esta carpeta no está guardada en el equipo. Las carpetas marcadas con ✓ se pueden abrir sin señal. Igual puedes agregar carpetas y fotos: se suben al volver la señal."
       : "No se pudo leer la carpeta: " + e.message, true);
   } finally {
     $("loading").hidden = true;
@@ -640,7 +644,7 @@ function offerSave(file) {
 
 async function preview(id) {
   const it = state.items.find((i) => i.id === id);
-  if (!it) return;
+  if (!it || it.queued) return;
   const dlg = $("preview");
   $("previewTitle").textContent = it.name;
   $("previewMeta").textContent = [it.version && `v${it.version}`, it.status, it.reviewer && `Revisor: ${it.reviewer}`]
@@ -1289,9 +1293,15 @@ function placeMenu(dlg, anchor, align = "right") {
 function openAddMenu() {
   const perm = can(), dlg = $("addMenu");
   $("addWhere").textContent = "En " + [rootLabel(), ...state.path.map((p) => p.name)].join(" / ");
+  const sinSenal = !navigator.onLine;
   for (const b of dlg.querySelectorAll("[data-add]")) {
     b.closest("li").hidden = b.dataset.add === "folder" ? !perm.createFolder : !perm.upload;
+    // Sin señal sólo se puede crear carpetas y sacar o elegir fotos: quedan en el equipo y se suben después.
+    const offOk = ["folder", "photo", "camera"].includes(b.dataset.add);
+    b.disabled = sinSenal && !offOk;
+    b.closest("li").classList.toggle("needs-net", sinSenal && !offOk);
   }
+  $("addOffline").hidden = !sinSenal;
   dlg.showModal();
   placeMenu(dlg, PHONE() ? null : $("btnAdd"));
 }
@@ -1346,14 +1356,14 @@ async function webcamShot() {
 // No pasan por la revisión del código ISO (son registros de obra, no documentos controlados).
 async function uploadPhotos(files, taken) {
   if (!files.length) return;
-  if (!taken) return uploadFiles(files, { skipIso: true });
+  if (!taken) return uploadFiles(files, { skipIso: true, photo: true });
   const ini = initialsOf(state.me?.name, state.me?.email), out = [];
   for (const f of files) {
     const fecha = new Date(Date.now() + out.length * 1000); // varias a la vez: nombres distintos
     try { out.push(await stampPhoto(f, { fecha, iniciales: ini, proyecto: state.project?.codigo || "" })); }
     catch (e) { banner(`No se pudo procesar la foto ${f.name}: ${e.message}`, true); }
   }
-  return uploadFiles(out, { skipIso: true });
+  return uploadFiles(out, { skipIso: true, photo: true });
 }
 
 // opts.skipIso: no revisa el código ISO (fotos). opts.open: deja un enlace para abrir el archivo en Office.
@@ -1361,6 +1371,12 @@ async function uploadFiles(files, opts = {}) {
   if (!files.length) return;
   if (!can().upload) { banner("Tu rol no permite subir archivos en este proyecto.", true); return; }
   const folder = currentFolderId();
+  // Sin señal: las fotos quedan en el equipo y se suben solas al volver la conexión.
+  if (!navigator.onLine || cola.esLocal(folder)) {
+    if (!opts.photo) { banner("Sin conexión: subir documentos necesita señal. Sin señal puedes agregar carpetas y fotos.", true); return; }
+    for (const f of files) await enqueue("archivo", f.name, f);
+    return;
+  }
   // PDF y Word: pantalla de carga con casillas que arma el nombre con el código.
   const assisted = files.filter((f) => (iso.codigo.asistente || []).includes(splitExt(f.name).ext));
   if (assisted.length) {
@@ -1408,6 +1424,8 @@ async function uploadFiles(files, opts = {}) {
       if (opts.open) officeLink(li, up);
       if (parsed && up?.id) await writeCodeFields(up.id, parsed);
     } catch (e) {
+      // Se cortó la señal a mitad de camino: la foto queda en el equipo y se sube después.
+      if (e.offline && opts.photo) { li.remove(); await enqueue("archivo", upFile.name, upFile); continue; }
       li.classList.add("err");
       li.querySelector(".muted").textContent = "✗ " + e.message;
     }
@@ -1549,8 +1567,18 @@ async function newFolder() {
   if (!can().createFolder) return;
   const name = prompt("Nombre de la nueva carpeta:");
   if (!name?.trim()) return;
-  try { await state.lib.createFolder(currentFolderId(), name.trim()); load(); }
-  catch (e) { banner("No se pudo crear la carpeta: " + e.message, true); }
+  const folder = currentFolderId();
+  if (!navigator.onLine || cola.esLocal(folder)) {
+    if (state.items.some((i) => i.isFolder && i.name.toLowerCase() === name.trim().toLowerCase())) {
+      return toast(`Ya hay una carpeta "${name.trim()}" aquí.`);
+    }
+    return enqueue("carpeta", name.trim());
+  }
+  try { await state.lib.createFolder(folder, name.trim()); load(); }
+  catch (e) {
+    if (e.offline) return enqueue("carpeta", name.trim());
+    banner("No se pudo crear la carpeta: " + e.message, true);
+  }
 }
 
 // ---------- ISO 9001: código en el nombre, carpetas estándar y permisos reales ----------
@@ -1908,7 +1936,7 @@ function wireTouchMenu() {
 // (o al puntero, con clic derecho) como menú desplegable.
 function openSheet(id, anchor = null) {
   const it = state.items.find((i) => i.id === id);
-  if (!it) return;
+  if (!it || it.queued) return;
   const perm = can(), pend = pendingFor(it.id);
   const ost = offState(it), web = it.webUrl && it.webUrl !== "#";
   const del = perm.delete && !pend && (perm.delete === "request" ? ["delete", "trash", "Solicitar borrado", "danger"] : ["delete", "trash", "Eliminar", "danger"]);
@@ -2059,6 +2087,13 @@ function wire() {
     if (state.suppressClick) { state.suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
     const more = e.target.closest("[data-more]");
     if (more) return openSheet(more.dataset.more, more);
+    const qdel = e.target.closest("[data-qdel]");
+    if (qdel) {
+      const it = state.items.find((i) => i.id === qdel.dataset.qdel);
+      const msg = it?.isFolder ? `¿Descartar la carpeta "${it.name}" y lo que agregaste dentro? No se subirá a SharePoint.` : `¿Descartar "${it?.name}"? No se subirá a SharePoint.`;
+      if (it && confirm(msg)) cola.quitar(it.id);
+      return;
+    }
     const ob = e.target.closest("[data-off]");
     if (ob) return toggleOffline(ob.dataset.off);
     let b = e.target.closest("[data-open],[data-dl],[data-pv],[data-nv]");
@@ -2235,7 +2270,7 @@ async function refreshOfflineCopies() {
   if (!state.offIx) state.offIx = await off.indice();
   const ids = [state.lib.rootId, ...state.path.map((p) => p.id)];
   const folderSaved = off.carpetaGuardada(state.offIx, driveId(), ids);
-  const todo = state.items.filter((it) => !it.isFolder &&
+  const todo = state.items.filter((it) => !it.isFolder && !it.queued &&
     (offState(it) === "desactualizado" || (folderSaved && !offState(it))));
   if (!todo.length) return;
   refreshing = true;
@@ -2278,6 +2313,14 @@ function renderOfflineBar() {
       <progress max="100" value="${pct}"></progress><button type="button" class="btn ghost" data-offcancel>Cancelar</button></span>`);
   }
   if (n) parts.push(`<span>${ic("clock")} ${n} comentario${n === 1 ? "" : "s"} hecho${n === 1 ? "" : "s"} sin conexión ${navigator.onLine ? "se están enviando…" : "se enviarán al volver la señal."}</span>`);
+  const q = myQueue(), qErr = q.filter((x) => x.error).length, qOk = q.length - qErr;
+  if (state.subiendo) parts.push(`<span>${ic("upload")} Subiendo a SharePoint lo agregado sin señal: ${state.subiendo.hechos} de ${state.subiendo.total}…</span>`);
+  else if (qOk) {
+    const nc = q.filter((x) => !x.error && x.tipo === "carpeta").length, nf = qOk - nc;
+    const what = [nc && `${nc} carpeta${nc === 1 ? "" : "s"}`, nf && `${nf} foto${nf === 1 ? "" : "s"}`].filter(Boolean).join(" y ");
+    parts.push(`<span>${ic("clock")} ${what} por subir a SharePoint: ${navigator.onLine ? "se suben en un momento." : "se subirán solas al volver la señal."}</span>`);
+  }
+  if (qErr && !state.subiendo) parts.push(`<span>${ic("info")} ${qErr} elemento${qErr === 1 ? "" : "s"} agregado${qErr === 1 ? "" : "s"} sin señal no se pudo subir. <button type="button" class="btn ghost" data-qretry>Reintentar</button></span>`);
   bar.innerHTML = parts.map((p) => `<div>${p}</div>`).join("");
   bar.hidden = !parts.length;
   bar.classList.toggle("offline", !navigator.onLine);
@@ -2297,7 +2340,15 @@ function renderOfflineBar() {
 function wireOffline() {
   off.indice().then((ix) => { state.offIx = ix; renderRows(); renderOfflineBar(); });
   off.alCambiar(reloadOffIx);
-  $("offBar")?.addEventListener("click", (e) => { if (e.target.closest("[data-offcancel]") && state.offJob) state.offJob.cancel = true; });
+  $("offBar")?.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-offcancel]") && state.offJob) state.offJob.cancel = true;
+    if (e.target.closest("[data-qretry]")) { await cola.reintentar(); syncQueue(); }
+  });
+  // Cola de carpetas y fotos agregadas sin señal.
+  cola.alCambiar(reloadQueue);
+  reloadQueue();
+  // Por si Android no avisa el regreso de la señal: se revisa cada minuto mientras haya pendientes.
+  setInterval(() => { if (navigator.onLine && myQueue().some((x) => !x.error)) syncQueue(); }, 60000);
   $("btnOffline")?.addEventListener("click", () => {
     const cur = state.path.at(-1);
     if (!cur) return;
@@ -2305,6 +2356,7 @@ function wireOffline() {
   });
   window.addEventListener("online", async () => {
     renderOfflineBar();
+    await syncQueue();
     await off.sincronizarComentarios().catch((e) => console.warn("Sincronizar comentarios:", e.message));
     renderOfflineBar();
     if (state.lib) load();
@@ -2315,12 +2367,102 @@ function wireOffline() {
   if (navigator.onLine && off.comentariosPendientes()) setTimeout(() => off.sincronizarComentarios().then(renderOfflineBar, () => {}), 3000);
 }
 
+// ---------- carpetas y fotos agregadas sin señal ----------
+// Se guardan en el equipo (IndexedDB) y se suben a SharePoint al volver la conexión.
+const myQueue = () => {
+  const me = (state.account?.email || "").toLowerCase();
+  return state.cola.filter((x) => !me || !x.usuario || x.usuario === me);
+};
+const folderKey = () => currentFolderId() || state.lib?.rootId || null;
+// Elementos de la cola que van en la carpeta abierta, con forma de fila del explorador.
+function queuedHere() {
+  if (!state.lib) return [];
+  const d = driveId(), here = folderKey();
+  return myQueue().filter((x) => x.driveId === d && (x.parentId || null) === here).map((x) => ({
+    id: x.id, name: x.nombre, isFolder: x.tipo === "carpeta", queued: true, error: x.error,
+    size: x.tam, mimeType: x.mime, modified: x.creado, modifiedBy: x.autor,
+    childCount: x.tipo === "carpeta" ? state.cola.filter((y) => y.parentId === x.id).length : null,
+    version: "", status: "", revision: "", description: "", code: "", reviewer: "",
+  }));
+}
+function queuedRow(it) {
+  const name = it.isFolder ? `<button data-open="${esc(it.id)}">${esc(it.name)}</button>` : `<span class="qname">${esc(it.name)}</span>`;
+  const badge = it.error
+    ? `<span class="off-badge err" title="${esc(it.error)}">${ic("info")} No se pudo subir</span>`
+    : `<span class="off-badge pend" title="Se agregó sin señal. Se sube a SharePoint al volver la conexión.">${ic("clock")} ${state.subiendo ? "Subiendo…" : "Por subir"}</span>`;
+  const sub = [it.isFolder ? (it.childCount ? `${it.childCount} elemento${it.childCount === 1 ? "" : "s"}` : "") : fmtSize(it.size), fmtShort(it.modified)].filter(Boolean).join(" · ");
+  const x = `<button class="more-btn q-del" data-qdel="${esc(it.id)}" aria-label="Descartar ${esc(it.name)}" title="Descartar (no se sube)">${ic("x")}</button>`;
+  return `<tr data-id="${esc(it.id)}" class="queued"${it.isFolder ? ' data-folder="1"' : ""}>
+    <td class="c-name"><div class="name-cell"><span class="ico">${fileIco(it)}</span><div class="nm">${name}${badge}<div class="sub">${it.error ? `<span class="q-err">${esc(it.error)}</span>` : ""}<span>${esc(sub)}</span></div></div>${x}</div></td>
+    <td class="c-meta c-rev"></td>
+    <td class="c-meta c-mod">${fmtShort(it.modified)}</td>
+    <td class="c-meta c-desc"></td><td class="c-meta c-version"></td><td class="c-meta c-status"></td>
+    <td class="c-meta c-by">${it.modifiedBy ? `<span class="who">${avatar(it.modifiedBy)}<span>${esc(it.modifiedBy)}</span></span>` : ""}</td>
+    <td class="c-meta c-cmt"></td>
+    <td class="c-more">${x}</td>
+  </tr>`;
+}
+async function enqueue(tipo, nombre, blob = null) {
+  try {
+    off.pedirPersistencia(); // que Android no borre lo guardado si se llena el equipo
+    await cola.agregar({ tipo, driveId: driveId(), parentId: folderKey(), nombre, blob,
+      usuario: state.account?.email, autor: state.me?.name || state.account?.name || "", proyecto: state.project?.codigo || "" });
+    toast(`${tipo === "carpeta" ? `Carpeta "${nombre}"` : nombre} quedó en el equipo: se sube a SharePoint al volver la señal.`);
+  } catch (e) {
+    banner(`No se pudo guardar "${nombre}" en el equipo: ${e.message}`, true);
+  }
+  await reloadQueue();
+}
+let queueTimer = null;
+async function reloadQueue() {
+  state.cola = await cola.todos();
+  if (state.lib && !state.query && $("loading").hidden) {
+    // Refresca las filas de la cola en la carpeta abierta sin volver a pedir la lista a SharePoint.
+    state.items = [...state.items.filter((i) => !i.queued), ...queuedHere()];
+    renderRows();
+  }
+  renderOfflineBar();
+  clearTimeout(queueTimer);
+  if (navigator.onLine && myQueue().some((x) => !x.error) && !state.subiendo) queueTimer = setTimeout(syncQueue, 800);
+}
+async function syncQueue() {
+  if (!state.lib || state.subiendo || !navigator.onLine) return;
+  if (!myQueue().some((x) => !x.error)) return;
+  state.subiendo = { hechos: 0, total: myQueue().length };
+  renderOfflineBar(); renderRows();
+  let r;
+  try {
+    r = await cola.sincronizar(state.lib, {
+      usuario: state.account?.email || "",
+      onProgreso: (p) => { state.subiendo = p; renderOfflineBar(); },
+      onSubido: (x, hecho) => { if (x.tipo !== "carpeta") track(ACCIONES.SUBIR, { id: hecho?.id, name: hecho?.name || x.nombre }); },
+    });
+  } catch (e) {
+    console.warn("Subir lo agregado sin señal:", e.message);
+  } finally {
+    state.subiendo = null;
+  }
+  state.cola = await cola.todos();
+  if (r?.subidos) {
+    // La carpeta abierta puede ser una que se creó sin señal: pasa al id real de SharePoint.
+    if (r.ids.size) {
+      state.path = state.path.map((p) => ({ ...p, id: r.ids.get(p.id) || p.id }));
+      state.tree?.reset(rootLabel());
+    }
+    toast(`✓ ${r.subidos} elemento${r.subidos === 1 ? "" : "s"} agregado${r.subidos === 1 ? "" : "s"} sin señal ya ${r.subidos === 1 ? "está" : "están"} en SharePoint.`);
+    load();
+  } else {
+    state.items = [...state.items.filter((i) => !i.queued), ...(state.query ? [] : queuedHere())];
+    renderRows(); renderOfflineBar();
+  }
+}
+
 function restorePathFromHash() {
   const h = location.hash.slice(1);
   if (!h) return [];
   return h.split("/").map((seg) => {
     const i = seg.indexOf(":");
-    return { id: seg.slice(0, i), name: decodeURIComponent(seg.slice(i + 1)) };
+    return { id: cola.idReal(seg.slice(0, i)), name: decodeURIComponent(seg.slice(i + 1)) };
   }).filter((p) => p.id);
 }
 
@@ -2411,6 +2553,7 @@ async function main() {
   state.path = restorePathFromHash();
   navInit();
   load();
+  if (navigator.onLine) setTimeout(syncQueue, 1500); // lo que quedó por subir de una sesión sin señal
   // Enlaces antiguos (?usuarios=1) llevan a la página de Gestión de usuarios.
   if (new URLSearchParams(location.search).has("usuarios") && permissions(state.me, null).manageUsers) {
     location.replace("/usuarios/" + (DEMO ? "?demo=1" : ""));
