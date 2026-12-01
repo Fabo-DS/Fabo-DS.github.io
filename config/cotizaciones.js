@@ -9,6 +9,7 @@
  *   PlantillasCotizacion   bases de cotización (secciones, ítems de precio, hitos)
  *   Cotizaciones           cada cotización con su estado, fechas, montos y alertas
  *   CotizacionesEquipo     quién puede crear cotizaciones (Cotizador) o llevarlas todas (Supervisor)
+ * y los Word generados en la biblioteca de documentos del mismo sitio (carpeta carpetaDocumentos).
  */
 window.ABSOLUTE_COTIZACIONES = {
   hostname: "abscontrolcl.sharepoint.com",
@@ -56,4 +57,8 @@ window.ABSOLUTE_COTIZACIONES = {
 
   // Plantilla Word con el formato Absolute y marcadores {{...}} (ver cotizaciones/README.md).
   plantillaWord: "/cotizaciones/plantilla-absolute.docx",
+
+  // Cada Word generado se guarda también en la biblioteca de documentos del sitio Cotizaciones:
+  //   <carpetaDocumentos>/<Cliente>/<N° RevX - Proyecto>/Oferta_….docx
+  carpetaDocumentos: "Ofertas",
 };

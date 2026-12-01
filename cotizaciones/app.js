@@ -11,7 +11,7 @@ import {
   cotConfig, CotStore, MockCotStore, ESTADOS, ESTADO_LIST, ABIERTAS, esAbierta, PERMISOS, PERMISO_INFO, CATEGORIAS,
   hoyISO, sumarDias, diasEntre, vencimiento, fmtMonto, calcular, totalItem, itemCuenta, plazoHitos, pagosHitos,
   siguienteNumero, numeroCompleto, validar, alertas, resumen, plantillaVacia, nuevaDesdePlantilla, permisosCot, puedeEditar,
-  unirClientes, validarCliente, uid,
+  unirClientes, validarCliente, uid, rutaArchivo,
 } from "./datos.js";
 import { generarWord, nombreArchivo } from "./word.js";
 import { datosDemo } from "./demo.js";
@@ -489,6 +489,7 @@ function editorCotizacion(id) {
     </div>
     ${d._soloLectura ? `<div class="banner">Sólo lectura: la cotización es de ${esc(d.responsableNombre || d.responsable)}. Puedes descargar el Word.</div>` : ""}
     <div id="faltan" class="faltan" hidden></div>
+    <p id="archivoWord" class="archivo"></p>
     <form id="edForm" class="editor" autocomplete="off" onsubmit="return false">
       <section class="card" id="sec-datos">
         <h2 class="section-title">Datos de la oferta</h2>
@@ -583,6 +584,7 @@ function editorCotizacion(id) {
   });
   $("btnGuardar")?.addEventListener("click", () => guardarCot(d));
   $("btnWord").addEventListener("click", () => descargarWord(d));
+  pintarArchivo(d);
   $("btnEstado")?.addEventListener("click", () => abrirEstado(d));
   $("btnRevision")?.addEventListener("click", () => nuevaRevision(d));
   $("btnEliminar")?.addEventListener("click", async () => {
@@ -645,6 +647,11 @@ async function guardarCot(d, { silencioso = false } = {}) {
   } catch (e) { $("edMsg").textContent = ""; banner("No se pudo guardar: " + e.message, true); return null; }
 }
 
+function pintarArchivo(d) {
+  const el = $("archivoWord");
+  if (el) el.innerHTML = d.archivoWord?.url ? `${ic("file-text")} Último Word guardado: <a href="${esc(d.archivoWord.url)}" target="_blank" rel="noopener">${esc(d.archivoWord.ruta)}</a> <span class="muted">(${esc(new Date(d.archivoWord.fecha).toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" }))})</span>` : "";
+}
+
 async function descargarWord(d) {
   const falta = validar(d);
   mostrarFaltan(falta);
@@ -656,8 +663,22 @@ async function descargarWord(d) {
     a.href = URL.createObjectURL(blob); a.download = nombreArchivo(d);
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    // Copia en la biblioteca del sitio Cotizaciones (si falla, la descarga ya se hizo).
+    $("edMsg").textContent = "Guardando copia en SharePoint…";
+    try {
+      const ruta = rutaArchivo(d, nombreArchivo(d), cfg);
+      const f = await state.store.guardarArchivo(ruta, blob);
+      d.archivoWord = { url: f.webUrl, ruta, fecha: new Date().toISOString() };
+      d.historial = [...(d.historial || []), { fecha: new Date().toISOString(), usuario: state.me.name, texto: `Word guardado en SharePoint: ${ruta}` }];
+      if (d.id && !d._soloLectura) await guardarCot(d, { silencioso: true });
+      else state.dirty = true;
+      pintarArchivo(d);
+      toast("Word descargado y guardado en SharePoint (sitio Cotizaciones).");
+    } catch (err) {
+      console.warn(err);
+      toast("Word descargado, pero no se pudo guardar la copia en SharePoint.");
+    }
     $("edMsg").textContent = "";
-    toast("Word descargado. Al abrirlo, Word ofrece actualizar el índice.");
   } catch (e) { $("edMsg").textContent = ""; banner("No se pudo generar el Word: " + e.message, true); }
   finally { b.disabled = false; }
 }

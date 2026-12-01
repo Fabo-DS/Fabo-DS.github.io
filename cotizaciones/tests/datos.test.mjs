@@ -98,3 +98,10 @@ test("clientes: une los de los proyectos y valida iniciales repetidas", () => {
   assert.throws(() => validarCliente({ nombre: "X", contactos: [{ correo: "malo" }] }, l), /Correo/);
   assert.equal(validarCliente({ nombre: " Nuevo ", iniciales: "nu" }, l).iniciales, "NU");
 });
+
+test("rutaArchivo: carpeta por cliente y oferta, sin caracteres no válidos", async () => {
+  const { rutaArchivo } = await import("../datos.js");
+  assert.equal(rutaArchivo({ numero: "6926", revision: 1, titulo: "Filtros: línea B/C", clienteNombre: "Pucobre" }, "Oferta.docx"),
+    "Ofertas/Pucobre/6926 Rev1 - Filtros línea B C/Oferta.docx");
+  assert.equal(rutaArchivo({ titulo: "" }, "x.docx"), "Ofertas/Sin cliente/sin-numero Rev0 - sin título/x.docx");
+});

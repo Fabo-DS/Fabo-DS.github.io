@@ -215,6 +215,9 @@ textarea { font: inherit; color: inherit; }
 .ayuda { color: var(--muted); margin-top: 18px; padding-left: 18px; line-height: 1.7; }
 
 /* Editor */
+.archivo { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; margin: -6px 0 14px; }
+.archivo:empty { display: none; }
+.archivo a { color: var(--accent); word-break: break-all; }
 .ed-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin: 0 0 18px; }
 .ed-head > .btn { align-self: flex-start; }
 .ed-title { flex: 1; min-width: 240px; }
