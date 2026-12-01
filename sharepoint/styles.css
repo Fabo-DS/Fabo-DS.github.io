@@ -833,3 +833,9 @@ body { -webkit-font-smoothing: antialiased; }
 .props-form.tpl-form .tpl-tree select { width: auto; }
 .props-form.tpl-form .tpl-tree label.chk { padding: 0; font-size: 12px; gap: 5px; }
 .tpl-pick select { min-width: 0; width: 100%; }
+
+/* PC (mouse y pantalla ancha): sin columna centrada. El árbol queda pegado a la izquierda, alineado con la
+   barra superior, y la lista de carpetas y archivos usa todo el ancho restante. Celular y tablet no cambian. */
+@media (min-width: 1001px) and (hover: hover) and (pointer: fine) {
+  main { max-width: none; margin: 0; padding-left: 20px; padding-right: 20px; }
+}
