@@ -21,27 +21,7 @@ import {
 import { InteractionStatus } from "@azure/msal-browser";
 import { isConfigured, loginRequest } from "./auth/config.js";
 import { getMyProfile } from "./graph.js";
-
-const MODULOS = [
-  {
-    titulo: "Biblioteca SharePoint",
-    texto: "Explora, sube y descarga documentos de las bibliotecas del sitio.",
-    href: "/sharepoint/explorador.html",
-    estado: "Disponible",
-  },
-  {
-    titulo: "Control documental",
-    texto: "Revisiones, estados de aprobación y transmittals.",
-    href: "/control-documental/",
-    estado: "Disponible",
-  },
-  {
-    titulo: "Usuarios y roles",
-    texto: "Visita, Ingeniero, Jefe de proyecto y Administrador: quién ve, sube y aprueba borrados en cada proyecto.",
-    href: "/sharepoint/explorador.html?usuarios=1",
-    estado: "Administración",
-  },
-];
+import { APLICACIONES, ICONOS_APP } from "./aplicaciones.js";
 
 const VISTAS = ["inicio", "sin-conexion", "cuenta"];
 
@@ -77,7 +57,7 @@ export default function App() {
 
   return (
     <div className="layout">
-      <Encabezado />
+      <Encabezado ir={ir} />
       {!enLinea && (
         <div className="banda sin-red" role="status">
           Sin conexión. Puedes abrir los documentos guardados en este dispositivo.
@@ -93,14 +73,14 @@ export default function App() {
               <Bienvenida />
             </UnauthenticatedTemplate>
             <AuthenticatedTemplate>
-              <Inicio ir={ir} />
+              <Inicio />
             </AuthenticatedTemplate>
           </>
         )}
         {vista === "sin-conexion" && <DocumentosSinConexion />}
         {vista === "cuenta" && <Cuenta />}
       </main>
-      <footer className="pie">Absolute · Plataforma documental · v0.2</footer>
+      <footer className="pie">Absolute Control · Portal de aplicaciones</footer>
     </div>
   );
 }
@@ -108,8 +88,8 @@ export default function App() {
 const PESTANAS = [
   { id: "inicio", texto: "Inicio", icono: "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" },
   {
-    id: "biblioteca",
-    texto: "Biblioteca",
+    id: "documentos",
+    texto: "Documentos",
     href: "/sharepoint/explorador.html",
     icono: "M3 6h7l2 2h9v12H3z",
   },
@@ -368,6 +348,7 @@ function Cuenta() {
   return (
     <>
       <h1 className="titulo-vista">Cuenta y app</h1>
+      {autenticado && <TarjetaPerfil />}
       <TarjetaInstalar />
       <TarjetaTema />
       <section className="tarjeta">
@@ -398,7 +379,12 @@ function Cuenta() {
   );
 }
 
-function Encabezado() {
+function iniciales(nombre = "") {
+  const p = nombre.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
+  return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase() || "?";
+}
+
+function Encabezado({ ir }) {
   const { instance, accounts, inProgress } = useMsal();
   const account = useAccount(instance.getActiveAccount() || accounts[0] || {});
   const autenticado = useIsAuthenticated();
@@ -410,17 +396,26 @@ function Encabezado() {
         <LogoMarca />
         <span>
           <strong>Absolute</strong>
-          <small>Plataforma documental</small>
+          <small>Portal de aplicaciones</small>
         </span>
       </div>
       <div className="sesion">
         {autenticado ? (
           <>
-            <span className="usuario" title={account?.username}>
-              {account?.name || account?.username}
-            </span>
             <button
-              className="boton secundario cerrar-sesion"
+              type="button"
+              className="perfil-boton"
+              title={account?.username}
+              aria-label={`Cuenta de ${account?.name || account?.username}`}
+              onClick={() => ir("cuenta")}
+            >
+              <span className="avatar" aria-hidden="true">
+                {iniciales(account?.name || account?.username)}
+              </span>
+              <span className="usuario">{account?.name || account?.username}</span>
+            </button>
+            <button
+              className="boton texto cerrar-sesion"
               disabled={ocupado}
               onClick={() => window.AbsoluteAuth.logout()}
             >
@@ -487,98 +482,164 @@ function BotonLogin({ compacto = false }) {
 
 function Bienvenida() {
   return (
-    <section className="tarjeta bienvenida">
-      <h1>Bienvenido a la plataforma documental</h1>
-      <p>
-        Accede con tu cuenta corporativa de Microsoft 365 para consultar los documentos
-        almacenados en SharePoint, revisar PDF y gestionar el control documental.
-      </p>
+    <section className="bienvenida">
+      <LogoMarca grande />
+      <p className="sobretitulo">Absolute Control</p>
+      <h1>Portal de aplicaciones</h1>
+      <p>Inicia sesión con tu cuenta corporativa de Microsoft 365 para acceder a las aplicaciones de la empresa.</p>
       <BotonLogin />
-      <p className="nota">Solo cuentas de la organización. No guardamos tu contraseña.</p>
+      <p className="nota">Solo cuentas de la organización. Tu contraseña la valida Microsoft, no este sitio.</p>
     </section>
   );
 }
 
-function Inicio({ ir }) {
+function saludo(hora = new Date().getHours()) {
+  if (hora >= 6 && hora < 12) return "Buenos días";
+  if (hora >= 12 && hora < 20) return "Buenas tardes";
+  return "Buenas noches";
+}
+
+/**
+ * ¿El usuario es administrador? Lee su rol de la lista de SharePoint con /sharepoint/roles.js.
+ * Devuelve null mientras no se sabe. Si no se puede leer (sin señal, sin permiso aún),
+ * devuelve true para no esconder el acceso: el explorador vuelve a validar el rol al abrir.
+ */
+function useEsAdmin() {
   const { instance } = useMsal();
-  const [perfil, setPerfil] = useState(null);
-  const [error, setError] = useState(null);
+  const [esAdmin, setEsAdmin] = useState(null);
+  useEffect(() => {
+    let vigente = true;
+    const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
+    if (!account) return undefined;
+    (async () => {
+      try {
+        const { RoleRegistry, ROLES } = await import(/* @vite-ignore */ "/sharepoint/roles.js");
+        const { accessToken } = await instance.acquireTokenSilent({
+          scopes: ["https://graph.microsoft.com/Sites.ReadWrite.All"],
+          account,
+        });
+        const graph = async (url, opts = {}) => {
+          const r = await fetch(url.startsWith("http") ? url : `https://graph.microsoft.com/v1.0${url}`, {
+            ...opts,
+            headers: { ...(opts.headers || {}), Authorization: `Bearer ${accessToken}` },
+          });
+          if (!r.ok) throw Object.assign(new Error(`Graph ${r.status}`), { status: r.status });
+          return r.json();
+        };
+        const { user } = await new RoleRegistry(graph).whoAmI({ email: account.username, name: account.name });
+        if (vigente) setEsAdmin(user?.role === ROLES.ADMIN);
+      } catch {
+        if (vigente) setEsAdmin(true);
+      }
+    })();
+    return () => {
+      vigente = false;
+    };
+  }, [instance]);
+  return esAdmin;
+}
+
+function IconoApp({ nombre }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d={ICONOS_APP[nombre] || ICONOS_APP.carpetas} />
+    </svg>
+  );
+}
+
+function Inicio() {
+  const { instance, accounts } = useMsal();
+  const account = instance.getActiveAccount() || accounts[0];
+  const nombre = (account?.name || "").split(" ")[0];
+  const esAdmin = useEsAdmin();
+  const apps = APLICACIONES.filter((a) => !a.soloAdmin || esAdmin);
+  const fecha = new Date().toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" });
 
   useEffect(() => {
     pedirAlmacenamientoPersistente();
+  }, []);
+
+  return (
+    <>
+      <header className="portada">
+        <p className="sobretitulo">{fecha}</p>
+        <h1>
+          {saludo()}
+          {nombre ? `, ${nombre}` : ""}
+        </h1>
+        <p className="bajada">Selecciona una aplicación para comenzar.</p>
+      </header>
+
+      <section aria-labelledby="titulo-apps">
+        <h2 id="titulo-apps" className="encabezado-seccion">
+          Aplicaciones
+        </h2>
+        <ul className="apps">
+          {apps.map((a) => (
+            <li key={a.id}>
+              <a className="app" href={a.href}>
+                <span className="app-icono">
+                  <IconoApp nombre={a.icono} />
+                </span>
+                <span className="app-texto">
+                  <span className="app-titulo">
+                    {a.titulo}
+                    {a.etiqueta && <span className="etiqueta">{a.etiqueta}</span>}
+                  </span>
+                  <span className="app-descripcion">{a.descripcion}</span>
+                </span>
+                <svg className="app-flecha" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d={ICONOS_APP.flecha} />
+                </svg>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <TarjetaInstalar compacta />
+    </>
+  );
+}
+
+/** Datos de Microsoft 365 del usuario (antes en el inicio, ahora en Cuenta). */
+function TarjetaPerfil() {
+  const { instance } = useMsal();
+  const [perfil, setPerfil] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
     const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
     if (!account) return;
     getMyProfile(instance, account)
       .then(setPerfil)
-      .catch((e) =>
-        setError(navigator.onLine ? e.message : "sin conexión; se mostrará al volver la señal.")
-      );
+      .catch((e) => setError(navigator.onLine ? e.message : "sin conexión; se mostrará al volver la señal."));
   }, [instance]);
-
   return (
-    <>
-      <section className="tarjeta perfil">
-        <h1>Hola{perfil?.givenName ? `, ${perfil.givenName}` : ""}</h1>
-        {error && <p className="error">No se pudo leer tu perfil: {error}</p>}
-        {!perfil && !error && <p className="nota">Cargando tu perfil de Microsoft 365…</p>}
-        {perfil && (
-          <dl>
-            <dt>Nombre</dt>
-            <dd>{perfil.displayName}</dd>
-            <dt>Correo</dt>
-            <dd>{perfil.mail || perfil.userPrincipalName}</dd>
-            {perfil.jobTitle && (
-              <>
-                <dt>Cargo</dt>
-                <dd>{perfil.jobTitle}</dd>
-              </>
-            )}
-            {perfil.officeLocation && (
-              <>
-                <dt>Oficina</dt>
-                <dd>{perfil.officeLocation}</dd>
-              </>
-            )}
-          </dl>
-        )}
-      </section>
-
-      <TarjetaInstalar compacta />
-
-      <h2 className="seccion">Módulos</h2>
-      <section className="modulos">
-        {MODULOS.map((m) => {
-          const Contenido = (
+    <section className="tarjeta perfil">
+      <h2>Perfil</h2>
+      {error && <p className="error">No se pudo leer tu perfil: {error}</p>}
+      {!perfil && !error && <p className="nota">Cargando tu perfil de Microsoft 365…</p>}
+      {perfil && (
+        <dl>
+          <dt>Nombre</dt>
+          <dd>{perfil.displayName}</dd>
+          <dt>Correo</dt>
+          <dd>{perfil.mail || perfil.userPrincipalName}</dd>
+          {perfil.jobTitle && (
             <>
-              <span className="estado">{m.estado}</span>
-              <h3>{m.titulo}</h3>
-              <p>{m.texto}</p>
+              <dt>Cargo</dt>
+              <dd>{perfil.jobTitle}</dd>
             </>
-          );
-          if (m.href?.startsWith("?vista=")) {
-            return (
-              <button
-                key={m.titulo}
-                type="button"
-                className="tarjeta modulo"
-                onClick={() => ir(m.href.slice(7))}
-              >
-                {Contenido}
-              </button>
-            );
-          }
-          return m.href ? (
-            <a key={m.titulo} className="tarjeta modulo" href={m.href}>
-              {Contenido}
-            </a>
-          ) : (
-            <div key={m.titulo} className="tarjeta modulo deshabilitado">
-              {Contenido}
-            </div>
-          );
-        })}
-      </section>
-    </>
+          )}
+          {perfil.officeLocation && (
+            <>
+              <dt>Oficina</dt>
+              <dd>{perfil.officeLocation}</dd>
+            </>
+          )}
+        </dl>
+      )}
+    </section>
   );
 }
 
@@ -604,9 +665,10 @@ function MicrosoftLogo() {
 }
 
 // Logo de la empresa desde /config/marca.js; si no carga, la "A" de siempre.
-function LogoMarca() {
+function LogoMarca({ grande = false }) {
   const marca = typeof window !== "undefined" ? window.ABSOLUTE_MARCA : null;
   const [fallo, setFallo] = useState(!marca?.logo);
-  if (fallo) return <span className="logo" aria-hidden="true">A</span>;
-  return <img className="logo logo-img" src={marca.logo} alt={marca.nombre || "Absolute"} width="36" height="36" onError={() => setFallo(true)} />;
+  const clase = grande ? "logo grande" : "logo";
+  if (fallo) return <span className={clase} aria-hidden="true">A</span>;
+  return <img className={`${clase} logo-img`} src={marca.logo} alt={marca.nombre || "Absolute"} width="36" height="36" onError={() => setFallo(true)} />;
 }
