@@ -149,13 +149,20 @@ const offline = {
 // parentId indica que es una respuesta (no tiene posición propia).
 
 // Trazo: [[x,y],…] o, con color o grosor elegidos, {"c":"#rrggbb","w":grosor,"p":[[x,y],…]}.
+// Cuadro de texto: {"c":"#rrggbb","fs":tamaño} (tamaño de letra en milésimas del ancho de la página).
 function parseTrazo(t) {
   const v = safe(() => JSON.parse(t || "null"));
   if (v && !Array.isArray(v)) return {
     points: v.p || null, color: /^#[0-9a-f]{6}$/i.test(v.c || "") ? v.c : null,
     width: Number.isFinite(+v.w) && +v.w > 0 && +v.w <= 100 ? +v.w : null,
+    fontSize: Number.isFinite(+v.fs) && +v.fs > 0 && +v.fs <= 300 ? +v.fs : null,
   };
-  return { points: v, color: null, width: null };
+  return { points: v, color: null, width: null, fontSize: null };
+}
+function trazoJSON(c) {
+  const extra = { ...(c.color ? { c: c.color } : {}), ...(c.width ? { w: c.width } : {}), ...(c.fontSize ? { fs: c.fontSize } : {}) };
+  if (!Object.keys(extra).length) return c.points ? JSON.stringify(c.points) : null;
+  return JSON.stringify({ ...extra, ...(c.points ? { p: c.points } : {}) });
 }
 
 class LocalStore {
@@ -277,7 +284,7 @@ class SharePointStore {
       body: { fields: this._fields({
         Title: c.text.slice(0, 80), DocumentoId: c.docId, DocumentoNombre: c.docName,
         Pagina: c.page, PosX: c.x, PosY: c.y, Ancho: c.w || null, Alto: c.h || null,
-        Forma: c.shape && c.shape !== "pin" ? c.shape : null, Trazo: c.points ? JSON.stringify(c.color || c.width ? { ...(c.color ? { c: c.color } : {}), ...(c.width ? { w: c.width } : {}), p: c.points } : c.points) : null,
+        Forma: c.shape && c.shape !== "pin" ? c.shape : null, Trazo: trazoJSON(c),
         Comentario: c.text, Estado: "Abierto", ComentarioPadreId: c.parentId, VersionDocumento: c.version,
       }) },
     });
@@ -288,6 +295,7 @@ class SharePointStore {
     const fields = {};
     if (patch.status) fields.Estado = patch.status;
     if (patch.text != null) { fields.Comentario = patch.text; fields.Title = patch.text.slice(0, 80); }
+    if ("color" in patch || "fontSize" in patch) fields.Trazo = trazoJSON(patch);
     await graph(`/sites/${siteId}/lists/${listId}/items/${id}/fields`, { method: "PATCH", body: fields });
   }
   async remove(id) {
@@ -719,9 +727,9 @@ function sortComments() {
     (a.created || "").localeCompare(b.created || ""));
 }
 
-// Rayado (destacador y lápiz): marcas sin texto. No llevan número ni van en la lista;
-// el panel solo dice en qué páginas hay.
-const INK = new Set(["highlight", "ink"]);
+// Rayado (destacador, lápiz y cuadros de texto): marcas que se ven tal cual en la página.
+// No llevan número ni van en la lista; el panel solo dice en qué páginas hay.
+const INK = new Set(["highlight", "ink", "text"]);
 const isInk = (c) => INK.has(c.shape);
 const topLevel = () => state.comments.filter((c) => !c.parentId && !isInk(c));
 const inks = () => state.comments.filter((c) => isInk(c) && inVersion(c));
@@ -742,7 +750,7 @@ function numberOf(c) { return topLevel().indexOf(c) + 1; }
 // shape: pin (marcador), highlight (destacador amarillo), rect, ellipse, line, arrow, pen (trazo libre).
 // rect/ellipse/pen: x,y,w,h = caja (0–1). line/arrow: x,y = inicio; w,h = desplazamiento (puede ser negativo).
 const SHAPES = {
-  pin: "marcador", highlight: "destacado", ink: "lápiz", rect: "rectángulo", ellipse: "círculo", line: "línea", arrow: "flecha", pen: "trazo libre",
+  pin: "marcador", highlight: "destacado", ink: "lápiz", text: "cuadro de texto", rect: "rectángulo", ellipse: "círculo", line: "línea", arrow: "flecha", pen: "trazo libre",
 };
 const shapeOf = (c) => c.shape || (c.w > 0 && c.h > 0 ? "rect" : "pin");
 // Sin verdes: el verde indica "resuelto".
@@ -777,6 +785,10 @@ function drawShape(svg, aspect, c, color) {
     const hl = kind === "highlight";
     g.appendChild(svgEl("path", { d, class: hl ? "hl" : "ink", stroke: c.color || (hl ? "#ffd43b" : color), "stroke-width": c.width || (hl ? 18 : 2.6), "stroke-opacity": hl ? 0.5 : 1 }));
     g.appendChild(svgEl("path", { d, class: "hit", "stroke-width": Math.max(12, c.width || (hl ? 18 : 0)) }));
+  } else if (kind === "text") {
+    // Vista previa mientras se arrastra el cuadro de texto.
+    const a = { x: X(c.x), y: Y(c.y), width: X(c.w), height: Y(c.h) };
+    add(svgEl("rect", { ...a, fill: "#fff", "fill-opacity": 0.6, stroke: c.color || color, "stroke-dasharray": "6 4" }));
   } else if (kind === "highlight") {
     // Destacados antiguos (rectángulo).
     const a = { x: X(c.x), y: Y(c.y), width: X(c.w), height: Y(c.h) };
@@ -815,7 +827,7 @@ async function eraseInk(c) {
 async function saveInk(p) {
   const draft = {
     page: p.page, x: p.x, y: p.y, w: p.w, h: p.h, shape: p.shape, points: p.points, color: p.color || null, width: p.width || null, status: "Abierto",
-    text: p.shape === "highlight" ? "Destacado" : "Lápiz",
+    text: p.text || (p.shape === "highlight" ? "Destacado" : "Lápiz"), fontSize: p.fontSize || null,
     docId: state.doc.id, docName: state.doc.name, version: state.doc.version || null,
   };
   try {
@@ -931,6 +943,93 @@ function openColorPicker(btn) {
   }, true));
 }
 
+// ---------- Cuadros de texto ----------
+// Un rectángulo con texto sobre la página, como el destacador: sin número ni hilo.
+// Color (borde y letra) y tamaño de letra elegidos al escribirlo. El tamaño se guarda en
+// milésimas del ancho de la página (Trazo "fs"), así escala con el zoom y en la descarga;
+// en el diálogo se muestra en puntos (pt) de la página.
+const TEXT_COLORS = ["#e03131", "#212529", "#1971c2", "#2f9e44", "#f08c00", "#ae3ec9"];
+const TEXT_SIZES = [8, 10, 12, 14, 18, 24, 32, 48, 72];
+const textPrefs = Object.assign({ color: "#e03131", pt: 12 },
+  safe(() => JSON.parse(localStorage.getItem("visor.texto") || "{}"), {}) || {});
+const pageBw = (n) => +document.querySelector(`.page[data-page="${n}"]`)?.dataset.bw || 595;
+const ptOf = (c) => Math.round((c.fontSize || 14) * pageBw(c.page) / 1000);
+function textBox(c) {
+  const el = document.createElement("div");
+  el.className = "tbox inkmark" + (c.pending ? " pending" : "");
+  el.dataset.id = c.id;
+  el.style.left = c.x * 100 + "%"; el.style.top = c.y * 100 + "%"; el.style.width = c.w * 100 + "%";
+  // Alto: el que se dibujó, o más si el texto no cabe (el alto es fracción del alto de la página).
+  if (c.h > 0) el.style.minHeight = c.h * 100 + "%";
+  el.style.setProperty("--fs", c.fontSize || 14);
+  el.style.setProperty("--tc", c.color || "#e03131");
+  el.textContent = c.text || "";
+  el.title = `Cuadro de texto${c.author ? " · " + c.author : ""}${state.readOnly ? "" : " (clic para editar)"}`;
+  el.addEventListener("pointerdown", (ev) => { if (!state.adding && !penErases(ev)) ev.stopPropagation(); });
+  el.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (state.readOnly || state.adding || Date.now() - (state.erasedAt || 0) < 600) return;
+    openTextDialog({ page: c.page }, c);
+  });
+  return el;
+}
+let textEdit = null;
+function paintTextDialog() {
+  const t = textEdit; if (!t) return;
+  $("textColors").innerHTML = TEXT_COLORS.map((c) =>
+    `<button type="button" data-c="${c}" class="${t.color === c ? "on" : ""}" title="${c}" style="--sc:${c}"></button>`).join("");
+  $("textSize").innerHTML = TEXT_SIZES.concat(TEXT_SIZES.includes(t.pt) ? [] : [t.pt]).sort((a, b) => a - b)
+    .map((n) => `<option value="${n}"${n === t.pt ? " selected" : ""}>${n} pt</option>`).join("");
+  // Vista previa en el cuadro de escritura: color y tamaño como se verán con el zoom actual.
+  const div = document.querySelector(`.page[data-page="${t.p.page}"]`);
+  const px = t.pt * ((div?.getBoundingClientRect().width || 600) / pageBw(t.p.page));
+  const ta = $("textBody");
+  ta.style.color = t.color; ta.style.borderColor = t.color;
+  ta.style.fontSize = Math.max(14, Math.min(40, px)) + "px";
+}
+function openTextDialog(p, c) {
+  if (state.readOnly) { offlineNotice(); return; }
+  textEdit = { p, c, color: c?.color || textPrefs.color, pt: c ? ptOf(c) : textPrefs.pt };
+  $("textDlgTitle").textContent = c ? "Editar cuadro de texto" : "Nuevo cuadro de texto";
+  $("textDlgPage").textContent = `· página ${p.page}`;
+  $("textBody").value = c?.text || "";
+  $("textDelete").hidden = !c;
+  paintTextDialog();
+  $("textDialog").returnValue = "";
+  $("textDialog").showModal();
+  $("textBody").focus();
+}
+$("textColors").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-c]"); if (!b || !textEdit) return;
+  textEdit.color = b.dataset.c; paintTextDialog(); $("textBody").focus();
+});
+$("textSize").addEventListener("change", (e) => { if (textEdit) { textEdit.pt = +e.target.value; paintTextDialog(); } });
+$("textDialog").addEventListener("close", async () => {
+  const t = textEdit; textEdit = null;
+  const v = $("textDialog").returnValue;
+  if (!t || !state.doc) return;
+  const text = $("textBody").value.replace(/\s+$/, "");
+  textPrefs.color = t.color; textPrefs.pt = t.pt;
+  safe(() => localStorage.setItem("visor.texto", JSON.stringify(textPrefs)));
+  const fontSize = +(t.pt * 1000 / pageBw(t.p.page)).toFixed(2);
+  try {
+    if (t.c && (v === "delete" || (v === "ok" && !text.trim()))) {
+      await state.store.remove(t.c.id);
+      state.comments = state.comments.filter((x) => x.id !== t.c.id);
+    } else if (v !== "ok" || !text.trim()) {
+      return;
+    } else if (t.c) {
+      const patch = { text, color: t.color, fontSize };
+      await state.store.update(t.c.id, patch);
+      Object.assign(t.c, patch);
+    } else {
+      setAdding(false);
+      return saveInk({ ...t.p, shape: "text", text, color: t.color, fontSize });
+    }
+    renderList(); drawMarks(); live.notify();
+  } catch (e) { failSave(e); }
+});
+
 // Punto donde va la etiqueta (número + autor) de cada forma.
 function anchorOf(c) {
   const k = shapeOf(c);
@@ -939,11 +1038,12 @@ function anchorOf(c) {
 }
 
 function drawMarks() {
-  document.querySelectorAll(".pin,.who,.area").forEach((p) => p.remove());
+  document.querySelectorAll(".pin,.who,.area,.tbox").forEach((p) => p.remove());
   document.querySelectorAll(".page svg.shapes").forEach((svg) => { svg.innerHTML = ""; });
   for (const c of inks()) {
     const div = document.querySelector(`.page[data-page="${c.page}"]`);
     if (!div) continue;
+    if (c.shape === "text") { div.appendChild(textBox(c)); continue; }
     const g = drawShape(div.querySelector("svg.shapes"), +div.dataset.aspect || 1.414, c, authorColor(c.author));
     g.setAttribute("class", "shape inkmark" + (c.pending ? " pending" : ""));
     g.dataset.id = c.id;
@@ -1133,7 +1233,7 @@ function onPagePointerDown(ev) {
       for (const c of inks()) {
         if (c.page !== page || gone.has(c.id) || !inkHit(c, x, y, r)) continue;
         gone.add(c.id);
-        div.querySelector(`g.inkmark[data-id="${CSS.escape(c.id)}"]`)?.classList.add("erasing");
+        div.querySelector(`.inkmark[data-id="${CSS.escape(c.id)}"]`)?.classList.add("erasing");
       }
     };
     const end = () => {
@@ -1163,6 +1263,7 @@ function onPagePointerDown(ev) {
       return { shape: tool === "highlight" ? "highlight" : "ink", color: colorOf(tool), width: widthOf(tool), x: mx, y: my, w: Math.max(...xs) - mx, h: Math.max(...ys) - my, points: P };
     }
     const kind = tool === "pin" ? "rect" : tool;
+    if (kind === "text") return { shape: "text", color: textPrefs.color, x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
     if (kind === "line" || kind === "arrow") return { shape: kind, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     if (kind === "pen") {
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -1199,6 +1300,15 @@ function onPagePointerDown(ev) {
       saveInk({ page: +div.dataset.page, shape: g.shape, color: g.color, width: g.width, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
         points: P.map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
       preview?.remove();
+      return;
+    }
+    if (tool === "text") {
+      // Cuadro de texto: arrastrar = cuadro de ese tamaño; tocar = cuadro de ancho por defecto.
+      preview?.remove();
+      const tap = g.w * r.width < 24 || g.h * r.height < 12;
+      const w = tap ? Math.min(0.3, 1 - Math.min(x0, 0.95)) : g.w;
+      const box = tap ? { x: Math.min(x0, 1 - w), y: y0, w, h: 0 } : g;
+      openTextDialog({ page: +div.dataset.page, x: round(box.x), y: round(box.y), w: round(box.w), h: round(box.h) });
       return;
     }
     const small = g.shape === "line" || g.shape === "arrow" || g.shape === "pen"
@@ -1276,7 +1386,7 @@ const live = {
   bc: safe(() => new BroadcastChannel("visor-pdf-live")),
   sig: (list) => list.map((c) => `${c.id}|${c.modified || ""}|${c.status}|${c.text}`).sort().join("\n"),
   // No refresca mientras alguien dibuja, escribe o tiene un diálogo abierto.
-  paused: () => !!(state.drawing || state.pending || state.replyTo || $("commentDialog").open ||
+  paused: () => !!(state.drawing || state.pending || state.replyTo || $("commentDialog").open || $("textDialog").open ||
     document.activeElement?.closest?.("#commentList,dialog")),
   notify() { safe(() => this.bc?.postMessage({ docId: state.doc?.id })); },
   async tick() {
