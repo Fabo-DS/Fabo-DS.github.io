@@ -56,6 +56,7 @@ En **API permissions → Add a permission → Microsoft Graph → Delegated perm
 | `Files.ReadWrite.All` | Leer/subir documentos en bibliotecas de SharePoint y OneDrive | Recomendado |
 | `Sites.ReadWrite.All` | Listar sitios y bibliotecas de SharePoint, metadatos, columnas y comentarios del visor PDF | Recomendado |
 | `Sites.Manage.All` | *Opcional:* solo si el visor PDF crea él mismo la lista de comentarios en SharePoint | Recomendado |
+| `Mail.Send` | *Opcional:* botón **Enviar ahora desde mi correo** de Finanzas (`/finanzas/`): manda el resumen de vencimientos desde el correo de quien lo aprieta. Los avisos diarios los manda Power Automate y no lo necesitan | Recomendado |
 
 Y en **Add a permission → SharePoint → Delegated permissions**:
 

@@ -1,0 +1,611 @@
+// Finanzas: facturas de cada centro de costo por estado de pago, pagos confirmados a mano y avisos de vencimiento.
+//
+// Las listas FacturasCC, PagosCC y ConfigFinanzas viven en el sitio de ADMINISTRACIÓN (datos de dinero, CLAUDE.md).
+// Los centros de costo, sus gastos y las cotizaciones se leen con CentrosStore (/centros-costo/datos.js).
+// Sólo entran los administradores y las personas con acceso a finanzas (ConfigFinanzas.Acceso).
+// Los avisos diarios por correo los manda un flujo de Power Automate (AVISOS-POWER-AUTOMATE.md); aquí se ve qué
+// incluye el correo de hoy y se puede mandar a mano desde el correo de quien está conectado.
+// Modo demo: ?demo=1 (datos simulados, nada se guarda); ?demo=1&como=ana entra como una persona de finanzas.
+import { getAuth, demoAuth } from "/sharepoint/auth.js";
+import { GraphLibrary } from "/sharepoint/graph.js";
+import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail } from "/sharepoint/roles.js";
+import { libroExcel, descargar } from "/compartido/excel.js";
+import { centrosConfig, CentrosStore, MockCentrosStore, resumenCentro, fmt } from "/centros-costo/datos.js";
+import { TipoCambio, TipoCambioDemo } from "/centros-costo/tipo-cambio.js";
+import {
+  finConfig, FinanzasStore, MockFinanzasStore, ESTADOS_FACT, CONFIG_VACIA, estadoFactura, textoEstado, montosFactura, vencimientoFactura,
+  facturasDesdeEstadosPago, validarFactura, validarPago, resumenCobranza, resumenCentroFin, pendientes, avisosDelDia, correoResumen,
+  puedeFinanzas, puedeConfigurarAcceso, normalizarCorreos, nombreEP, rutaArchivoFin, fmtCLP, hoyISO,
+} from "./datos.js";
+import { datosDemo, VALORES_DEMO } from "./demo.js";
+
+const $ = (id) => document.getElementById(id);
+const P = new URLSearchParams(location.search);
+const DEMO = P.has("demo");
+const cfg = finConfig();
+const ccCfg = centrosConfig();
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ic = (n) => (window.absIc ? window.absIc(n) : "");
+const fechaNum = (iso) => { const [y, m, d] = String(iso || "").slice(0, 10).split("-"); return y ? `${d}-${m}-${y}` : "—"; };
+const num = (v) => { const s = String(v ?? "").trim(); if (!s) return 0;
+  const limpio = /,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : /^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, "") : s;
+  const n = Number(limpio); return Number.isFinite(n) ? n : 0; };
+const fmtNum = (n, dec = 0) => new Intl.NumberFormat("es-CL", { maximumFractionDigits: dec }).format(Number(n) || 0);
+const m = (n, moneda) => esc(fmt(n, moneda, ccCfg));
+const clp = (n) => esc(fmtCLP(n));
+const opciones = (list, sel, vacio) => (vacio !== undefined ? `<option value="">${esc(vacio)}</option>` : "") + list.map((o) => {
+  const [v, t] = Array.isArray(o) ? o : [o, o];
+  return `<option value="${esc(v)}"${String(v) === String(sel ?? "") ? " selected" : ""}>${esc(t)}</option>`;
+}).join("");
+
+const state = {
+  auth: null, fin: null, cc: null, roles: null, me: null, tc: null, conf: { ...CONFIG_VACIA },
+  facturas: [], pagos: [], centros: [], cots: [], gastos: [],
+  hoy: hoyISO(), filtro: { estado: "pendientes", q: "", centro: "" },
+};
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3500); }
+function banner(msg, error = false) { const b = $("banner"); b.hidden = !msg; b.className = "banner" + (error ? " error" : ""); b.textContent = msg || ""; }
+const centroDe = (id) => state.centros.find((c) => c.id === id) || null;
+const cotDe = (cc) => (cc ? state.cots.find((c) => c.id === cc.cotId) || null : null);
+const est = (f) => estadoFactura(f, state.pagos, state.hoy);
+const claseEstado = { [ESTADOS_FACT.POR_EMITIR]: "por-emitir", [ESTADOS_FACT.EMITIDA]: "emitida", [ESTADOS_FACT.PARCIAL]: "parcial",
+  [ESTADOS_FACT.VENCIDA]: "vencida", [ESTADOS_FACT.PAGADA]: "pagada", [ESTADOS_FACT.ANULADA]: "anulada" };
+const pronto = (e) => e.venceEn !== null && e.venceEn !== undefined && e.venceEn <= state.conf.diasAntes;
+const pill = (e) => `<span class="fpill ${claseEstado[e.estado]}${pronto(e) ? " pronto" : ""}">${esc(textoEstado(e))}</span>`;
+// En tablas: el estado corto y el detalle (días, abono) debajo.
+const detalleEstado = (e) => e.estado === ESTADOS_FACT.VENCIDA ? `hace ${e.diasVencida} día${e.diasVencida === 1 ? "" : "s"}${e.parcial ? ", con abono" : ""}`
+  : e.venceEn === 0 ? "vence hoy" : e.venceEn !== null && e.venceEn !== undefined && e.venceEn <= 7 ? `vence en ${e.venceEn} día${e.venceEn === 1 ? "" : "s"}` : "";
+const pillCorto = (e) => `<span class="fpill ${claseEstado[e.estado]}${pronto(e) ? " pronto" : ""}">${esc(e.estado)}</span>${detalleEstado(e) ? `<span class="sub">${esc(detalleEstado(e))}</span>` : ""}`;
+
+// ---------- navegación ----------
+function ruta() {
+  const h = location.hash.replace(/^#\/?/, "");
+  const [vista, id] = h.split("/");
+  return { vista: vista || "resumen", id: id ? decodeURIComponent(id) : "" };
+}
+window.addEventListener("hashchange", render);
+
+function render() {
+  if (!state.acceso) return;
+  const { vista, id } = ruta();
+  const v = $("view");
+  document.querySelectorAll("#tabs a").forEach((a) => a.setAttribute("aria-current", a.dataset.tab === vista ? "page" : "false"));
+  $("tabs").hidden = vista === "cc";
+  $("head").hidden = vista === "cc";
+  try {
+    v.innerHTML = vista === "cc" ? vistaCentro(id) : vista === "facturas" ? vistaFacturas() : vista === "avisos" ? vistaAvisos() : vistaResumen();
+  } catch (e) { console.error(e); v.innerHTML = `<p class="empty err">${esc(e.message)}</p>`; }
+}
+
+// ---------- resumen ----------
+function vistaResumen() {
+  const r = resumenCobranza(state.facturas, state.pagos, state.hoy);
+  const porEmitir = Object.entries(r.porEmitir).map(([mo, v]) => `<div>${m(v, mo)}</div>`).join("") || "—";
+  const kpi = (val, tit, sub = "", cls = "") => `<div class="kpi ${cls}"><div class="kpi-n kpi-m">${val}</div><div class="kpi-t">${esc(tit)}</div>${sub ? `<div class="kpi-s">${sub}</div>` : ""}</div>`;
+  const ag = [["Al día", r.aging.alDia, ""], ["1 a 30 días", r.aging.d30, "warn"], ["31 a 60 días", r.aging.d60, "bad"], ["61 a 90 días", r.aging.d90, "bad"], ["Más de 90", r.aging.mas90, "bad"]];
+  const max = Math.max(1, ...ag.map((x) => x[1]));
+  const pend = pendientes(state.facturas, state.pagos, state.cots, state.conf, state.hoy);
+  const hoyAv = avisosDelDia(state.facturas, state.pagos, state.cots, state.conf, state.hoy);
+  const sinPlan = state.centros.filter((cc) => (cc.estado || "Activo") === "Activo" && !state.facturas.some((f) => f.centroId === cc.id));
+  return `
+    <div class="kpis kpis-4">
+      ${kpi(clp(r.porCobrar), "Por cobrar", `${r.nPorCobrar} factura${r.nPorCobrar === 1 ? "" : "s"} emitida${r.nPorCobrar === 1 ? "" : "s"} con saldo`)}
+      ${kpi(`<span class="${r.vencido ? "neg" : ""}">${clp(r.vencido)}</span>`, "Vencido", `${r.nVencidas} factura${r.nVencidas === 1 ? "" : "s"} pasada${r.nVencidas === 1 ? "" : "s"} de fecha`)}
+      ${kpi(`<span class="pos">${clp(r.cobrado30)}</span>`, "Cobrado últimos 30 días", "pagos confirmados")}
+      ${kpi(porEmitir, "Por emitir (neto)", `${r.nPorEmitir} estado${r.nPorEmitir === 1 ? "" : "s"} de pago sin factura`)}
+    </div>
+    <div class="cols cc-cols">
+      <section class="card">
+        <div class="card-head"><h2 class="section-title">Antigüedad de lo que falta cobrar</h2></div>
+        <div class="aging">${ag.map(([t, v, c]) => `<div class="ag-row"><span>${t}</span><div class="meter"><div class="t"><div class="f ${c}" style="width:${(v / max * 100).toFixed(1)}%"></div></div></div><span class="num">${clp(v)}</span></div>`).join("")}</div>
+        <p class="note">Saldo de las facturas emitidas según los días desde su vencimiento. Plazo por defecto: ${cfg.plazoPagoDias} días desde la emisión (Ley 21.131).</p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2 class="section-title">Requiere atención</h2><span class="grow"></span><a class="btn sm" href="#/avisos">Correo de hoy: ${hoyAv.length} aviso${hoyAv.length === 1 ? "" : "s"}</a></div>
+        ${pend.length ? `<ul class="alertas">${pend.slice(0, 12).map(filaPendiente).join("")}</ul>` : '<p class="empty">Nada vencido ni por vencer.</p>'}
+      </section>
+    </div>
+    ${sinPlan.length ? `<section class="card mt">
+      <div class="card-head"><h2 class="section-title">Centros sin facturas preparadas</h2></div>
+      <ul class="alertas">${sinPlan.map((cc) => { const eps = facturasDesdeEstadosPago(cc, cotDe(cc));
+        return `<li class="alerta" data-nivel="proxima"><span class="punto"></span><a class="al-txt" href="#/cc/${esc(cc.id)}"><b>${esc(cc.codigo)} · ${esc(cc.nombre || "")}</b>
+          <span class="muted">${esc(cc.clienteNombre || "")} · ${eps.length === 1 && !eps[0].numeroEP ? "sin estados de pago: una factura por el proyecto completo" : `${eps.length} estados de pago en la oferta`}</span></a>
+          <button type="button" class="btn sm" data-preparar="${esc(cc.id)}">Preparar facturas</button></li>`; }).join("")}</ul>
+    </section>` : ""}`;
+}
+function filaPendiente(a) {
+  const href = a.tipo === "factura" ? `#/cc/${encodeURIComponent(a.ref.centroId)}` : `/cotizaciones/#/cotizacion/${encodeURIComponent(a.ref.id)}`;
+  return `<li class="alerta" data-nivel="${a.nivel === "vencida" ? "vencida" : "hoy"}"><span class="punto"></span>
+    <a class="al-txt" href="${href}"><b>${esc(a.titulo)}</b><span class="muted">${esc(a.detalle)}</span></a>
+    <span class="al-cuando">${a.monto ? m(a.monto, a.moneda) : ""}</span></li>`;
+}
+
+// ---------- facturas ----------
+const FILTROS = [["pendientes", "Por cobrar"], ["vencidas", "Vencidas"], ["emitir", "Por emitir"], ["pagadas", "Pagadas"], ["", "Todas"]];
+function pasaFiltro(f, k) {
+  const e = est(f).estado;
+  if (k === "pendientes") return [ESTADOS_FACT.EMITIDA, ESTADOS_FACT.PARCIAL, ESTADOS_FACT.VENCIDA].includes(e);
+  if (k === "vencidas") return e === ESTADOS_FACT.VENCIDA;
+  if (k === "emitir") return e === ESTADOS_FACT.POR_EMITIR;
+  if (k === "pagadas") return e === ESTADOS_FACT.PAGADA;
+  return true;
+}
+const ordenFact = (a, b) => String(a.centro).localeCompare(String(b.centro)) || (a.numeroEP || 0) - (b.numeroEP || 0) || String(a.fechaEmision || "9").localeCompare(String(b.fechaEmision || "9"));
+function facturasFiltradas() {
+  const f = state.filtro, q = f.q.trim().toLowerCase();
+  return state.facturas.filter((x) => pasaFiltro(x, f.estado)).filter((x) => !f.centro || x.centroId === f.centro)
+    .filter((x) => !q || [x.folio, x.centro, x.centroNombre, x.cliente, x.estadoPago].some((s) => String(s || "").toLowerCase().includes(q))).sort(ordenFact);
+}
+function tablaFacturas(lista, { conCentro = true } = {}) {
+  if (!lista.length) return "";
+  const filas = lista.map((f) => { const e = est(f), cc = centroDe(f.centroId);
+    const acc = e.estado === ESTADOS_FACT.POR_EMITIR ? `<button type="button" class="btn sm" data-emitir="${esc(f.id)}">Emitir</button>`
+      : e.saldo > 0 ? `<button type="button" class="btn sm primary" data-pagar="${esc(f.id)}">Registrar pago</button>`
+      : e.pagado ? `<button type="button" class="btn sm ghost" data-pagar="${esc(f.id)}">Ver pagos</button>` : "";
+    return `<tr data-factura="${esc(f.id)}">
+      <td class="c-tit" data-label="Factura">${f.folio ? `<b>N° ${esc(f.folio)}</b>` : '<span class="muted">Sin emitir</span>'}${f.pdf?.url ? ` <a class="adj" href="${esc(f.pdf.url)}" target="_blank" rel="noopener">${ic("link")} PDF</a>` : ""}</td>
+      ${conCentro ? `<td class="c-cc" data-label="Centro"><a href="#/cc/${esc(f.centroId)}"><b>${esc(f.centro)}</b></a><span class="muted">${esc(f.cliente || cc?.clienteNombre || "")}</span></td>` : ""}
+      <td class="c-ep" data-label="Estado de pago">${esc(nombreEP(f))}${f.porcentaje ? ` <span class="muted">${esc(fmtNum(f.porcentaje, 2))} %</span>` : ""}</td>
+      <td class="c-fecha" data-label="Emisión">${esc(fechaNum(f.fechaEmision))}</td>
+      <td class="c-fecha" data-label="Vence">${esc(fechaNum(e.vence))}</td>
+      <td class="num" data-label="Total">${f.folio ? clp(f.total) : `<span class="muted">${m(f.netoCentro, f.moneda)} neto</span>`}</td>
+      <td class="num" data-label="Saldo">${f.folio && e.estado !== ESTADOS_FACT.ANULADA ? clp(e.saldo) : "—"}</td>
+      <td class="c-est" data-label="Estado">${pillCorto(e)}</td>
+      <td class="c-act">${acc}</td></tr>`; }).join("");
+  return `<div class="table-wrap"><table class="grid cots facturas"><thead><tr><th>Factura</th>${conCentro ? "<th>Centro</th>" : ""}<th>Estado de pago</th><th>Emisión</th><th>Vence</th>
+    <th class="num">Total</th><th class="num">Saldo</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>`;
+}
+function vistaFacturas() {
+  const f = state.filtro, lista = facturasFiltradas();
+  const seg = FILTROS.map(([v, t]) => `<button type="button" role="radio" data-estado="${v}" aria-checked="${f.estado === v}">${t} <span class="muted">${state.facturas.filter((x) => pasaFiltro(x, v)).length}</span></button>`).join("");
+  const centros = state.centros.map((c) => [c.id, `${c.codigo} · ${c.nombre || ""}`]);
+  return `
+    <div class="filters">
+      <div class="seg" role="radiogroup" aria-label="Estado" id="segEstado">${seg}</div>
+      <label class="search">${ic("search")}<input id="fQ" type="search" placeholder="Buscar folio, centro o cliente" value="${esc(f.q)}" aria-label="Buscar"></label>
+      <select id="fCentro" aria-label="Centro de costo">${opciones(centros, f.centro, "Todos los centros")}</select>
+      <button type="button" class="btn" id="btnExcel">${ic("download")} Exportar a Excel</button>
+      <button type="button" class="btn primary" id="btnNueva">${ic("plus")} Nueva factura</button>
+    </div>
+    ${tablaFacturas(lista) || `<div class="empty">${state.facturas.length ? "No hay facturas con ese filtro." : "Aún no hay facturas. Ábrelas desde un centro de costo con “Preparar facturas”, o con “Nueva factura”."}</div>`}
+    <p class="note">“Vencida” la pone la plataforma sola cuando pasa la fecha de vencimiento y queda saldo. Cada pago se confirma a mano al verlo en el banco.</p>`;
+}
+async function exportar() {
+  const filas = [["Centro", "Proyecto", "Cliente", "Estado de pago", "%", "Folio", "Emisión", "Vence", "Neto", "IVA", "Total", "Pagado", "Saldo", "Estado", "Días vencida"],
+    ...facturasFiltradas().map((f) => { const e = est(f);
+      return [f.centro, f.centroNombre || centroDe(f.centroId)?.nombre || "", f.cliente, nombreEP(f), f.porcentaje || "", f.folio || "", fechaNum(f.fechaEmision), fechaNum(e.vence),
+        f.neto || "", f.iva || "", f.total || "", e.pagado, e.saldo, e.estado, e.diasVencida || ""]; })];
+  try { descargar(await libroExcel(filas, "Facturas"), `Facturas_${state.hoy}.xlsx`); } catch (e) { banner("No se pudo exportar: " + e.message, true); }
+}
+
+// ---------- centro ----------
+function vistaCentro(id) {
+  const cc = centroDe(id);
+  if (!cc) return `<p class="empty">No encontré ese centro de costo. <a href="#/resumen">Volver</a></p>`;
+  const rc = resumenCentro(cc, state.gastos, cotDe(cc), ccCfg);
+  const r = resumenCentroFin(cc, state.facturas, state.pagos, { hoy: state.hoy, gastadoCLP: rc.gastadoCLP });
+  const propias = state.facturas.filter((f) => f.centroId === cc.id).sort(ordenFact);
+  const pctCobrado = r.facturado ? r.pctFacturado * r.cobrado / r.facturado : 0;
+  const fila = (t, v, cls = "") => `<div class="row ${cls}"><span>${t}</span><span>${v}</span></div>`;
+  const eps = facturasDesdeEstadosPago(cc, cotDe(cc));
+  return `
+    <div class="ed-head cc-head">
+      <a class="btn ghost sm" href="#/facturas">${ic("arrow-left")} Facturas</a>
+      <div class="ed-title"><h1>${esc(cc.codigo)} <span class="muted">· ${esc(cc.nombre || "")}</span></h1>
+        <p class="muted">${esc(cc.clienteNombre || "")}${cc.oc ? ` · ${esc(cc.oc)}` : ""} · Adjudicado ${m(cc.monto, cc.moneda)} neto</p></div>
+      <div class="cc-acts">
+        <a class="btn" href="/centros-costo/#/cc/${encodeURIComponent(cc.id)}">${ic("file-text")}<span class="lbl"> Gastos y utilidad</span></a>
+        ${propias.length ? "" : `<button type="button" class="btn" data-preparar="${esc(cc.id)}">Preparar facturas</button>`}
+        <button type="button" class="btn primary" data-nueva-cc="${esc(cc.id)}">${ic("plus")} Agregar factura</button>
+      </div>
+    </div>
+    <div class="cols cc-cols">
+      <section class="card">
+        <div class="card-head"><h2 class="section-title">Facturado y cobrado</h2></div>
+        <div class="meter fin"><div class="t"><div class="f cobrado" style="width:${pctCobrado.toFixed(1)}%"></div><div class="f facturado" style="width:${(r.pctFacturado - pctCobrado).toFixed(1)}%"></div></div></div>
+        <div class="legend"><span><i class="cobrado"></i>Cobrado</span><span><i class="facturado"></i>Facturado sin cobrar</span><span><i></i>Por facturar ${esc(fmtNum(r.pctPorFacturar, 1))} %</span></div>
+        <div class="wf">
+          ${fila(`Facturado <span class="muted">(${esc(fmtNum(r.pctFacturado, 1))} % de lo adjudicado)</span>`, clp(r.facturado))}
+          ${fila("Cobrado", `<span class="pos">${clp(r.cobrado)}</span>`)}
+          ${fila("Por cobrar", clp(r.saldo))}
+          ${r.vencido ? fila("De eso, vencido", `<span class="neg">${clp(r.vencido)}</span>`) : ""}
+          ${fila(`Caja del proyecto <span class="muted">(cobrado − gastado ${clp(rc.gastadoCLP)})</span>`, `<span class="${r.caja < 0 ? "neg" : "pos"}">${r.caja < 0 ? "− " : ""}${clp(Math.abs(r.caja))}</span>`, "tot")}
+        </div>
+        <p class="note">Montos en pesos, como se emiten las facturas. La caja muestra si el proyecto ya se financia con lo cobrado.</p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2 class="section-title">Estados de pago de la oferta</h2></div>
+        <ul class="por-cat">${eps.map((x) => `<li><span>${esc(nombreEP(x))}</span><b>${esc(fmtNum(x.porcentaje, 2))} % · ${m(x.netoCentro, x.moneda)}</b></li>`).join("")}</ul>
+        <p class="note">${eps.length === 1 && !eps[0].numeroEP ? "La oferta no tiene estados de pago: se factura el proyecto completo." : "Salen de la columna Pago % de la oferta ganada, sobre el monto adjudicado."}</p>
+      </section>
+    </div>
+    <section class="card mt">
+      <div class="card-head"><h2 class="section-title">Facturas</h2></div>
+      ${tablaFacturas(propias, { conCentro: false }) || '<p class="empty">Aún no hay facturas de este centro. Usa “Preparar facturas” para crearlas desde los estados de pago.</p>'}
+    </section>`;
+}
+async function preparar(ccId, btn) {
+  const cc = centroDe(ccId); if (!cc) return;
+  if (state.facturas.some((f) => f.centroId === cc.id)) { toast("Este centro ya tiene facturas."); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const nuevas = facturasDesdeEstadosPago(cc, cotDe(cc)).map((f) => ({ ...f, plazoDias: cfg.plazoPagoDias, ivaPct: cfg.iva, creadoPor: state.me.email }));
+    for (const f of nuevas) state.facturas.push(await state.fin.guardarFactura(validarFactura(f, state.facturas, state.hoy), state.pagos, state.hoy));
+    render(); toast(`${nuevas.length} factura${nuevas.length === 1 ? "" : "s"} por emitir en ${cc.codigo}.`);
+  } catch (e) { if (btn) btn.disabled = false; banner("No se pudieron preparar las facturas: " + e.message, true); }
+}
+
+// ---------- diálogo de factura ----------
+let edit = null;
+function abrirFactura(f = null, { emitir = false, ccId = "" } = {}) {
+  const d = f ? { ...f } : { centroId: ccId, estadoPago: "", porcentaje: "", netoCentro: "", plazoDias: cfg.plazoPagoDias, ivaPct: cfg.iva };
+  edit = { f, d };
+  const cc = centroDe(d.centroId);
+  const e = f ? est(f) : null;
+  const centros = state.centros.map((c) => [c.id, `${c.codigo} · ${c.nombre || ""}`]);
+  const emision = d.fechaEmision || (emitir ? state.hoy : "");
+  $("dlgFacturaT").textContent = f ? (f.folio ? `Factura N° ${f.folio}` : `Emitir ${nombreEP(f)}`) : "Nueva factura";
+  $("btnQuitarFactura").hidden = !f || !!f.folio || state.pagos.some((p) => p.facturaId === f.id);
+  $("btnAnular").hidden = !f || !f.folio || !!f.anulada || e?.pagado > 0;
+  $("facturaBody").innerHTML = `
+    ${f?.anulada ? `<p class="banner error">Anulada${f.motivoAnulacion ? `: ${esc(f.motivoAnulacion)}` : ""}.</p>` : ""}
+    <div class="g3">
+      <label class="span2">Centro de costo<select name="centroId"${f ? " disabled" : ""} required>${opciones(centros, d.centroId, "Elige el centro")}</select></label>
+      <label>Plazo de pago (días)<input name="plazoDias" inputmode="numeric" value="${esc(d.plazoDias ?? cfg.plazoPagoDias)}"></label>
+      <label class="span2">Estado de pago<input name="estadoPago" value="${esc(d.estadoPago)}" placeholder="Anticipo, EP 2, Proyecto completo…" required></label>
+      <label>% de lo adjudicado<input name="porcentaje" inputmode="decimal" value="${esc(d.porcentaje === "" ? "" : fmtNum(d.porcentaje, 2))}"></label>
+    </div>
+    <p class="note" id="notaCentro"></p>
+    <h3 class="sub-title">Factura emitida</h3>
+    <p class="note">Déjalo vacío mientras no se emita: queda “Por emitir”.</p>
+    <div class="g3">
+      <label>Folio (N° SII)<input name="folio" inputmode="numeric" value="${esc(d.folio || "")}" placeholder="1234"></label>
+      <label>Fecha de emisión<input type="date" name="fechaEmision" value="${esc(emision)}" max="${esc(state.hoy)}"></label>
+      <label>Vence<input name="vence" readonly tabindex="-1" value=""></label>
+      <label>Neto en pesos<input name="neto" inputmode="decimal" value="${esc(d.neto ? fmtNum(d.neto) : "")}" placeholder="0"></label>
+      <label>IVA %<input name="ivaPct" inputmode="decimal" value="${esc(d.ivaPct ?? cfg.iva)}"></label>
+      <label>Total<input name="total" readonly tabindex="-1" value=""></label>
+    </div>
+    <p class="equiv" id="equivF" aria-live="polite"></p>
+    <label>PDF de la factura (opcional)<input type="file" name="pdf" accept=".pdf,image/*,.xml"></label>
+    ${d.pdf?.url ? `<p class="note">Actual: <a href="${esc(d.pdf.url)}" target="_blank" rel="noopener">${esc(d.pdf.nombre || "ver")}</a>. Si eliges otro, se reemplaza.</p>` : ""}
+    <label>Nota<input name="nota" value="${esc(d.nota || "")}" placeholder="OC del cliente, HES, observaciones…"></label>
+    <p class="note err" id="facturaMsg" role="status"></p>`;
+  const form = $("formFactura");
+  if (d.neto) form.elements.neto.dataset.manual = "1";
+  const calc = async (traerValor = false) => {
+    const c = centroDe(form.elements.centroId.value);
+    const pct = num(form.elements.porcentaje.value);
+    $("notaCentro").textContent = c ? `${c.clienteNombre || ""} · adjudicado ${fmt(c.monto, c.moneda, ccCfg)} neto${pct ? ` · ${fmtNum(pct, 2)} % = ${fmt(c.monto * pct / 100, c.moneda, ccCfg)}` : ""}` : "";
+    const fe = form.elements.fechaEmision.value;
+    form.elements.vence.value = fe ? fechaNum(vencimientoFactura(fe, num(form.elements.plazoDias.value))) : "";
+    // Neto en pesos: lo que corresponde al % en la moneda del centro, al valor del día de emisión (se puede corregir).
+    if (traerValor && c && fe && pct && !form.elements.neto.dataset.manual) {
+      let valor = 1;
+      if (c.moneda !== "CLP") { const v = await state.tc.valor(c.moneda, fe).catch(() => null); valor = v?.valor || 0; edit.valor = v; }
+      if (valor) form.elements.neto.value = fmtNum(Math.round(c.monto * pct / 100 * valor));
+      $("equivF").textContent = c.moneda === "CLP" ? "" : valor ? `${fmt(c.monto * pct / 100, c.moneda, ccCfg)} × $ ${fmtNum(valor, 2)} (${c.moneda} del ${fechaNum(edit.valor?.fecha || fe)}). Corrígelo si la factura dice otra cosa.` : `No pude leer el valor ${c.moneda} del día: escribe el neto en pesos.`;
+    }
+    const mt = montosFactura(num(form.elements.neto.value), num(form.elements.ivaPct.value));
+    form.elements.total.value = mt.neto ? `$ ${fmtNum(mt.total)} (IVA $ ${fmtNum(mt.iva)})` : "";
+  };
+  form.oninput = (ev) => { if (ev.target.name === "neto") ev.target.dataset.manual = "1"; calc(); };
+  form.onchange = (ev) => { if (["fechaEmision", "centroId", "porcentaje"].includes(ev.target.name)) calc(true); };
+  form.onsubmit = (ev) => { ev.preventDefault(); guardarFactura(); };
+  calc(true);
+  $("dlgFactura").showModal();
+  (emitir ? form.elements.folio : form.elements.estadoPago).focus();
+}
+async function guardarFactura() {
+  const form = $("formFactura"), msg = $("facturaMsg"), btn = form.querySelector("[type=submit]");
+  const { f } = edit;
+  msg.textContent = "";
+  try {
+    const cc = centroDe(f?.centroId || form.elements.centroId.value);
+    if (!cc) throw new Error("Elige el centro de costo.");
+    const pct = num(form.elements.porcentaje.value), folio = form.elements.folio.value.trim(), fe = form.elements.fechaEmision.value;
+    const emitida = !!(folio || fe);
+    const mt = montosFactura(num(form.elements.neto.value), num(form.elements.ivaPct.value));
+    let datos = { ...(f || {}), centroId: cc.id, centro: cc.codigo, centroNombre: cc.nombre || "", cliente: cc.clienteNombre || "", moneda: cc.moneda, jefe: cc.jefe || "",
+      estadoPago: form.elements.estadoPago.value, porcentaje: pct, netoCentro: f?.netoCentro && pct === f.porcentaje ? f.netoCentro : (Number(cc.monto) || 0) * pct / 100,
+      plazoDias: num(form.elements.plazoDias.value), ivaPct: num(form.elements.ivaPct.value), nota: form.elements.nota.value.trim(),
+      folio: emitida ? folio : "", fechaEmision: emitida ? fe : "", fechaVencimiento: emitida ? vencimientoFactura(fe, num(form.elements.plazoDias.value)) : "",
+      ...(emitida ? mt : { neto: 0, iva: 0, total: 0 }) };
+    if (!f) datos.numeroEP = 0;
+    if (emitida && edit.valor) datos.valorMoneda = edit.valor.valor;
+    if (emitida && !f?.folio) Object.assign(datos, { emitidaPor: state.me.email, emitidaNombre: state.me.name });
+    datos = validarFactura(datos, state.facturas, state.hoy);
+    btn.disabled = true;
+    const archivo = form.elements.pdf.files[0];
+    if (archivo) {
+      msg.className = "note"; msg.textContent = "Subiendo el PDF…";
+      const sub = await state.cc.subirArchivo(rutaArchivoFin(cc, cfg.carpetaFacturas, `${folio ? `Factura ${folio} ` : ""}${archivo.name}`, ccCfg.centrosCosto.carpetaSitio), archivo);
+      datos.pdf = { nombre: archivo.name, url: sub.webUrl };
+    }
+    msg.className = "note"; msg.textContent = "Guardando…";
+    const g = await state.fin.guardarFactura(datos, state.pagos, state.hoy);
+    state.facturas = state.facturas.filter((x) => x.id !== g.id).concat(g);
+    $("dlgFactura").close(); render();
+    toast(emitida && !f?.folio ? `Factura N° ${folio} emitida.` : "Factura guardada.");
+  } catch (e) { msg.className = "note err"; msg.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+async function quitarFactura() {
+  const { f } = edit;
+  if (!f || !confirm(`¿Eliminar “${nombreEP(f)}” de ${f.centro}? Sólo se eliminan facturas sin emitir.`)) return;
+  try { await state.fin.quitarFactura(f.id); state.facturas = state.facturas.filter((x) => x.id !== f.id); $("dlgFactura").close(); render(); toast("Eliminada."); }
+  catch (e) { $("facturaMsg").textContent = e.message; }
+}
+async function anular() {
+  const { f } = edit;
+  const motivo = prompt(`¿Por qué se anula la factura N° ${f.folio}? (por ejemplo: nota de crédito N° …)`);
+  if (motivo === null) return;
+  try {
+    const g = await state.fin.guardarFactura({ ...f, anulada: true, motivoAnulacion: motivo.trim(), anuladaPor: state.me.email, fechaAnulacion: state.hoy }, state.pagos, state.hoy);
+    state.facturas = state.facturas.map((x) => (x.id === g.id ? g : x)); $("dlgFactura").close(); render(); toast(`Factura N° ${f.folio} anulada.`);
+  } catch (e) { $("facturaMsg").textContent = e.message; }
+}
+
+// ---------- diálogo de pago ----------
+let pagoEdit = null;
+function abrirPago(f) {
+  pagoEdit = { f };
+  const e = est(f), cc = centroDe(f.centroId);
+  const propios = state.pagos.filter((p) => p.facturaId === f.id).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+  $("dlgPagoT").textContent = `Factura N° ${f.folio} · ${f.centro}`;
+  const puedePagar = e.saldo > 0;
+  $("formPago").querySelector("[type=submit]").hidden = !puedePagar;
+  $("pagoBody").innerHTML = `
+    <div class="wf">
+      <div class="row"><span>${esc(nombreEP(f))} · ${esc(f.cliente || cc?.clienteNombre || "")}</span><span>${pill(e)}</span></div>
+      <div class="row"><span>Total de la factura <span class="muted">(vence ${esc(fechaNum(e.vence))})</span></span><span>${clp(f.total)}</span></div>
+      <div class="row"><span>Pagado</span><span>${clp(e.pagado)}</span></div>
+      <div class="row tot"><span>Saldo</span><span>${clp(e.saldo)}</span></div>
+    </div>
+    ${propios.length ? `<table class="items"><thead><tr><th>Fecha</th><th>Medio y referencia</th><th class="num">Monto</th><th><span class="sr">Quitar</span></th></tr></thead><tbody>
+      ${propios.map((p) => `<tr><td>${esc(fechaNum(p.fecha))}</td><td>${esc(p.medio)}${p.referencia ? ` · ${esc(p.referencia)}` : ""}${p.comprobante?.url ? ` · <a href="${esc(p.comprobante.url)}" target="_blank" rel="noopener">comprobante</a>` : ""}
+        <span class="muted cant">Confirmó ${esc(p.confirmadoNombre || p.confirmadoPor || "")}</span></td><td class="num">${clp(p.monto)}</td>
+        <td><button type="button" class="icon-btn" data-quitar-pago="${esc(p.id)}" aria-label="Quitar pago" title="Quitar">${ic("trash")}</button></td></tr>`).join("")}</tbody></table>` : ""}
+    ${puedePagar ? `<h3 class="sub-title">Nuevo pago</h3>
+    <div class="g3">
+      <label>Fecha del abono<input type="date" name="fecha" value="${esc(state.hoy)}" max="${esc(state.hoy)}" required></label>
+      <label>Monto recibido ($)<input name="monto" inputmode="decimal" value="${esc(fmtNum(e.saldo))}" required></label>
+      <label>Medio<select name="medio">${opciones(cfg.medios, cfg.medios[0])}</select></label>
+      <label class="span2">Referencia o N° de operación<input name="referencia" placeholder="004512338"></label>
+      <label>Comprobante (opcional)<input type="file" name="comprobante" accept=".pdf,image/*"></label>
+    </div>
+    <label>Nota<input name="nota" placeholder="Opcional"></label>
+    <label class="check"><input type="checkbox" name="verificado"> Verifiqué el abono en la cartola del banco</label>
+    <p class="note">Queda registrado quién confirmó el pago y cuándo.</p>` : '<p class="note">La factura no tiene saldo pendiente.</p>'}
+    <p class="note err" id="pagoMsg" role="status"></p>`;
+  $("formPago").onsubmit = (ev) => { ev.preventDefault(); guardarPago(); };
+  $("dlgPago").showModal();
+}
+async function actualizarColumnasFactura(f) {
+  const g = await state.fin.guardarFactura(f, state.pagos, state.hoy);
+  state.facturas = state.facturas.map((x) => (x.id === g.id ? g : x));
+}
+async function guardarPago() {
+  const form = $("formPago"), msg = $("pagoMsg"), btn = form.querySelector("[type=submit]"), { f } = pagoEdit;
+  msg.textContent = "";
+  try {
+    let p = { facturaId: f.id, folio: f.folio, centroId: f.centroId, centro: f.centro, fecha: form.elements.fecha.value, monto: num(form.elements.monto.value),
+      medio: form.elements.medio.value, referencia: form.elements.referencia.value, nota: form.elements.nota.value.trim(), verificado: form.elements.verificado.checked,
+      confirmadoPor: state.me.email, confirmadoNombre: state.me.name, fechaConfirmacion: new Date().toISOString() };
+    p = validarPago(p, f, state.pagos, state.hoy);
+    btn.disabled = true;
+    const archivo = form.elements.comprobante.files[0];
+    if (archivo) {
+      msg.className = "note"; msg.textContent = "Subiendo el comprobante…";
+      const cc = centroDe(f.centroId) || { codigo: f.centro, nombre: f.centroNombre };
+      const sub = await state.cc.subirArchivo(rutaArchivoFin(cc, cfg.carpetaPagos, `${p.fecha} Factura ${f.folio} ${archivo.name}`, ccCfg.centrosCosto.carpetaSitio), archivo);
+      p.comprobante = { nombre: archivo.name, url: sub.webUrl };
+    }
+    msg.className = "note"; msg.textContent = "Guardando…";
+    const g = await state.fin.guardarPago(p);
+    state.pagos.push(g);
+    await actualizarColumnasFactura(f).catch((e) => console.warn("No se actualizó el saldo de la factura", e));
+    $("dlgPago").close(); render();
+    const e = est(f);
+    toast(e.saldo ? `Pago registrado. Saldo ${fmtCLP(e.saldo)}.` : `Factura N° ${f.folio} pagada.`);
+  } catch (e) { msg.className = "note err"; msg.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+async function quitarPago(id) {
+  const p = state.pagos.find((x) => x.id === id), { f } = pagoEdit;
+  if (!p || !confirm(`¿Quitar el pago de ${fmtCLP(p.monto)} del ${fechaNum(p.fecha)}? La factura vuelve a tener ese saldo.`)) return;
+  try {
+    await state.fin.quitarPago(id); state.pagos = state.pagos.filter((x) => x.id !== id);
+    await actualizarColumnasFactura(f).catch((e) => console.warn(e));
+    render(); abrirPago(state.facturas.find((x) => x.id === f.id) || f); toast("Pago quitado.");
+  } catch (e) { $("pagoMsg").textContent = e.message; }
+}
+
+// ---------- avisos y acceso ----------
+function vistaAvisos() {
+  const c = state.conf, admin = puedeConfigurarAcceso(state.me);
+  const av = avisosDelDia(state.facturas, state.pagos, state.cots, c, state.hoy);
+  const correo = correoResumen(av, { hoy: state.hoy, fmt: (n, mo) => fmt(n, mo, ccCfg) });
+  return `
+    <div class="cols cc-cols">
+      <section class="card">
+        <div class="card-head"><h2 class="section-title">Avisos por correo</h2></div>
+        <form id="formAvisos" class="avisos-form" autocomplete="off">
+          <label>Destinatarios<textarea name="destinatarios" rows="2" placeholder="correo@abscontrol.cl; otro@abscontrol.cl">${esc((c.destinatarios || []).join("; "))}</textarea></label>
+          <div class="g2">
+            <label>Avisar antes de vencer (días)<input name="diasAntes" inputmode="numeric" value="${esc(c.diasAntes)}"></label>
+            <label>Repetir lo vencido cada (días)<input name="repetirCadaDias" inputmode="numeric" value="${esc(c.repetirCadaDias)}"></label>
+          </div>
+          <label class="check"><input type="checkbox" name="avisarFacturas"${c.avisarFacturas !== false ? " checked" : ""}> Facturas vencidas y por vencer</label>
+          <label class="check"><input type="checkbox" name="avisarCotizaciones"${c.avisarCotizaciones !== false ? " checked" : ""}> Ofertas enviadas o en negociación con la validez vencida</label>
+          <label class="check"><input type="checkbox" name="copiarJefe"${c.copiarJefe ? " checked" : ""}> Copiar al jefe de proyecto del centro</label>
+          <h3 class="sub-title">Quién entra a Finanzas</h3>
+          <p class="note">Los administradores de la plataforma siempre entran. Agrega aquí a las personas de finanzas.${admin ? "" : " Sólo un administrador puede cambiarlo."}</p>
+          <label>Correos con acceso<textarea name="acceso" rows="2"${admin ? "" : " readonly"} placeholder="correo@abscontrol.cl">${esc((c.acceso || []).join("; "))}</textarea></label>
+          <p class="note">Además, cada una necesita permiso de edición en las listas ${esc(Object.values(cfg.listas).join(", "))} del sitio ${esc(state.fin.location)}.</p>
+          <div class="bar-fin"><span class="note err" id="avisosMsg" role="status"></span><span class="grow"></span><button type="submit" class="btn primary">Guardar</button></div>
+        </form>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2 class="section-title">Correo de hoy</h2><span class="grow"></span>
+          <button type="button" class="btn sm" id="btnEnviar"${av.length && c.destinatarios?.length ? "" : " disabled"}>Enviar ahora desde mi correo</button></div>
+        <div class="mail">
+          <div class="mail-h"><span><b>Para:</b> ${esc((c.destinatarios || []).join("; ") || "(sin destinatarios)")}</span><span><b>Asunto:</b> ${esc(correo.asunto)}</span></div>
+          <div class="mail-b">${av.length ? correo.html : '<p class="muted">Hoy no hay nada que avisar: el flujo no envía correo.</p>'}</div>
+        </div>
+        <p class="note">El correo lo envía todos los días un flujo de Power Automate desde la cuenta de finanzas, con estas mismas reglas: lo vencido se avisa el día siguiente al vencimiento y luego cada ${esc(c.repetirCadaDias)} días; lo que vence, ${esc(c.diasAntes)} días antes. Ver <a href="/finanzas/AVISOS-POWER-AUTOMATE.md" target="_blank" rel="noopener">cómo se configura el flujo</a>.</p>
+      </section>
+    </div>`;
+}
+async function guardarAvisos(form) {
+  const msg = $("avisosMsg"), btn = form.querySelector("[type=submit]");
+  msg.textContent = "";
+  try {
+    const entero = (v, def) => { const n = Math.round(num(v)); return n >= 0 ? n : def; };
+    const c = { ...state.conf, destinatarios: normalizarCorreos(form.elements.destinatarios.value),
+      diasAntes: entero(form.elements.diasAntes.value, 3), repetirCadaDias: entero(form.elements.repetirCadaDias.value, 7),
+      avisarFacturas: form.elements.avisarFacturas.checked, avisarCotizaciones: form.elements.avisarCotizaciones.checked, copiarJefe: form.elements.copiarJefe.checked,
+      modificadoPor: state.me.email, modificado: new Date().toISOString() };
+    if (puedeConfigurarAcceso(state.me)) c.acceso = normalizarCorreos(form.elements.acceso.value);
+    btn.disabled = true;
+    state.conf = await state.fin.guardarConfig(c);
+    render(); toast("Avisos guardados.");
+  } catch (e) { msg.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+// Envía el resumen de hoy desde el correo de quien está conectado (Microsoft Graph, permiso Mail.Send).
+async function enviarAhora(btn) {
+  const c = state.conf, av = avisosDelDia(state.facturas, state.pagos, state.cots, c, state.hoy);
+  if (!av.length) return;
+  const correo = correoResumen(av, { hoy: state.hoy, fmt: (n, mo) => fmt(n, mo, ccCfg) });
+  if (!confirm(`¿Enviar “${correo.asunto}” a ${c.destinatarios.join(", ")} desde ${state.me.email}?`)) return;
+  if (DEMO) { toast("Modo demostración: no se envía ningún correo."); return; }
+  btn.disabled = true;
+  try {
+    const cc = c.copiarJefe ? [...new Set(av.map((a) => a.ref?.jefe).filter(Boolean).map(normEmail))].filter((x) => !c.destinatarios.includes(x)) : [];
+    const token = await state.auth.getToken(["Mail.Send"]);
+    const r = await fetch("https://graph.microsoft.com/v1.0/me/sendMail", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: { subject: correo.asunto, body: { contentType: "HTML", content: correo.html },
+        toRecipients: c.destinatarios.map((address) => ({ emailAddress: { address } })), ccRecipients: cc.map((address) => ({ emailAddress: { address } })) }, saveToSentItems: true }) });
+    if (!r.ok) throw new Error(r.status === 403 ? "falta el permiso Mail.Send en la app de Entra ID (ver AVISOS-POWER-AUTOMATE.md)" : `Graph ${r.status}`);
+    toast("Correo enviado.");
+  } catch (e) { banner("No se pudo enviar el correo: " + e.message, true); }
+  finally { btn.disabled = false; }
+}
+
+// ---------- inicio ----------
+function renderSetup(estado) {
+  const partes = [];
+  const faltan = Object.entries(estado).filter(([, s]) => s === "missing").map(([k]) => cfg.listas[k]);
+  if (faltan.length) partes.push(state.me.role === "Administrador"
+    ? `<div class="setup-row"><div><b>Primera vez: faltan las listas de finanzas</b> (${esc(faltan.join(", "))}) en ${esc(state.fin.location)}. Hace falta ser propietario del sitio.</div>
+       <button class="btn primary" type="button" data-setup="crear">Crear listas</button></div>`
+    : `<div class="setup-row">Aún no están las listas de finanzas. Un administrador debe entrar aquí para crearlas.</div>`);
+  for (const x of state.fin.columnasFaltan()) partes.push(`<div class="setup-row err">A la lista <b>${esc(x.lista)}</b> le faltan columnas (${x.columnas.map(esc).join(", ")}). Un propietario del sitio debe entrar a esta página.</div>`);
+  for (const k of Object.keys(estado)) if (estado[k] === "error") partes.push(`<div class="setup-row err">No se pudo leer la lista ${esc(cfg.listas[k])}: ${esc(state.fin.error(k))}</div>`);
+  $("setup").innerHTML = partes.join(""); $("setup").hidden = !partes.length;
+}
+// Guarda en SharePoint el estado calculado de las facturas que cambiaron solas (por ejemplo, las que vencieron),
+// para que la lista y el flujo de avisos lo vean igual que la app.
+async function sincronizarEstados() {
+  for (const f of state.facturas) {
+    if (!f.estadoGuardado || est(f).estado === f.estadoGuardado) continue;
+    try { await actualizarColumnasFactura(f); } catch (e) { console.warn("No se pudo actualizar el estado de", f.folio, e); return; }
+  }
+}
+
+function wire() {
+  document.querySelectorAll("dialog").forEach((dl) => dl.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) dl.close(); }));
+  const v = $("view");
+  v.addEventListener("input", (e) => {
+    if (e.target.id !== "fQ") return;
+    state.filtro.q = e.target.value; const pos = e.target.selectionStart;
+    render(); const q = $("fQ"); q.focus(); q.setSelectionRange(pos, pos);
+  });
+  v.addEventListener("change", (e) => { if (e.target.id === "fCentro") { state.filtro.centro = e.target.value; render(); } });
+  v.addEventListener("submit", (e) => { if (e.target.id === "formAvisos") { e.preventDefault(); guardarAvisos(e.target); } });
+  v.addEventListener("click", (e) => {
+    const t = e.target;
+    const s = t.closest("#segEstado [data-estado]"); if (s) { state.filtro.estado = s.dataset.estado; render(); return; }
+    const pr = t.closest("[data-preparar]"); if (pr) { preparar(pr.dataset.preparar, pr); return; }
+    const em = t.closest("[data-emitir]"); if (em) { abrirFactura(state.facturas.find((f) => f.id === em.dataset.emitir), { emitir: true }); return; }
+    const pg = t.closest("[data-pagar]"); if (pg) { abrirPago(state.facturas.find((f) => f.id === pg.dataset.pagar)); return; }
+    const nc = t.closest("[data-nueva-cc]"); if (nc) { abrirFactura(null, { ccId: nc.dataset.nuevaCc }); return; }
+    if (t.closest("#btnNueva")) { abrirFactura(null, { ccId: state.filtro.centro }); return; }
+    if (t.closest("#btnExcel")) { exportar(); return; }
+    const be = t.closest("#btnEnviar"); if (be) { enviarAhora(be); return; }
+    const tr = t.closest("tr[data-factura]"); if (tr && !t.closest("a, button")) abrirFactura(state.facturas.find((f) => f.id === tr.dataset.factura));
+  });
+  $("btnQuitarFactura").addEventListener("click", quitarFactura);
+  $("btnAnular").addEventListener("click", anular);
+  $("pagoBody").addEventListener("click", (e) => { const b = e.target.closest("[data-quitar-pago]"); if (b) quitarPago(b.dataset.quitarPago); });
+  $("setup").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-setup]"); if (!b) return;
+    b.disabled = true;
+    try { await state.fin.crearListas(); toast("Listas creadas."); await cargar(); }
+    catch (err) { b.disabled = false; banner("No se pudieron crear las listas: " + err.message, true); }
+  });
+}
+
+async function cargar() {
+  const estado = await state.fin.estado();
+  if (estado.config === "ok") state.conf = await state.fin.config().catch(() => state.conf);
+  state.acceso = puedeFinanzas(state.me, state.conf);
+  if (!state.acceso) {
+    $("setup").hidden = true; $("tabs").hidden = true;
+    $("sub").textContent = "Sin acceso";
+    $("view").innerHTML = `<p class="empty">Finanzas es sólo para los administradores y las personas de finanzas.${estado.config === "error" ? ` (No pude leer ${esc(cfg.listas.config)}: ${esc(state.fin.error("config"))}.)` : ""} Si lo necesitas, pídele acceso a un administrador.</p>`;
+    return;
+  }
+  renderSetup(estado);
+  const ccEstado = await state.cc.estado();
+  try {
+    const [facturas, pagos, centros, cots, gastos] = await Promise.all([
+      estado.facturas === "ok" ? state.fin.facturas() : [], estado.pagos === "ok" ? state.fin.pagos() : [],
+      ccEstado.centros === "ok" ? state.cc.centros() : [], ccEstado.cotizaciones === "ok" ? state.cc.cotizaciones().catch(() => []) : [],
+      ccEstado.gastos === "ok" ? state.cc.gastos().catch(() => []) : [],
+    ]);
+    Object.assign(state, { facturas, pagos, centros, cots, gastos });
+  } catch (e) { banner("No se pudieron leer los datos de finanzas: " + e.message, true); }
+  const r = resumenCobranza(state.facturas, state.pagos, state.hoy);
+  $("sub").textContent = `${fmtCLP(r.porCobrar)} por cobrar · ${r.nVencidas} vencida${r.nVencidas === 1 ? "" : "s"}`;
+  render();
+  sincronizarEstados();
+}
+
+async function main() {
+  wire();
+  let auth;
+  try { auth = DEMO ? demoAuth : await getAuth(); }
+  catch (e) { $("sub").textContent = "Sin conexión"; banner("No se pudo iniciar la autenticación: " + e.message, true); return; }
+  const acc = auth.getAccount();
+  if (!acc) { $("sub").textContent = "Inicia sesión"; await auth.login(); return; }
+  state.auth = auth;
+  let account;
+  if (DEMO) {
+    const como = P.get("como");
+    const u = DEMO_USERS.find((x) => como && x.correo.startsWith(como)) || DEMO_USERS[0];
+    account = { email: u.correo, name: u.nombre };
+    state.roles = new MockRoleRegistry(DEMO_USERS);
+    const D = datosDemo(state.hoy);
+    state.cc = new MockCentrosStore(D);
+    state.fin = new MockFinanzasStore(D);
+    state.tc = new TipoCambioDemo(VALORES_DEMO);
+    banner("Modo demostración: datos simulados, nada se guarda en SharePoint ni se envía.");
+  } else {
+    const g = new GraphLibrary(auth), api = (u, o) => g.api(u, o);
+    account = { email: acc.username, name: acc.name };
+    state.roles = new RoleRegistry(api);
+    state.cc = new CentrosStore(api, ccCfg);
+    state.fin = new FinanzasStore(api, cfg);
+    state.tc = new TipoCambio({ fuente: ccCfg.centrosCosto.tipoCambio.fuente });
+  }
+  $("userName").textContent = account.name || account.email;
+  $("sub").textContent = "Cargando…";
+  const who = await state.roles.whoAmI(account).catch(() => null);
+  state.me = { email: normEmail(account.email), name: who?.user?.name || account.name || account.email, role: who?.user?.role };
+  await cargar();
+}
+
+main().catch((e) => { console.error(e); banner("Error: " + e.message, true); });

@@ -16,6 +16,7 @@
  * gastos, utilidad, facturas o finanzas va en ESTE sitio, nunca en /sites/Tovaku. Ver CLAUDE.md y CONTRIBUTING.md.
  * Aquí van CentrosCosto y GastosCC (y las facturas, carpeta "Centros de costo" de la biblioteca), copiadas desde
  * /sites/Cotizaciones con el botón de Centros de costo. Cotizaciones y PlantillasCotizacion siguen en su sitio.
+ * También FacturasCC, PagosCC y ConfigFinanzas (app Finanzas, /config/finanzas.js).
  *
  * Siguen junto a los documentos del proyecto (sitio Tovaku): ComentariosPDF (visor) e HistorialDocumental
  * (control documental), porque los necesita la gente de cada proyecto. Cotizaciones tiene su propio sitio
