@@ -877,12 +877,20 @@ const colorOf = (tool) => toolColors[colorKey(tool)] ?? null;
 const INK_RANGE = { highlight: [4, 80, 18], ink: [0.4, 24, 2.6] };   // [mín, máx, por defecto]
 const w2v = (key, w) => { const [a, b] = INK_RANGE[key]; return Math.round(100 * Math.log(w / a) / Math.log(b / a)); };
 const v2w = (key, v) => { const [a, b] = INK_RANGE[key]; return +(a * Math.pow(b / a, v / 100)).toFixed(2); };
-// Libre o recta: vale para el destacador y el lápiz; se recuerda en el equipo.
-let straightMode = safe(() => localStorage.getItem("visor.recto") === "1", false);
+// Libre o recta: cada herramienta (destacador y lápiz) guarda su propio modo en el equipo.
+// Si venía la preferencia antigua común (visor.recto), se usa como punto de partida para ambas.
+const straightModes = safe(() => {
+  const g = JSON.parse(localStorage.getItem("visor.rectos") || "null");
+  if (g && typeof g === "object") return { highlight: !!g.highlight, ink: !!g.ink };
+  const old = localStorage.getItem("visor.recto") === "1";
+  return { highlight: old, ink: old };
+}, null) || { highlight: false, ink: false };
+const isStraight = (tool) => tool === "inkline" || !!straightModes[colorKey(tool)];
 const toolWidths = safe(() => JSON.parse(localStorage.getItem("visor.grosores") || "{}"), {}) || {};
 const widthOf = (tool) => toolWidths[colorKey(tool)] ?? null;
 function paintToolColors() {
-  $("tools").classList.toggle("straight", straightMode);
+  $("tools").classList.toggle("straight-highlight", straightModes.highlight);
+  $("tools").classList.toggle("straight-ink", straightModes.ink);
   document.querySelectorAll('#tools [data-tool="highlight"],#tools [data-tool="ink"],#tools [data-tool="inkline"]').forEach((b) => {
     const c = colorOf(b.dataset.tool) || (b.dataset.tool === "highlight" ? "#ffd43b" : authorColor(auth.account?.name || "Yo"));
     b.style.setProperty("--tc", c);
@@ -914,7 +922,7 @@ function openColorPicker(btn) {
     path.setAttribute("stroke-opacity", key === "highlight" ? 0.5 : 1);
     path.setAttribute("stroke-width", Math.max(0.6, Math.min(40, (w / 1000) * pageW)));
     pop.querySelector(".wv").textContent = (w / 1000 * pageW).toFixed(1) + " px";
-    pop.querySelectorAll("[data-m]").forEach((b) => b.classList.toggle("on", (b.dataset.m === "straight") === straightMode));
+    pop.querySelectorAll("[data-m]").forEach((b) => b.classList.toggle("on", (b.dataset.m === "straight") === isStraight(tool)));
     pop.querySelectorAll("[data-c]").forEach((b) => b.classList.toggle("on", (colorOf(tool) || null) === (b.dataset.c || null)));
   };
   paint();
@@ -927,8 +935,8 @@ function openColorPicker(btn) {
   pop.onclick = (e) => {
     const bm = e.target.closest("[data-m]");
     if (bm) {
-      straightMode = bm.dataset.m === "straight";
-      safe(() => localStorage.setItem("visor.recto", straightMode ? "1" : "0"));
+      straightModes[key] = bm.dataset.m === "straight";
+      safe(() => localStorage.setItem("visor.rectos", JSON.stringify(straightModes)));
       paintToolColors(); paint(); setAdding(true, tool);
       return;
     }
@@ -1254,7 +1262,7 @@ function onPagePointerDown(ev) {
   const me = auth.account?.name || "Yo";
   let preview = null;
   const inkTool = tool === "highlight" || tool === "ink" || tool === "inkline";
-  const straight = tool === "inkline" || (inkTool && straightMode);
+  const straight = inkTool && isStraight(tool);
   const geom = () => {
     if (inkTool) {
       const P = straight ? [[x0, y0], [x1, y1]] : pts;
