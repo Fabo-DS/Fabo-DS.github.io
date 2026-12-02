@@ -9,9 +9,9 @@
  *   PlantillasCotizacion   bases de cotización (secciones, ítems de precio, hitos)
  *   Cotizaciones           cada cotización con su estado, fechas, montos y alertas
  *   CotizacionesEquipo     quién puede crear cotizaciones (Cotizador) o llevarlas todas (Supervisor)
- *   CentrosCosto           centro de costo de cada oferta ganada, con su presupuesto
- *   GastosCC               gastos de cada centro de costo (app Centros de costo)
  * y los Word generados en la biblioteca de documentos del mismo sitio (carpeta carpetaDocumentos).
+ * CentrosCosto (centro de costo de cada oferta ganada, con su presupuesto) y GastosCC (gastos y facturas, app
+ * Centros de costo) van en el sitio de ADMINISTRACIÓN (/config/sitio-admin.js), por la regla de CLAUDE.md.
  */
 window.ABSOLUTE_COTIZACIONES = {
   hostname: "abscontrolcl.sharepoint.com",
@@ -29,7 +29,9 @@ window.ABSOLUTE_COTIZACIONES = {
   // App Centros de costo (/centros-costo/): gastos y utilidad de cada proyecto ganado.
   centrosCosto: {
     margenAviso: 15,            // % de margen bajo el cual la utilidad se marca en amarillo (bajo 0 %, en rojo)
-    carpetaRespaldos: "Gastos", // subcarpeta de la carpeta del proyecto donde se suben facturas y boletas
+    // Facturas y boletas: biblioteca del sitio de administración, <carpetaSitio>/<CC - nombre>/<carpetaRespaldos>/
+    carpetaSitio: "Centros de costo",
+    carpetaRespaldos: "Gastos",
     // Valor del día de UF, dólar y euro (cifras del Banco Central de Chile, vía mindicador.cl; ver centros-costo/tipo-cambio.js).
     tipoCambio: { fuente: "https://mindicador.cl/api" },
   },

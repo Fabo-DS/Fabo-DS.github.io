@@ -11,7 +11,7 @@ App de la plataforma para crear ofertas técnico-económicas y hacerles seguimie
 | `PlantillasCotizacion` | Bases: secciones obligatorias u opcionales, ítems de precio (Servicios, Materiales o Equipos, opcionales), hitos, moneda, validez, IVA. |
 | `Cotizaciones` | Número, revisión, cliente, estado, moneda, total neto, responsable, fechas; el resto en `Datos` (JSON). |
 | `CotizacionesEquipo` | Quién puede cotizar, sus clientes asignados (ids separados por `;`) y su teléfono para el Word. Se edita en **Gestión de usuarios**. |
-| `CentrosCosto` | Centro de costo de cada oferta ganada (`CC-7026VP`): monto adjudicado, OC del cliente, jefe de proyecto, fecha de inicio, presupuesto por categoría y el proyecto creado en Control documental. |
+| `CentrosCosto` | **En el sitio de administración** (`/sites/Administracion`, regla de CLAUDE.md). Centro de costo de cada oferta ganada (`CC-7026VP`): monto adjudicado, OC del cliente, jefe de proyecto, fecha de inicio, presupuesto por categoría y el proyecto creado en Control documental. |
 
 Cada Word que se descarga también se guarda en la biblioteca de documentos del sitio, en
 `Ofertas/<Cliente>/<N° RevX - Proyecto>/`, y la cotización guarda el enlace.

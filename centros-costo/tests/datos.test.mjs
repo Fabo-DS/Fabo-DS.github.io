@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CFG_DEFAULTS, CATEGORIAS_GASTO, grupoPresupuesto, convertirGasto, validarGasto, resumenCentro, nivelMargen, tablero, rutaRespaldo, gastoACampos,
+  claveGasto, filaCopiada, shareId,
 } from "../datos.js";
 import { valorEnFecha, TipoCambio, TipoCambioDemo } from "../tipo-cambio.js";
 import { datosDemo } from "../demo.js";
@@ -78,8 +79,24 @@ test("tablero: filtra por estado, cliente y búsqueda; totales por moneda", () =
   assert.equal(tablero(centros, gastos, cotizaciones, { filtro: { cliente: "Pucobre" } }).filas[0].cc.codigo, centros[1].codigo);
 });
 
-test("rutaRespaldo: dentro de la carpeta del proyecto, en Gastos", () => {
-  assert.equal(rutaRespaldo(ccUF, hoy, "factura 1/2.pdf"), "Proyectos/CC-7026VP - Variadores/Gastos/2026-12-01 factura 1 2.pdf");
+test("rutaRespaldo: en la biblioteca del sitio de administración, carpeta del centro, en Gastos", () => {
+  assert.equal(rutaRespaldo(ccUF, hoy, "factura 1/2.pdf"), "Centros de costo/CC-7026VP - Variadores/Gastos/2026-12-01 factura 1 2.pdf");
+});
+
+test("migración: filaCopiada cambia el centro al id nuevo (columna y Datos) y claveGasto no depende del id", () => {
+  const f = { id: "7", Title: "Cables", CentroId: "3", Centro: "CC-1", Fecha: hoy, Monto: "10", Moneda: "CLP", Datos: JSON.stringify({ centroId: "3", proveedor: "X" }), "@odata.etag": "x" };
+  const c = filaCopiada(f, ["CentroId", "Centro", "Fecha", "Monto", "Moneda", "Datos"], { 3: "41" });
+  assert.equal(c.CentroId, "41"); assert.equal(JSON.parse(c.Datos).centroId, "41"); assert.equal(JSON.parse(c.Datos).proveedor, "X");
+  assert.equal(c.id, undefined); assert.equal(c["@odata.etag"], undefined);
+  assert.equal(claveGasto(f), claveGasto({ ...f, id: "99", CentroId: "41" }));
+  assert.notEqual(claveGasto(f), claveGasto({ ...f, Monto: "11" }));
+  // Un centro se copia tal cual (sin CentroId).
+  assert.deepEqual(filaCopiada({ Title: "Variadores", Codigo: "CC-1", Monto: 1000 }, ["Codigo", "Monto", "Estado"]), { Title: "Variadores", Codigo: "CC-1", Monto: "1000" });
+});
+
+test("shareId: formato u!base64url de Graph", () => {
+  assert.equal(shareId("https://onedrive.live.com/redir?resid=1231244193912!12&authKey=1201919!12921!1"),
+    "u!aHR0cHM6Ly9vbmVkcml2ZS5saXZlLmNvbS9yZWRpcj9yZXNpZD0xMjMxMjQ0MTkzOTEyITEyJmF1dGhLZXk9MTIwMTkxOSExMjkyMSEx");
 });
 
 test("gastoACampos: columnas de texto para SharePoint y el resto en Datos", () => {

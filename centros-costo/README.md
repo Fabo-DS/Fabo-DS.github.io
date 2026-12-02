@@ -12,7 +12,7 @@ Los centros de costo nacen en **Cotizaciones** al marcar una oferta como Ganada 
 - **Ficha** de cada centro: accesos a la carpeta del proyecto (o botón para crearla), la cotización, el Word enviado y la
   gestión documental del proyecto; utilidad; gasto por categoría contra el presupuesto de la oferta; lista de gastos.
 - **Gastos**: fecha, categoría (Equipos, Materiales, Mano de obra, Subcontratos, Viáticos y traslados, Otros), descripción,
-  proveedor, documento, moneda, monto y respaldo opcional (se sube a `<carpeta del proyecto>/Gastos/`). Se corrigen o eliminan con un clic.
+  proveedor, documento, moneda, monto y respaldo opcional (se sube al sitio de administración, `Centros de costo/<CC - nombre>/Gastos/`). Se corrigen o eliminan con un clic.
 - **Cerrar proyecto** deja la ficha sin nuevos gastos (se puede reabrir). **Editar datos**: jefe, OC, monto adjudicado y fecha de inicio.
 
 ## Reglas (Ignacio, 2026-12-01)
@@ -28,7 +28,13 @@ Los centros de costo nacen en **Cotizaciones** al marcar una oferta como Ganada 
 - **Acceso**: por ahora todos los usuarios de la plataforma ven la utilidad y registran gastos (los permisos del sitio
   Cotizaciones en SharePoint siguen mandando).
 
-## Datos (sitio Cotizaciones)
+## Datos (sitio de administración)
+
+Desde el 2026-12-01 `CentrosCosto`, `GastosCC` y las facturas están en `/sites/Administracion` (regla de `CLAUDE.md`:
+los datos de dinero van en el sitio más privado). Si quedan datos en `/sites/Cotizaciones`, un administrador ve el aviso
+**Copiar a Administración**: crea las listas, copia centros y gastos (los ids cambian; los gastos y el enlace de cada
+cotización ganada se actualizan), copia las facturas y no borra nada en el sitio anterior. Se puede repetir sin duplicar.
+Quien registre gastos necesita acceso a esas listas en el sitio de administración.
 
 | Lista | Qué guarda |
 | --- | --- |

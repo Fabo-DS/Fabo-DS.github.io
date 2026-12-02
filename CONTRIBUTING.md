@@ -9,8 +9,9 @@ precios, gastos, utilidad, facturas, pagos u otros datos financieros** debe crea
 
 No se permite crear datos financieros en `/sites/Tovaku`, el sitio de documentos de proyectos, con acceso amplio.
 
-Las listas con montos que ya existen en `/sites/Cotizaciones` se quedan ahí hasta que se decida moverlas; no
-muevas datos entre sitios sin aprobación del dueño del proyecto.
+`CentrosCosto` y `GastosCC` ya están en `/sites/Administracion`. `Cotizaciones` y `PlantillasCotizacion` siguen
+en `/sites/Cotizaciones` hasta que se decida moverlas; no muevas datos entre sitios sin aprobación del dueño del
+proyecto.
 
 Si usas Claude u otro asistente, la misma regla está en [`CLAUDE.md`](CLAUDE.md).
 
