@@ -508,7 +508,7 @@ function saludo(hora = new Date().getHours()) {
 // Si algo falla se muestran las aplicaciones: cada una vuelve a revisar el acceso al abrirse.
 function useAcceso() {
   const { instance } = useMsal();
-  const [acceso, setAcceso] = useState({ admin: null, cotizaciones: null });
+  const [acceso, setAcceso] = useState({ admin: null, cotizaciones: null, finanzas: null });
   useEffect(() => {
     let vigente = true;
     const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
@@ -540,9 +540,20 @@ function useAcceso() {
             cotizaciones = false; // sin lista o sin permiso en el sitio: no puede cotizar
           }
         }
-        if (vigente) setAcceso({ admin, cotizaciones });
+        // Finanzas: administradores y quienes estén en el acceso de la lista ConfigFinanzas (sitio de administración).
+        let finanzas = admin;
+        if (!admin) {
+          try {
+            const { FinanzasStore, puedeFinanzas } = await import(/* @vite-ignore */ "/finanzas/datos.js");
+            const fin = new FinanzasStore(graph);
+            finanzas = puedeFinanzas({ email: account.username, role: user?.role }, await fin.config());
+          } catch {
+            finanzas = false; // sin lista o sin permiso en el sitio de administración
+          }
+        }
+        if (vigente) setAcceso({ admin, cotizaciones, finanzas });
       } catch {
-        if (vigente) setAcceso({ admin: true, cotizaciones: true });
+        if (vigente) setAcceso({ admin: true, cotizaciones: true, finanzas: true });
       }
     })();
     return () => {

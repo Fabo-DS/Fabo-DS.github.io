@@ -1,0 +1,67 @@
+/* Finanzas: se apoya en /cotizaciones/styles.css y /centros-costo/styles.css (tonos, tablas, tarjetas, diálogos y medidores). */
+.mt { margin-top: 16px; }
+.kpis-4 { margin-bottom: 4px; }
+
+/* estado de una factura */
+.fpill { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.fpill.por-emitir { color: var(--muted); border-color: var(--line-2); }
+.fpill.emitida { color: var(--accent); background: var(--accent-soft); }
+.fpill.emitida.pronto, .fpill.parcial { color: var(--rev); background: var(--rev-bg); }
+.fpill.vencida { color: var(--rej); background: var(--rej-bg); }
+.fpill.pagada { color: var(--ok); background: var(--ok-bg); }
+.fpill.anulada { color: var(--muted); text-decoration: line-through; }
+
+table.facturas tbody tr { cursor: pointer; }
+table.facturas td.c-fecha { white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.facturas td.c-act { text-align: right; white-space: nowrap; }
+table.facturas td { padding: 10px 12px; }
+table.facturas td.c-cc .muted, table.facturas td.c-est .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
+table.facturas td.c-ep { min-width: 190px; }
+table.facturas td.c-ep .muted { white-space: nowrap; }
+.filters .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.filters .seg button { white-space: nowrap; }
+
+/* antigüedad */
+.aging { display: grid; gap: 10px; }
+.ag-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 120px; gap: 10px; align-items: center; font-size: 13.5px; }
+.ag-row .meter { min-width: 0; }
+.ag-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* facturado / cobrado de un centro */
+.meter.fin .t { display: flex; height: 10px; }
+.meter.fin .f { border-radius: 0; }
+.meter.fin .f.cobrado { background: var(--ok); }
+.meter.fin .f.facturado { background: var(--accent); opacity: .5; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin: 8px 0 12px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; background: var(--track); }
+.legend i.cobrado { background: var(--ok); }
+.legend i.facturado { background: var(--accent); opacity: .5; }
+
+/* avisos */
+.avisos-form { display: grid; gap: 12px; }
+.avisos-form label { display: grid; gap: 6px; font-weight: 500; font-size: 13.5px; }
+.avisos-form label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.avisos-form input:not([type=checkbox]), .avisos-form textarea { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; width: 100%; min-width: 0; }
+.avisos-form textarea { resize: vertical; }
+.avisos-form textarea[readonly] { opacity: .7; }
+.avisos-form .note { margin: 0; }
+.bar-fin { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mail { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.mail-h { display: grid; gap: 2px; padding: 10px 14px; background: var(--accent-soft); border-bottom: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.mail-b { padding: 12px 14px; overflow-x: auto; background: #fff; color: #18202a; }
+.mail-b .muted { color: #5d6875; }
+
+#facturaBody .span2, #pagoBody .span2 { grid-column: span 2; }
+#pagoBody table.items td { vertical-align: top; font-variant-numeric: tabular-nums; }
+#facturaBody input[readonly] { background: transparent; border-style: dashed; }
+
+@media (max-width: 720px) {
+  .ag-row { grid-template-columns: 80px minmax(0, 1fr) 100px; }
+  #facturaBody .span2, #pagoBody .span2 { grid-column: auto; }
+  table.facturas td.c-act { text-align: left; margin-top: 4px; grid-column: 1 / -1; }
+  table.facturas td.c-ep { min-width: 0; grid-column: 1 / -1; }
+}
+table.facturas td.c-tit { white-space: nowrap; }
+table.facturas td.c-cc a { color: inherit; text-decoration: none; white-space: nowrap; }
+table.facturas td.c-cc a:hover { text-decoration: underline; }
+#facturaBody input[type=file], #pagoBody input[type=file] { min-width: 0; width: 100%; }

@@ -17,6 +17,8 @@ import {
 import { TipoCambio, TipoCambioDemo } from "./tipo-cambio.js";
 import { adivinarCategoria, montoGasto, etiquetaMonto, textoDocumento, documentoRepetido, gastosDeDocumento, normalizarRut } from "./lector.js?v=1";
 import { datosDemo, VALORES_DEMO } from "./demo.js";
+import { finConfig, FinanzasStore, MockFinanzasStore, puedeFinanzas, resumenCentroFin } from "/finanzas/datos.js";
+import { datosDemo as finDemo } from "/finanzas/demo.js";
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -162,6 +164,8 @@ function vistaFicha(id) {
       : `<span class="lnk off">${ic("file-text")}<span><b>Cotización N°${esc(cc.numero || "—")}</b><span class="muted">No está en la lista de cotizaciones</span></span></span>`,
     cot?.archivoWord?.url ? enlace(cot.archivoWord.url, "file", "Oferta enviada (Word)", String(cot.archivoWord.ruta || "").split("/").slice(0, -1).join(" › ") || "Biblioteca del sitio Cotizaciones") : "",
     cc.proyecto?.codigo ? enlace(`/sharepoint/explorador.html?proyecto=${encodeURIComponent(cc.proyecto.codigo)}`, "folders", "Documentos del proyecto", `Gestión documental · proyecto ${cc.proyecto.codigo}`, false) : "",
+    // Sólo administradores y finanzas (Finanzas, /finanzas/): facturas por estado de pago y lo cobrado.
+    state.fin ? enlace(`/finanzas/#/cc/${encodeURIComponent(cc.id)}`, "file-sheet", "Facturación y cobro", textoFin(cc, r), false) : "",
   ].join("");
   const fila = (txt, val, extra = "", cls = "") => `<div class="row ${cls}"><span>${txt}</span><span>${val}${extra}</span></div>`;
   const grupos = r.porGrupo.map((g) => `<div class="cat"><span>${esc(g.grupo)}</span>${g.presupuesto ? medidor(g.uso, g.uso > 1 ? "bad" : g.uso > 0.85 ? "warn" : "") : medidor(1, "bad")}
@@ -219,6 +223,26 @@ function vistaFicha(id) {
       </table></div>${cerrado ? "" : '<p class="note">Haz clic en un gasto para corregirlo o eliminarlo.</p>'}`
       : `<p class="empty">Aún no hay gastos.${cerrado ? "" : " Usa “Agregar gasto” para registrar facturas, boletas, horas o viáticos."}</p>`}
     </section>`;
+}
+function textoFin(cc, r) {
+  const fs = state.fin.facturas.filter((f) => f.centroId === cc.id);
+  if (!fs.length) return "Aún sin facturas: prepáralas desde los estados de pago";
+  const x = resumenCentroFin(cc, state.fin.facturas, state.fin.pagos, { hoy: state.hoy, gastadoCLP: r.gastadoCLP });
+  return `Facturado ${fmtCLP(x.facturado, cfg)} (${Math.round(x.pctFacturado)} %) · cobrado ${fmtCLP(x.cobrado, cfg)}${x.vencido ? ` · vencido ${fmtCLP(x.vencido, cfg)}` : ""}`;
+}
+// Finanzas: si quien entra es administrador o tiene acceso a finanzas, trae las facturas para el enlace de la ficha.
+// No detiene la pantalla y, sin acceso o sin listas, no muestra nada.
+async function cargarFinanzas() {
+  try {
+    const fin = DEMO ? new MockFinanzasStore(finDemo(state.hoy)) : new FinanzasStore((u, o) => state.api(u, o), finConfig());
+    const estado = await fin.estado();
+    if (estado.config !== "ok") return;
+    const conf = await fin.config();
+    if (!puedeFinanzas(state.me, conf)) return;
+    const [facturas, pagos] = await Promise.all([estado.facturas === "ok" ? fin.facturas() : [], estado.pagos === "ok" ? fin.pagos() : []]);
+    state.fin = { facturas, pagos };
+    refrescarSinSalto();
+  } catch (e) { console.info("Finanzas no disponible", e); }
 }
 async function exportarGastos(cc) {
   const gastos = state.gastos.filter((g) => g.centroId === cc.id).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
@@ -614,6 +638,7 @@ async function main() {
     banner("Modo demostración: datos simulados, nada se guarda en SharePoint.");
   } else {
     const g = new GraphLibrary(auth), api = (u, o) => g.api(u, o);
+    state.api = api;
     state.account = { email: acc.username, name: acc.name };
     state.roles = new RoleRegistry(api);
     state.store = new CentrosStore(api, cfg);
@@ -641,6 +666,7 @@ async function main() {
   // completan las equivalencias en pesos.
   state.tcCargando = true;
   render();
+  cargarFinanzas();
   await cargarValoresHoy();
   state.tcCargando = false;
   refrescarSinSalto();

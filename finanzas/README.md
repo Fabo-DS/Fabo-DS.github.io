@@ -1,0 +1,52 @@
+# Finanzas
+
+Facturas emitidas a clientes por cada centro de costo, pagos confirmados a mano y avisos de vencimiento por correo.
+Página: `/finanzas/` (demo sin SharePoint: `/finanzas/?demo=1`; como persona de finanzas: `?demo=1&como=ana`).
+
+## Qué hace
+
+- **Resumen:** por cobrar, vencido, cobrado en los últimos 30 días y por emitir; antigüedad de lo vencido
+  (al día, 1–30, 31–60, 61–90, más de 90 días); lo que requiere atención (facturas vencidas o por vencer y ofertas
+  enviadas con la validez vencida); centros de costo sin facturas preparadas.
+- **Facturas:** filtros por cobrar, vencidas, por emitir, pagadas y todas; búsqueda; por centro; Exportar a Excel.
+  Cada fila se puede **emitir** (folio, fecha, plazo, neto en pesos, IVA y PDF) o **registrar pago**.
+- **Ficha de un centro** (`#/cc/<id>`): facturado y cobrado contra lo adjudicado, por cobrar, vencido y la **caja
+  del proyecto** (cobrado − gastado), los estados de pago de la oferta y sus facturas. Desde Centros de costo, la ficha
+  muestra el acceso "Facturación y cobro" sólo a quien puede entrar a Finanzas.
+- **Avisos y acceso:** destinatarios del correo, días antes de vencer, cada cuánto se repite lo vencido, qué se
+  avisa, copiar al jefe de proyecto; quién entra a Finanzas (sólo lo cambia un administrador); vista del **correo de
+  hoy** y botón para enviarlo a mano desde el correo propio.
+
+## Reglas (Ignacio, 2026-12-02)
+
+- **Facturas por Estados de Pago:** "Preparar facturas" crea una factura *Por emitir* por cada estado de pago de la
+  oferta ganada (hitos con Pago % > 0), con su monto neto sobre lo adjudicado en la moneda del centro. Si la oferta no
+  tiene estados de pago, una sola factura por el proyecto completo. También se agregan facturas a mano.
+- **En pesos:** la factura del SII va en pesos. Al emitir, el neto se propone con el valor del día de emisión
+  (UF o dólar del Banco Central, vía mindicador.cl, como en Centros de costo) y se corrige si la factura dice otra cosa.
+  Plazo por defecto 30 días (Ley 21.131), IVA 19 %.
+- **Pagos confirmados a mano:** el administrador o finanzas registra cada abono al verlo en el banco (fecha, monto,
+  medio, referencia, comprobante, y la casilla "Verifiqué el abono"). Queda quién lo confirmó. Admite abonos parciales.
+- **Estado calculado:** saldo cero = Pagada; con abono = Pago parcial; con saldo después del vencimiento = **Vencida
+  (automática)**. Anulada, con su motivo (nota de crédito). La app guarda el estado en la lista para el flujo.
+- **Avisos por correo** desde la cuenta de finanzas con un flujo diario de Power Automate:
+  ver [`AVISOS-POWER-AUTOMATE.md`](AVISOS-POWER-AUTOMATE.md).
+- **Acceso:** administradores de la plataforma y los correos de `ConfigFinanzas.Acceso`. Es lo que muestra la
+  interfaz; la protección real son los permisos de SharePoint de las listas (ver abajo).
+
+## Datos (sitio de administración)
+
+| Lista | Qué guarda |
+| --- | --- |
+| `FacturasCC` | Una fila por factura o estado de pago por emitir. Columnas de texto `CentroId`, `Centro`, `Cliente`, `EstadoPago`, `Porcentaje`, `Folio`, `FechaEmision`, `PlazoDias`, `FechaVencimiento`, `Moneda`, `NetoCentro`, `Neto`, `IVA`, `Total`, `Pagado`, `Saldo`, `Estado`, `PDF`, `JefeProyecto`; el resto en `Datos`. |
+| `PagosCC` | Cada pago: `FacturaId`, `Factura` (folio), `CentroId`, `Centro`, `Fecha`, `Monto`, `Medio`, `Referencia`, `Comprobante`, `ConfirmadoPor`, `Datos`. |
+| `ConfigFinanzas` | Una fila: `Destinatarios`, `Acceso` (correos separados por `;`), `DiasAntes`, `RepetirCadaDias`, `AvisarFacturas`, `AvisarCotizaciones`, `CopiarJefe`, `Datos`. |
+
+Se crean con **Crear listas** (un administrador, propietario del sitio). PDF de facturas y comprobantes:
+biblioteca del sitio de administración, `Centros de costo/<CC - nombre>/Facturas emitidas/` y `/Pagos/`.
+Configuración: `/config/finanzas.js` (nombres de listas, plazo, medios de pago; sin correos de personas).
+
+**Permisos recomendados:** en `/sites/Administracion`, cortar la herencia de `FacturasCC`, `PagosCC` y
+`ConfigFinanzas` y dar edición sólo al grupo de administradores y a finanzas, y lectura a la cuenta del flujo.
+
+Pruebas: `node --test finanzas/tests/*.mjs`
