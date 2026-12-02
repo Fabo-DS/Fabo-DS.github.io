@@ -168,6 +168,17 @@ Si la página tiene `window.AbsoluteAuth` (`getAccount`, `login`, `logout`, `get
 - `config.js`: configuración.
 - `roles.js`: roles, permisos y listas de usuarios y solicitudes de borrado (pruebas: `node --test sharepoint/tests/roles.test.mjs`).
 
+## Planos AutoCAD (DWG y DXF)
+
+- **DWG**: «Ver» abre la vista previa de SharePoint (Graph `driveItem/preview`), con su propio zoom y
+  desplazamiento. El botón «Abrir en SharePoint» del diálogo abre el visor completo de SharePoint por si la
+  vista previa embebida no carga. Sin señal no se pueden ver (se pueden descargar si están guardados).
+- **DXF**: se dibujan en el navegador con `/compartido/visor-dxf.js` (sin librerías externas): rueda o
+  pellizco para acercar, arrastrar para mover, doble clic/toque para ver todo, capas y fondo claro/oscuro.
+  Funciona sin señal con la copia del equipo. Dibuja líneas, polilíneas (con arcos), círculos, arcos,
+  elipses, splines, textos, bloques (INSERT), cotas, sólidos y sombreados simples. Sólo lectura.
+- EPLAN no tiene visor web: exportar a PDF desde EPLAN y comentarlo en el visor PDF.
+
 ## Contador de comentarios
 
 Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), contando elementos con `DocumentoId = "sp:<driveId>:<itemId>"`, en lotes `$batch` de 20 PDF. Si la lista no existe, no se muestra nada. Conviene **indexar la columna DocumentoId** en SharePoint; mientras no lo esté se envía `Prefer: HonorNonIndexedQueriesWarningMayFailRandomly`, que falla con listas de más de 5.000 elementos.

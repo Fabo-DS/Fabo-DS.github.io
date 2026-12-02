@@ -516,6 +516,36 @@ const DEMO_DESC = {
 
 // ---------------------------------------------------------------------------
 // Biblioteca simulada para ?demo=1 (sin tenant). Vive sólo en memoria.
+// Plano DXF de muestra para la demo: planta con muros, puertas, tableros (bloque) y textos.
+function dxfDemo() {
+  const L = [];
+  const e = (...kv) => L.push(...kv.map(String));
+  e(0, "SECTION", 2, "HEADER", 9, "$INSUNITS", 70, 6, 0, "ENDSEC");
+  e(0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER");
+  for (const [n, c] of [["MUROS", 7], ["PUERTAS", 3], ["EQUIPOS", 1], ["CANALIZACION", 4], ["TEXTOS", 2], ["COTAS", 8]]) e(0, "LAYER", 2, n, 70, 0, 62, c);
+  e(0, "ENDTAB", 0, "ENDSEC");
+  e(0, "SECTION", 2, "BLOCKS", 0, "BLOCK", 2, "TABLERO", 70, 0, 10, 0, 20, 0);
+  e(0, "LWPOLYLINE", 8, 0, 90, 4, 70, 1, 10, 0, 20, 0, 10, 1.2, 20, 0, 10, 1.2, 20, 0.6, 10, 0, 20, 0.6);
+  e(0, "LINE", 8, 0, 10, 0, 20, 0, 11, 1.2, 21, 0.6, 0, "LINE", 8, 0, 10, 0, 20, 0.6, 11, 1.2, 21, 0);
+  e(0, "ENDBLK", 0, "ENDSEC");
+  e(0, "SECTION", 2, "ENTITIES");
+  const muro = (pts) => { e(0, "LWPOLYLINE", 8, "MUROS", 90, pts.length / 2, 70, 1); for (let i = 0; i < pts.length; i += 2) e(10, pts[i], 20, pts[i + 1]); };
+  muro([0, 0, 24, 0, 24, 14, 0, 14]); muro([0.25, 0.25, 23.75, 0.25, 23.75, 13.75, 0.25, 13.75]);
+  e(0, "LINE", 8, "MUROS", 10, 12, 20, 0.25, 11, 12, 21, 9, 0, "LINE", 8, "MUROS", 10, 12, 20, 10.2, 11, 12, 21, 13.75);
+  e(0, "LINE", 8, "PUERTAS", 10, 12, 20, 9, 11, 13.2, 21, 9, 0, "ARC", 8, "PUERTAS", 10, 12, 20, 9, 40, 1.2, 50, 0, 51, 90);
+  e(0, "LINE", 8, "PUERTAS", 10, 3, 20, 0, 11, 3, 21, 1.4, 0, "ARC", 8, "PUERTAS", 10, 3, 20, 0, 40, 1.4, 50, 0, 51, 90);
+  for (let k = 0; k < 6; k++) e(0, "INSERT", 8, "EQUIPOS", 2, "TABLERO", 10, 14 + k * 1.5, 20, 12.6, 41, 1, 42, 1, 50, 0);
+  e(0, "INSERT", 8, "EQUIPOS", 2, "TABLERO", 10, 1, 20, 6, 41, 2, 42, 2, 50, 90);
+  e(0, "CIRCLE", 8, "EQUIPOS", 10, 6, 20, 7, 40, 1.5, 0, "CIRCLE", 8, "EQUIPOS", 10, 6, 20, 7, 40, 0.3);
+  e(0, "LWPOLYLINE", 8, "CANALIZACION", 90, 4, 70, 0, 10, 0.6, 20, 7, 10, 4.5, 20, 7, 42, -0.4, 10, 8, 20, 9, 10, 18, 20, 12);
+  e(0, "TEXT", 8, "TEXTOS", 10, 4, 20, 11.5, 40, 0.6, 1, "SALA ELÉCTRICA");
+  e(0, "TEXT", 8, "TEXTOS", 10, 16, 20, 11.2, 40, 0.35, 1, "TABLEROS TD-01 A TD-06");
+  e(0, "MTEXT", 8, "TEXTOS", 10, 14, 20, 6, 40, 0.3, 71, 1, 1, "NOTAS:\\P1. Canalización EMT 3/4\"\\P2. Altura tableros 1,8 m");
+  e(0, "LINE", 8, "COTAS", 10, 0, 20, -1, 11, 24, 21, -1, 0, "TEXT", 8, "COTAS", 10, 12, 20, -0.8, 11, 12, 21, -0.8, 72, 1, 40, 0.35, 1, "24,00");
+  e(0, "ENDSEC", 0, "EOF");
+  return L.join("\n");
+}
+
 export class MockLibrary {
   constructor() {
     this.demo = true; // "Guardar sin conexión" no pasa el PDF al visor en la demo
@@ -551,6 +581,9 @@ export class MockLibrary {
     mk("p3", "Estudio de cargas EC-01.pdf", { size: 733001, mimeType: "application/pdf", version: "1.0", status: "En revisión", reviewer: "Jorge Díaz" });
     mk("p3", "Diagrama unilineal DU-01.pdf", { size: 1290001, mimeType: "application/pdf", version: "0.2", status: "Borrador", reviewer: "" });
     mk("p4", "Política de calidad.pdf", { size: 210443, mimeType: "application/pdf", version: "5.0", status: "Aprobado", reviewer: "Ana Pérez" });
+    const dxf = dxfDemo();
+    mk(planos.id, "P-003 Planta eléctrica.dxf", { size: dxf.length, mimeType: "image/vnd.dxf", version: "1.0", status: "En revisión", reviewer: "Jorge Díaz", _blob: new Blob([dxf], { type: "image/vnd.dxf" }) });
+    mk(planos.id, "P-004 Layout sala eléctrica.dwg", { size: 1843200, mimeType: "image/vnd.dwg", version: "2.0", status: "Aprobado", reviewer: "Jorge Díaz" });
     this._n = () => "m" + ++n;
   }
   async connect(project = null) {

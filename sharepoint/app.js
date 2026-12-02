@@ -682,6 +682,7 @@ async function preview(id) {
   $("previewViewer").href = vurl || "#";
   $("previewMsg").hidden = false; $("previewMsg").textContent = "Cargando vista previa…";
   setPreviewSrc("about:blank").hidden = true;
+  cerrarCad();
   dlg.showModal();
   // PDF: la vista previa es el visor (embebido), así se ven los comentarios desde el inicio.
   dlg.classList.toggle("embedded", !!vurl);
@@ -689,13 +690,52 @@ async function preview(id) {
     setPreviewSrc(vurl + "&embed=1").hidden = false; $("previewMsg").hidden = true;
     return;
   }
+  $("previewSp").hidden = !(CAD_RE.test(it.name) && it.webUrl && it.webUrl !== "#");
+  $("previewSp").href = it.webUrl || "#";
+  if (DXF_RE.test(it.name)) return previewDxf(it);
   if (!navigator.onLine) return previewOffline(it);
   try {
     const url = await state.lib.previewUrl(id);
     if (!url) throw new Error("este tipo de archivo no tiene vista previa");
     setPreviewSrc(url).hidden = false; $("previewMsg").hidden = true;
   } catch (e) {
-    $("previewMsg").textContent = "No se pudo mostrar la vista previa: " + e.message + ". Puedes descargarlo.";
+    $("previewMsg").textContent = "No se pudo mostrar la vista previa: " + e.message + (DWG_RE.test(it.name)
+      ? ". Prueba con «Abrir en SharePoint» o descárgalo." : ". Puedes descargarlo.");
+  }
+}
+
+// ---------- planos AutoCAD ----------
+// DWG: vista previa de SharePoint (zoom y desplazamiento los da su propio visor).
+// DXF: visor propio en el navegador (/compartido/visor-dxf.js), también sin señal.
+const DWG_RE = /\.dwg$/i, DXF_RE = /\.dxf$/i, CAD_RE = /\.(dwg|dxf)$/i;
+const DXF_MAX = 60 * 1024 * 1024;
+let visorCad = null;
+function cerrarCad() {
+  if (visorCad) { visorCad.destruir(); visorCad = null; }
+  $("previewCad").hidden = true;
+}
+async function previewDxf(it) {
+  const id = it.id;
+  try {
+    if (it.size > DXF_MAX) throw new Error(`el archivo pesa ${fmtSize(it.size)}, demasiado para verlo aquí`);
+    $("previewMsg").textContent = "Cargando plano…";
+    const [blob, mod] = await Promise.all([
+      navigator.onLine ? state.lib.fileBlob(id) : off.abrirGuardado(driveId(), id).catch(() => null),
+      import("/compartido/visor-dxf.js?v=1"),
+    ]);
+    if (!blob) {
+      $("previewMsg").textContent = "Sin conexión: este plano no está guardado en el equipo. Con señal, usa «Disponible sin conexión» para tenerlo en obra.";
+      return;
+    }
+    const texto = await blob.text();
+    if (state.previewId !== id || !$("preview").open) return;
+    $("previewCad").hidden = false;
+    visorCad = mod.montarVisorDxf($("previewCad"), texto);
+    $("previewMsg").hidden = true;
+  } catch (e) {
+    cerrarCad();
+    $("previewMsg").hidden = false;
+    $("previewMsg").textContent = "No se pudo mostrar el plano: " + e.message + ". Puedes descargarlo" + (it.webUrl && it.webUrl !== "#" ? " o abrirlo en SharePoint." : ".");
   }
 }
 
@@ -2426,7 +2466,7 @@ function wire() {
     const b = e.target.closest("[data-vid]");
     if (b) downloadVersion(b.dataset.vid, !!b.dataset.current);
   });
-  $("preview").addEventListener("close", () => { setPreviewSrc("about:blank"); });
+  $("preview").addEventListener("close", () => { setPreviewSrc("about:blank"); cerrarCad(); });
   $("preview").addEventListener("click", (e) => { if (e.target === $("preview")) $("preview").close(); });
   $("fileInput").addEventListener("change", (e) => { uploadFiles([...e.target.files]); e.target.value = ""; });
   $("photoInput").addEventListener("change", (e) => { uploadPhotos([...e.target.files], false); e.target.value = ""; });

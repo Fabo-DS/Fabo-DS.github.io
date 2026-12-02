@@ -65,7 +65,8 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=30",
+  "/sharepoint/app.js?v=31",
+  "/compartido/visor-dxf.js?v=1",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
   "/sharepoint/graph.js",
@@ -112,7 +113,7 @@ const OPCIONALES = [
   "/config/iso.js",
   "/config/marca.js",
   "/config/logo.svg",
-  "/sharepoint/styles.css?v=29",
+  "/sharepoint/styles.css?v=30",
   "/visor-pdf/",
   "/visor-pdf/index.html",
   "/visor-pdf/app.js",

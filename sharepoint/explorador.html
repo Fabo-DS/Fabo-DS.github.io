@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión documental · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=29">
+  <link rel="stylesheet" href="styles.css?v=30">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
@@ -191,6 +191,7 @@
       </div>
       <div class="preview-actions">
         <a id="previewViewer" class="btn ghost" href="#" hidden><svg class="ic" aria-hidden="true"><use href="#ic-pencil"/></svg><span class="lbl"> Comentar</span></a>
+        <a id="previewSp" class="btn ghost" href="#" target="_blank" rel="noopener" title="Abrir en el visor de SharePoint" hidden><svg class="ic" aria-hidden="true"><use href="#ic-external"/></svg><span class="lbl"> Abrir en SharePoint</span></a>
         <button id="previewPropsBtn" class="btn ghost" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#ic-info"/></svg><span class="lbl"> Propiedades</span></button>
         <button id="previewVersionsBtn" class="btn ghost" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#ic-history"/></svg><span class="lbl"> Versiones</span></button>
         <button id="previewNewVer" class="btn ghost" title="Subir nueva versión de este archivo" hidden><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg><span class="lbl"> Nueva versión</span></button>
@@ -202,6 +203,7 @@
       <div class="preview-main">
         <div id="previewMsg" class="empty"></div>
         <iframe id="previewFrame" title="Vista previa" hidden></iframe>
+        <div id="previewCad" hidden></div>
       </div>
       <aside id="propsPanel" class="versions props" hidden>
         <div id="propsHead" class="props-head"></div>
@@ -431,6 +433,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=30"></script>
+  <script type="module" src="app.js?v=31"></script>
 </body>
 </html>
