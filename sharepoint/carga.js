@@ -1,7 +1,7 @@
 // Pantalla de carga con casillas (ISO, guía de codificación del proyecto).
 //
 // Al subir PDF o Word se abre una tabla con una fila por archivo y una casilla por segmento del código
-// (Proyecto, Fase, Servicio, WBS, Disciplina, Tipo de documento, Correlativo) más la Revisión.
+// (Proyecto, Fase, Servicio, Área (WBS), Disciplina, Tipo de documento, Correlativo) más la Revisión.
 // Con las casillas completas el archivo se llama "<código>.<ext>" (ej. TO-FS-PC027971-7000-AP-INF-0001.pdf).
 // Los segmentos y sus listas vienen de /config/iso.js (window.ABSOLUTE_ISO.codigo.segmentos).
 //
@@ -134,7 +134,7 @@ export function openUploadWizard(opts) {
   const q = (s) => dlg.querySelector(s);
   const tbody = q("tbody");
   q(".cg-remember").checked = remember;
-  q(".cg-format").textContent = `Formato: ${segments(cfg).map((sg) => sg.tipo === "fijo" ? sg.valor : sg.tipo === "numero" ? "0".repeat(sg.digitos || 4) : sg.placeholder && sg.tipo === "texto" ? sg.placeholder : up(sg.etiqueta).split(" ")[0]).join(sep)}`;
+  q(".cg-format").textContent = `Formato: ${segments(cfg).map((sg) => sg.tipo === "fijo" ? sg.valor : sg.tipo === "numero" ? "0".repeat(sg.digitos || 4) : sg.formato ? up(sg.formato) : sg.placeholder && sg.tipo === "texto" ? sg.placeholder : up(sg.etiqueta).split(" ")[0]).join(sep)}`;
 
   const lastValues = () => { try { return JSON.parse(lsGet(lsKey(opts.projectCode)) || "{}"); } catch { return {}; } };
   if (servSeg) {

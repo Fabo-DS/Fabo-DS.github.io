@@ -10,12 +10,16 @@ import {
 import {
   isoConfig, parseNameCode, checkFile, folderRules, templatePaths, missingFolders, nextNumber, buildCode,
   segment as isoSegment, codePrefix, withCode, codeFields, reviewReport, BLOCKING, projectSegmentValue, segments as isoSegments, splitExt,
+  withStoredTemplates, findTemplate, projectTemplateCode, useProjectStructure, resolveStructure, optionalPaths, parseOptionals, joinOptionals,
+  checkTemplate, cleanStructure,
 } from "./iso.js";
+import { TemplateStore, MockTemplateStore } from "./plantillas.js";
 import { openUploadWizard, segmentControl } from "./carga.js";
 import { blankDocx, blankXlsx, initialsOf, stampPhoto } from "./agregar.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import { ActivityLog, MockActivity, ACCIONES } from "./actividad.js";
 import * as off from "/compartido/sin-conexion.js";
+import * as cola from "./cola-subidas.js";
 import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "/compartido/pdf-comentarios.js";
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +42,8 @@ const state = {
   requests: [],        // solicitudes de borrado
   offIx: null,         // índice de lo guardado en el equipo (/compartido/sin-conexion.js)
   offJob: null,        // { nombre, hechos, total, cancelar } mientras se guarda una carpeta
+  cola: [],            // carpetas y fotos agregadas sin señal, por subir (./cola-subidas.js)
+  subiendo: null,      // { hechos, total, nombre } mientras se sube la cola
 };
 
 // Registro de actividad para las métricas de Gestión de usuarios (/usuarios/). No bloquea ni falla.
@@ -99,7 +105,7 @@ const rootLabel = () => state.project ? projLabel(state.project) : (state.libNam
 // ---------- proyectos ----------
 // En modo demo se usan proyectos de ejemplo que existen en la biblioteca simulada.
 const DEMO_PROJECTS = [
-  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01", cliente: "Tovaku", iniciales: "TO" },
+  { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01", cliente: "Tovaku", iniciales: "TO", plantilla: "AEI" },
   { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02", cliente: "Oxiquim", iniciales: "OX" },
   { codigo: "GEN", nombre: "General / corporativo", carpeta: "General", archivo: true }, // simula /config/proyectos.js
 ];
@@ -132,6 +138,7 @@ async function connectProject() {
 }
 async function switchProject(code, path = []) {
   state.project = state.projects.find((p) => p.codigo === code) || null;
+  useProjectStructure(iso, state.project);
   $("projectSelect").value = state.project?.codigo || ALL;
   try { localStorage.setItem("explorador.proyecto", state.project?.codigo || ALL); } catch { /* sin almacenamiento */ }
   const u = new URL(location.href);
@@ -206,6 +213,20 @@ function suggestInitials(name) {
   return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).slice(0, 2);
 }
 
+// Plantilla de carpetas en el formulario del proyecto: uno nuevo propone la plantilla por defecto;
+// uno que ya existía muestra la que usa (sin plantilla guardada = plantillaSinAsignar, no se le cambia nada).
+function fillProjTemplate(p) {
+  const sel = $("projForm").elements.plantilla;
+  sel.innerHTML = iso.plantillas.map((t) => `<option value="${esc(t.codigo)}">${esc(t.nombre)}</option>`).join("");
+  sel.value = p ? projectTemplateCode(iso, p) : iso.plantillaPorDefecto;
+  renderProjTemplateDesc();
+}
+function renderProjTemplateDesc() {
+  const t = findTemplate(iso, $("projForm").elements.plantilla.value);
+  const opt = optionalPaths(t.estructura).length;
+  $("projTplDesc").textContent = [t.descripcion, opt ? `Carpetas opcionales (se activan en el panel ✓ ISO): ${optionalPaths(t.estructura).map((o) => o.nombre).join(", ")}.` : ""].filter(Boolean).join(" ");
+}
+
 // ---------- gestionar proyectos ----------
 function openProjects() {
   $("projectsDlg").showModal();
@@ -247,6 +268,7 @@ function resetProjectForm(p = null, focusFolder = false) {
   f.elements.id.value = p?.id || "";
   if (p) { f.elements.nombre.value = p.nombre; f.elements.codigo.value = p.codigo; f.elements.url.value = p.url || ""; }
   fillClientSelect(p);
+  fillProjTemplate(p);
   $("projFormTitle").textContent = !p ? "Agregar proyecto" : focusFolder ? `Cambiar carpeta de ${p.nombre}` : `Editar ${p.nombre}`;
   if (focusFolder) {
     f.scrollIntoView({ block: "nearest" });
@@ -259,7 +281,8 @@ function resetProjectForm(p = null, focusFolder = false) {
 async function saveProjectForm(e) {
   e.preventDefault();
   const f = e.target, msg = $("projMsg");
-  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value, ...clientFromForm() };
+  const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value, ...clientFromForm(),
+    plantilla: f.elements.plantilla.value || undefined };
   msg.className = "muted"; msg.textContent = "Comprobando la carpeta…";
   try {
     const saved = await state.registry.save(data, state.allProjects.filter((p) => p.origen === "lista"), knownClients());
@@ -286,7 +309,7 @@ async function projectsDlgClick(e) {
   if (fileFolder) {
     // Proyecto del archivo de configuración: se guarda en la lista con el mismo código (la lista gana).
     const p = state.allProjects.find((x) => x.origen !== "lista" && x.codigo === fileFolder.dataset.pfilefolder);
-    if (p) resetProjectForm({ nombre: p.nombre, codigo: p.codigo, url: "", cliente: p.cliente, iniciales: p.iniciales }, true);
+    if (p) resetProjectForm({ nombre: p.nombre, codigo: p.codigo, url: "", cliente: p.cliente, iniciales: p.iniciales, plantilla: p.plantilla, opcionales: p.opcionales }, true);
   }
   if (del) {
     const p = state.allProjects.find((x) => x.id === del.dataset.pdel);
@@ -309,6 +332,7 @@ async function reloadProjects(selectCode) {
     return switchProject(selectCode ?? (state.projects[0]?.codigo || ALL));
   }
   if (state.project) state.project = state.projects.find((p) => p.codigo === state.project.codigo) || state.project;
+  useProjectStructure(iso, state.project);
   renderProjectSelect();
 }
 
@@ -363,6 +387,7 @@ function renderRows() {
   $("sortDir").title = state.sort.desc ? "Descendente" : "Ascendente";
   $("itemCount").textContent = `${items.length} elemento${items.length === 1 ? "" : "s"}`;
   $("rows").innerHTML = items.map((it) => {
+    if (it.queued) return queuedRow(it);
     const name = it.isFolder
       ? `<button data-open="${esc(it.id)}">${esc(it.name)}</button><span class="muted">${it.childCount != null ? ` · ${it.childCount}` : ""}</span>`
       : `<button data-pv="${esc(it.id)}" title="Vista previa">${esc(it.name)}</button>`;
@@ -435,7 +460,7 @@ async function load() {
   try {
     state.items = state.query
       ? await state.lib.search(state.query)
-      : await state.lib.listChildren(currentFolderId());
+      : [...await state.lib.listChildren(currentFolderId()), ...queuedHere()];
     banner(DEMO ? "Modo demostración: datos simulados, nada se guarda en SharePoint." : "");
     renderOfflineBar();
     if (state.query) state.tree.clearSelection();
@@ -445,8 +470,8 @@ async function load() {
       state.tree.setPath(state.path).then(() => state.tree.setChildren(folder, items));
     }
   } catch (e) {
-    state.items = [];
-    banner(e.offline ? "Sin conexión: esta carpeta no está guardada en el equipo. Las carpetas marcadas con ✓ se pueden abrir sin señal."
+    state.items = state.query ? [] : queuedHere();
+    banner(e.offline ? "Sin conexión: esta carpeta no está guardada en el equipo. Las carpetas marcadas con ✓ se pueden abrir sin señal. Igual puedes agregar carpetas y fotos: se suben al volver la señal."
       : "No se pudo leer la carpeta: " + e.message, true);
   } finally {
     $("loading").hidden = true;
@@ -640,7 +665,7 @@ function offerSave(file) {
 
 async function preview(id) {
   const it = state.items.find((i) => i.id === id);
-  if (!it) return;
+  if (!it || it.queued) return;
   const dlg = $("preview");
   $("previewTitle").textContent = it.name;
   $("previewMeta").textContent = [it.version && `v${it.version}`, it.status, it.reviewer && `Revisor: ${it.reviewer}`]
@@ -657,6 +682,7 @@ async function preview(id) {
   $("previewViewer").href = vurl || "#";
   $("previewMsg").hidden = false; $("previewMsg").textContent = "Cargando vista previa…";
   setPreviewSrc("about:blank").hidden = true;
+  cerrarCad();
   dlg.showModal();
   // PDF: la vista previa es el visor (embebido), así se ven los comentarios desde el inicio.
   dlg.classList.toggle("embedded", !!vurl);
@@ -664,13 +690,52 @@ async function preview(id) {
     setPreviewSrc(vurl + "&embed=1").hidden = false; $("previewMsg").hidden = true;
     return;
   }
+  $("previewSp").hidden = !(CAD_RE.test(it.name) && it.webUrl && it.webUrl !== "#");
+  $("previewSp").href = it.webUrl || "#";
+  if (DXF_RE.test(it.name)) return previewDxf(it);
   if (!navigator.onLine) return previewOffline(it);
   try {
     const url = await state.lib.previewUrl(id);
     if (!url) throw new Error("este tipo de archivo no tiene vista previa");
     setPreviewSrc(url).hidden = false; $("previewMsg").hidden = true;
   } catch (e) {
-    $("previewMsg").textContent = "No se pudo mostrar la vista previa: " + e.message + ". Puedes descargarlo.";
+    $("previewMsg").textContent = "No se pudo mostrar la vista previa: " + e.message + (DWG_RE.test(it.name)
+      ? ". Prueba con «Abrir en SharePoint» o descárgalo." : ". Puedes descargarlo.");
+  }
+}
+
+// ---------- planos AutoCAD ----------
+// DWG: vista previa de SharePoint (zoom y desplazamiento los da su propio visor).
+// DXF: visor propio en el navegador (/compartido/visor-dxf.js), también sin señal.
+const DWG_RE = /\.dwg$/i, DXF_RE = /\.dxf$/i, CAD_RE = /\.(dwg|dxf)$/i;
+const DXF_MAX = 60 * 1024 * 1024;
+let visorCad = null;
+function cerrarCad() {
+  if (visorCad) { visorCad.destruir(); visorCad = null; }
+  $("previewCad").hidden = true;
+}
+async function previewDxf(it) {
+  const id = it.id;
+  try {
+    if (it.size > DXF_MAX) throw new Error(`el archivo pesa ${fmtSize(it.size)}, demasiado para verlo aquí`);
+    $("previewMsg").textContent = "Cargando plano…";
+    const [blob, mod] = await Promise.all([
+      navigator.onLine ? state.lib.fileBlob(id) : off.abrirGuardado(driveId(), id).catch(() => null),
+      import("/compartido/visor-dxf.js?v=1"),
+    ]);
+    if (!blob) {
+      $("previewMsg").textContent = "Sin conexión: este plano no está guardado en el equipo. Con señal, usa «Disponible sin conexión» para tenerlo en obra.";
+      return;
+    }
+    const texto = await blob.text();
+    if (state.previewId !== id || !$("preview").open) return;
+    $("previewCad").hidden = false;
+    visorCad = mod.montarVisorDxf($("previewCad"), texto);
+    $("previewMsg").hidden = true;
+  } catch (e) {
+    cerrarCad();
+    $("previewMsg").hidden = false;
+    $("previewMsg").textContent = "No se pudo mostrar el plano: " + e.message + ". Puedes descargarlo" + (it.webUrl && it.webUrl !== "#" ? " o abrirlo en SharePoint." : ".");
   }
 }
 
@@ -1289,9 +1354,15 @@ function placeMenu(dlg, anchor, align = "right") {
 function openAddMenu() {
   const perm = can(), dlg = $("addMenu");
   $("addWhere").textContent = "En " + [rootLabel(), ...state.path.map((p) => p.name)].join(" / ");
+  const sinSenal = !navigator.onLine;
   for (const b of dlg.querySelectorAll("[data-add]")) {
     b.closest("li").hidden = b.dataset.add === "folder" ? !perm.createFolder : !perm.upload;
+    // Sin señal sólo se puede crear carpetas y sacar o elegir fotos: quedan en el equipo y se suben después.
+    const offOk = ["folder", "photo", "camera"].includes(b.dataset.add);
+    b.disabled = sinSenal && !offOk;
+    b.closest("li").classList.toggle("needs-net", sinSenal && !offOk);
   }
+  $("addOffline").hidden = !sinSenal;
   dlg.showModal();
   placeMenu(dlg, PHONE() ? null : $("btnAdd"));
 }
@@ -1346,14 +1417,14 @@ async function webcamShot() {
 // No pasan por la revisión del código ISO (son registros de obra, no documentos controlados).
 async function uploadPhotos(files, taken) {
   if (!files.length) return;
-  if (!taken) return uploadFiles(files, { skipIso: true });
+  if (!taken) return uploadFiles(files, { skipIso: true, photo: true });
   const ini = initialsOf(state.me?.name, state.me?.email), out = [];
   for (const f of files) {
     const fecha = new Date(Date.now() + out.length * 1000); // varias a la vez: nombres distintos
     try { out.push(await stampPhoto(f, { fecha, iniciales: ini, proyecto: state.project?.codigo || "" })); }
     catch (e) { banner(`No se pudo procesar la foto ${f.name}: ${e.message}`, true); }
   }
-  return uploadFiles(out, { skipIso: true });
+  return uploadFiles(out, { skipIso: true, photo: true });
 }
 
 // opts.skipIso: no revisa el código ISO (fotos). opts.open: deja un enlace para abrir el archivo en Office.
@@ -1361,6 +1432,12 @@ async function uploadFiles(files, opts = {}) {
   if (!files.length) return;
   if (!can().upload) { banner("Tu rol no permite subir archivos en este proyecto.", true); return; }
   const folder = currentFolderId();
+  // Sin señal: las fotos quedan en el equipo y se suben solas al volver la conexión.
+  if (!navigator.onLine || cola.esLocal(folder)) {
+    if (!opts.photo) { banner("Sin conexión: subir documentos necesita señal. Sin señal puedes agregar carpetas y fotos.", true); return; }
+    for (const f of files) await enqueue("archivo", f.name, f);
+    return;
+  }
   // PDF y Word: pantalla de carga con casillas que arma el nombre con el código.
   const assisted = files.filter((f) => (iso.codigo.asistente || []).includes(splitExt(f.name).ext));
   if (assisted.length) {
@@ -1408,6 +1485,8 @@ async function uploadFiles(files, opts = {}) {
       if (opts.open) officeLink(li, up);
       if (parsed && up?.id) await writeCodeFields(up.id, parsed);
     } catch (e) {
+      // Se cortó la señal a mitad de camino: la foto queda en el equipo y se sube después.
+      if (e.offline && opts.photo) { li.remove(); await enqueue("archivo", upFile.name, upFile); continue; }
       li.classList.add("err");
       li.querySelector(".muted").textContent = "✗ " + e.message;
     }
@@ -1549,8 +1628,18 @@ async function newFolder() {
   if (!can().createFolder) return;
   const name = prompt("Nombre de la nueva carpeta:");
   if (!name?.trim()) return;
-  try { await state.lib.createFolder(currentFolderId(), name.trim()); load(); }
-  catch (e) { banner("No se pudo crear la carpeta: " + e.message, true); }
+  const folder = currentFolderId();
+  if (!navigator.onLine || cola.esLocal(folder)) {
+    if (state.items.some((i) => i.isFolder && i.name.toLowerCase() === name.trim().toLowerCase())) {
+      return toast(`Ya hay una carpeta "${name.trim()}" aquí.`);
+    }
+    return enqueue("carpeta", name.trim());
+  }
+  try { await state.lib.createFolder(folder, name.trim()); load(); }
+  catch (e) {
+    if (e.offline) return enqueue("carpeta", name.trim());
+    banner("No se pudo crear la carpeta: " + e.message, true);
+  }
 }
 
 // ---------- ISO 9001: código en el nombre, carpetas estándar y permisos reales ----------
@@ -1677,6 +1766,8 @@ const normKey = (s) => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]
 async function openIsoPanel() {
   if (!permissions(state.me, null).auditIso) return;
   if (!state.project) { banner("Elige un proyecto para revisar su estructura ISO.", true); return; }
+  state.isoDraft = null; state.isoFolders = null;
+  renderIsoTemplate();
   $("isoPanelTitle").textContent = `ISO 9001 · ${projLabel(state.project)}`;
   $("isoReport").innerHTML = ""; $("isoReviewMsg").textContent = ""; $("isoPermOut").innerHTML = ""; $("isoPermMsg").textContent = "";
   $("isoPermApply").hidden = true;
@@ -1689,20 +1780,246 @@ async function openIsoPanel() {
 async function renderIsoTree() {
   const ul = $("isoTree");
   ul.innerHTML = `<li class="muted">Revisando carpetas…</li>`;
-  const depth = Math.max(1, ...templatePaths(iso).map((t) => t.path.split("/").length));
+  // Si el administrador está probando otra plantilla (sin guardar), se muestra ésa.
+  const cfg = isoDraftCfg(), dirty = isoDraftDirty();
+  const depth = Math.max(1, ...templatePaths(cfg).map((t) => t.path.split("/").length));
   try {
-    const { items } = await walkProject({ onlyFolders: true, maxDepth: depth });
-    state.isoFolders = new Map(items.map((i) => [normKey(i.path), i]));
-    const miss = missingFolders(iso, items.map((i) => i.path));
-    ul.innerHTML = templatePaths(iso).map((t) => {
+    if (!state.isoFolders || state.isoFoldersDepth < depth) {
+      const { items } = await walkProject({ onlyFolders: true, maxDepth: depth });
+      state.isoFolders = new Map(items.map((i) => [normKey(i.path), i]));
+      state.isoFoldersDepth = depth;
+    }
+    const items = [...state.isoFolders.values()];
+    const miss = missingFolders(cfg, items.map((i) => i.path));
+    const notes = new Map();
+    const walkNotes = (nodes, prefix) => (nodes || []).forEach((n) => { const pth = prefix ? `${prefix}/${n.nombre}` : n.nombre; if (n.nota) notes.set(pth, n.nota); walkNotes(n.subcarpetas, pth); });
+    walkNotes(cfg.estructura, "");
+    ul.innerHTML = templatePaths(cfg).map((t) => {
       const has = !miss.includes(t.path), lvl = t.path.split("/").length - 1;
-      return `<li class="${has ? "" : "missing"}" style="padding-left:${12 + lvl * 18}px"><span>${ic(has ? "check" : "plus")} ${esc(t.path.split("/").pop())}${t.disciplina ? ` <span class="muted">· ${esc(t.disciplina)}</span>` : ""}${t.externo ? ` <span class="muted">· externos, sin código ABS</span>` : ""}</span><span class="muted">${has ? "" : "falta "}${esc(ACCESS_LABEL[t.acceso] || "")}</span></li>`;
-    }).join("") || `<li class="muted">La plantilla está vacía (/config/iso.js › estructura).</li>`;
+      const nota = notes.get(t.path);
+      return `<li class="${has ? "" : "missing"}" style="padding-left:${12 + lvl * 18}px"><span>${ic(has ? "check" : "plus")} ${esc(t.path.split("/").pop())}${t.disciplina ? ` <span class="muted">· ${esc(t.disciplina)}</span>` : ""}${t.externo ? ` <span class="muted">· externos, sin código</span>` : ""}${nota ? `<br><span class="muted small">${esc(nota)}</span>` : ""}</span><span class="muted">${has ? "" : "falta "}${esc(ACCESS_LABEL[t.acceso] || "")}</span></li>`;
+    }).join("") || `<li class="muted">La plantilla está vacía.</li>`;
+    // Carpetas principales que ya existen y no son de la plantilla: se dejan tal cual.
+    const top = new Set(cfg.estructura.map((n) => normKey(n.nombre)));
+    const extra = items.filter((i) => !i.path.includes("/") && !top.has(normKey(i.path))).map((i) => i.path);
+    $("isoExtra").hidden = !extra.length;
+    $("isoExtra").textContent = extra.length ? `Otras carpetas del proyecto, fuera de la plantilla (no se tocan): ${extra.join(", ")}.` : "";
     const canCreate = can().createFolder && isoLead();
-    $("isoCreate").hidden = !miss.length || !canCreate;
+    $("isoCreate").hidden = !miss.length || !canCreate || dirty;
     $("isoCreate").textContent = `Crear ${miss.length} carpeta${miss.length === 1 ? "" : "s"} que faltan`;
-    $("isoCreateMsg").textContent = !miss.length ? "La estructura está completa." : canCreate ? "" : "Solo el jefe de proyecto o el administrador puede crearlas.";
+    $("isoCreateMsg").textContent = !miss.length ? "La estructura está completa." : dirty ? "Guarda la plantilla del proyecto para crear sus carpetas."
+      : canCreate ? "" : "Solo el jefe de proyecto o el administrador puede crearlas.";
   } catch (e) { ul.innerHTML = `<li class="err">No se pudo leer la carpeta del proyecto: ${esc(e.message)}</li>`; }
+}
+
+// ---- plantilla del proyecto (panel ISO) ----
+// Borrador: plantilla y opcionales elegidas en el panel y aún no guardadas en el proyecto.
+const isoDraftProject = () => state.isoDraft ? { ...state.project, ...state.isoDraft } : state.project;
+const isoDraftCfg = () => {
+  const p = isoDraftProject();
+  return { ...iso, estructura: resolveStructure(findTemplate(iso, projectTemplateCode(iso, p)).estructura, p?.opcionales) };
+};
+const isoDraftDirty = () => {
+  if (!state.isoDraft) return false;
+  const p = state.project;
+  return state.isoDraft.plantilla !== projectTemplateCode(iso, p) || joinOptionals(state.isoDraft.opcionales) !== joinOptionals(p.opcionales);
+};
+
+function renderIsoTemplate() {
+  const p = isoDraftProject(), code = projectTemplateCode(iso, p), t = findTemplate(iso, code);
+  const sel = $("isoTplSel");
+  sel.innerHTML = iso.plantillas.map((x) => `<option value="${esc(x.codigo)}">${esc(x.nombre)}</option>`).join("");
+  sel.value = code;
+  const isAdmin = permissions(state.me, null).manageUsers;
+  const canSave = isAdmin && state.project.origen === "lista";
+  sel.disabled = !isAdmin;
+  $("isoTplEdit").hidden = !isAdmin;
+  const unset = !state.project.plantilla;
+  $("isoTplDesc").textContent = [t.descripcion,
+    unset && !state.isoDraft ? "Este proyecto ya existía y sigue con su estructura de siempre; puedes cambiarle la plantilla aquí." : "",
+    state.project.origen !== "lista" ? "Este proyecto está en /config/proyectos.js: para cambiarle la plantilla agrégalo a la lista (⚙ Proyectos › Cambiar carpeta)." : ""].filter(Boolean).join(" ");
+  const opts = optionalPaths(t.estructura), on = new Set(parseOptionals(p.opcionales).map(normKey));
+  $("isoTplOpt").innerHTML = opts.length ? `<div class="muted small">Carpetas opcionales para este proyecto:</div>` + opts.map((o) =>
+    `<label class="chk"><input type="checkbox" value="${esc(o.path)}"${on.has(normKey(o.path)) ? " checked" : ""}${isAdmin ? "" : " disabled"}> ${esc(o.path.replace(/\//g, " › "))}</label>`).join("") : "";
+  const dirty = isoDraftDirty();
+  $("isoTplSaveRow").hidden = !dirty;
+  $("isoTplSave").hidden = false;
+  $("isoTplSave").disabled = !canSave;
+  $("isoTplMsg").textContent = dirty && !canSave ? "Sólo se puede guardar en proyectos de la lista." : "";
+}
+
+async function saveIsoTemplate() {
+  const p = state.project, d = state.isoDraft, btn = $("isoTplSave"), msg = $("isoTplMsg");
+  if (!d || p.origen !== "lista") return;
+  btn.disabled = true; msg.textContent = "Guardando…";
+  try {
+    await state.registry.setTemplate(p.id, d.plantilla, joinOptionals(d.opcionales));
+    await reloadProjects();
+    state.isoDraft = null;
+    renderIsoTemplate();
+    await renderIsoTree();
+    renderMatrix();
+    $("isoTplSaveRow").hidden = false; $("isoTplSave").hidden = true;
+    msg.textContent = "✓ Plantilla guardada. Las carpetas que ya existían no se tocaron.";
+  } catch (e) { msg.textContent = "✗ " + e.message; }
+  finally { btn.disabled = false; }
+}
+
+// ---- plantillas guardadas por el administrador (lista PlantillasCarpetas) ----
+function applyStoredTemplates(stored) {
+  state.storedTemplates = stored || [];
+  Object.assign(iso, withStoredTemplates(iso, state.storedTemplates));
+  useProjectStructure(iso, state.project);
+}
+
+const tplEd = { cur: null, isNew: false };
+const clone = (x) => JSON.parse(JSON.stringify(x ?? null));
+const ACCESS_OPTS = [["normal", "Todos"], ["restringida", "Restringida"], ["solo-lectura", "Sólo lectura"]];
+
+function openTemplates(code) {
+  if (!permissions(state.me, null).manageUsers) return;
+  $("tplDisc").innerHTML = (isoSegment(iso, "disciplina")?.opciones || []).map((o) => `<option value="${esc(o.codigo)}">${esc(o.nombre)}</option>`).join("");
+  $("tplMsg").textContent = "";
+  selectTemplate(code || iso.plantillaPorDefecto);
+  $("tplDlg").showModal();
+}
+
+function renderTplSelect(code) {
+  $("tplSel").innerHTML = iso.plantillas.map((t) => `<option value="${esc(t.codigo)}">${esc(t.nombre)}${t.origen === "lista" && t.base ? " (editada)" : ""}${t.codigo === iso.plantillaPorDefecto ? " · por defecto" : ""}</option>`).join("")
+    + (tplEd.isNew ? `<option value="">${esc(tplEd.cur.nombre || "Plantilla nueva")} (sin guardar)</option>` : "");
+  $("tplSel").value = tplEd.isNew ? "" : code;
+}
+
+function selectTemplate(code) {
+  if (!code) return;
+  const t = findTemplate(iso, code);
+  tplEd.isNew = false;
+  tplEd.cur = { codigo: t.codigo, nombre: t.nombre, descripcion: t.descripcion, porDefecto: t.codigo === iso.plantillaPorDefecto, estructura: clone(t.estructura), origen: t.origen, base: t.base, id: t.id };
+  renderTplForm();
+}
+
+function newTemplate() {
+  const src = tplEd.cur;
+  tplEd.isNew = true;
+  tplEd.cur = { codigo: "", nombre: `${src.nombre} (copia)`, descripcion: src.descripcion, porDefecto: false, estructura: clone(src.estructura), origen: "nueva" };
+  renderTplForm();
+  $("tplForm").elements.codigo.focus();
+}
+
+function renderTplForm() {
+  const f = $("tplForm"), t = tplEd.cur;
+  renderTplSelect(t.codigo);
+  f.elements.codigo.value = t.codigo; f.elements.codigo.readOnly = !tplEd.isNew;
+  f.elements.nombre.value = t.nombre; f.elements.descripcion.value = t.descripcion || ""; f.elements.porDefecto.checked = !!t.porDefecto;
+  $("tplReset").hidden = tplEd.isNew || !(t.origen === "lista" && t.base);
+  $("tplDel").hidden = tplEd.isNew || !(t.origen === "lista" && !t.base);
+  $("tplErrs").hidden = true;
+  renderTplTree();
+}
+
+const tplNodeAt = (path) => {
+  const idx = path.split(".").map(Number);
+  let list = tplEd.cur.estructura, node = null;
+  for (let i = 0; i < idx.length; i++) { node = list[idx[i]]; if (i < idx.length - 1) list = node.subcarpetas ||= []; }
+  return { node, list, i: idx[idx.length - 1] };
+};
+
+function renderTplTree(focusLast = false) {
+  const rows = [];
+  const walk = (nodes, prefix, lvl) => nodes.forEach((n, i) => {
+    const p = prefix ? `${prefix}.${i}` : String(i);
+    rows.push(`<li class="tpl-row${n.opcional ? " opt" : ""}" data-p="${p}" style="--lvl:${lvl}">
+      <input class="tpl-name" data-f="nombre" value="${esc(n.nombre || "")}" aria-label="Nombre de la carpeta" placeholder="Nombre de la carpeta">
+      <span class="tpl-props">
+        <select data-f="acceso" aria-label="Acceso">${ACCESS_OPTS.map(([v, l]) => `<option value="${v}"${(n.acceso || "normal") === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+        <input data-f="disciplina" list="tplDisc" value="${esc(n.disciplina || "")}" placeholder="Disc." aria-label="Disciplina" maxlength="8" size="5">
+        <label class="chk" title="No se crea salvo que el proyecto la active"><input type="checkbox" data-f="opcional"${n.opcional ? " checked" : ""}> Opcional</label>
+        <label class="chk" title="Documentos de origen externo: no exigen código"><input type="checkbox" data-f="externo"${n.externo ? " checked" : ""}> Externos</label>
+        <span class="tpl-acts">
+          <button type="button" class="icon-btn" data-a="sub" title="Agregar subcarpeta" aria-label="Agregar subcarpeta">${ic("plus")}</button>
+          <button type="button" class="icon-btn" data-a="up" title="Subir" aria-label="Subir"${i === 0 ? " disabled" : ""}>${ic("arrow-up")}</button>
+          <button type="button" class="icon-btn" data-a="down" title="Bajar" aria-label="Bajar"${i === nodes.length - 1 ? " disabled" : ""}>${ic("arrow-down")}</button>
+          <button type="button" class="icon-btn danger" data-a="del" title="Quitar de la plantilla" aria-label="Quitar de la plantilla">${ic("trash")}</button>
+        </span>
+      </span>
+    </li>`);
+    if (n.subcarpetas?.length) walk(n.subcarpetas, p, lvl + 1);
+  });
+  walk(tplEd.cur.estructura, "", 0);
+  $("tplTree").innerHTML = rows.join("") || `<li class="muted">Sin carpetas.</li>`;
+  if (typeof focusLast === "string") $("tplTree").querySelector(`[data-p="${focusLast}"] .tpl-name`)?.select();
+  else if (focusLast) [...$("tplTree").querySelectorAll(".tpl-name")].pop()?.select();
+}
+
+function tplInput(e) {
+  const el = e.target;
+  if (["codigo", "nombre", "descripcion", "porDefecto"].includes(el.name)) {
+    tplEd.cur[el.name] = el.type === "checkbox" ? el.checked : el.name === "codigo" ? el.value.toUpperCase() : el.value;
+    if (el.name === "codigo" && el.value !== el.value.toUpperCase()) { const pos = el.selectionStart; el.value = el.value.toUpperCase(); el.setSelectionRange(pos, pos); }
+    return;
+  }
+  const row = el.closest("[data-p]");
+  if (!row || !el.dataset.f) return;
+  const { node } = tplNodeAt(row.dataset.p), k = el.dataset.f;
+  if (el.type === "checkbox") { if (el.checked) node[k] = true; else delete node[k]; row.classList.toggle("opt", !!node.opcional); }
+  else if (k === "acceso") { if (el.value === "normal") delete node.acceso; else node.acceso = el.value; }
+  else if (k === "disciplina") { const v = el.value.trim().toUpperCase(); if (v) node.disciplina = v; else delete node.disciplina; }
+  else node[k] = el.value;
+}
+
+function tplClick(e) {
+  const b = e.target.closest("[data-a]");
+  if (!b) return;
+  const p = b.closest("[data-p]").dataset.p, { node, list, i } = tplNodeAt(p);
+  if (b.dataset.a === "sub") { (node.subcarpetas ||= []).push({ nombre: "Subcarpeta nueva" }); renderTplTree(`${p}.${node.subcarpetas.length - 1}`); }
+  if (b.dataset.a === "up" && i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; renderTplTree(); }
+  if (b.dataset.a === "down" && i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; renderTplTree(); }
+  if (b.dataset.a === "del") {
+    const n = (node.subcarpetas || []).length;
+    if (n && !confirm(`¿Quitar "${node.nombre}" y sus ${n} subcarpeta${n === 1 ? "" : "s"} de la plantilla?\nEn SharePoint no se borra nada.`)) return;
+    list.splice(i, 1); renderTplTree();
+  }
+}
+
+async function saveTemplate(e) {
+  e.preventDefault();
+  const t = { ...tplEd.cur, codigo: String(tplEd.cur.codigo || "").trim().toUpperCase(), estructura: cleanStructure(tplEd.cur.estructura) };
+  const errs = checkTemplate(t, iso);
+  if (tplEd.isNew && iso.plantillas.some((x) => x.codigo === t.codigo)) errs.unshift(`Ya existe una plantilla con el código ${t.codigo}.`);
+  $("tplErrs").hidden = !errs.length;
+  $("tplErrs").innerHTML = errs.map((m) => `<li class="bad">${esc(m)}</li>`).join("");
+  if (errs.length) return;
+  const msg = $("tplMsg");
+  msg.textContent = "Guardando…";
+  try {
+    await state.tplStore.save(t, iso.plantillas);
+    applyStoredTemplates(await state.tplStore.load());
+    tplEd.isNew = false;
+    selectTemplate(t.codigo);
+    msg.textContent = "✓ Plantilla guardada. Las carpetas que ya existen en los proyectos no se tocaron.";
+    afterTemplatesChanged();
+  } catch (err) { msg.textContent = "✗ " + err.message + (state.tplStore.location ? ` (${state.tplStore.location})` : ""); }
+}
+
+// reset: volver a la de fábrica (borra la versión editada). Si no: eliminar una plantilla creada por el administrador.
+async function removeTemplate(reset) {
+  const t = tplEd.cur, msg = $("tplMsg");
+  if (!t.id) return;
+  const using = state.allProjects.filter((p) => projectTemplateCode(iso, p) === t.codigo);
+  if (!reset && using.length) { msg.textContent = `✗ La usan ${using.length} proyecto${using.length === 1 ? "" : "s"} (${using.map((p) => p.nombre).join(", ")}). Cámbiales la plantilla primero.`; return; }
+  if (!confirm(reset ? `¿Volver "${t.nombre}" a como venía de fábrica? Se pierden los cambios hechos aquí.` : `¿Eliminar la plantilla "${t.nombre}"?`)) return;
+  try {
+    await state.tplStore.remove(t.id);
+    applyStoredTemplates(await state.tplStore.load());
+    selectTemplate(reset ? t.codigo : iso.plantillaPorDefecto);
+    msg.textContent = reset ? "✓ Restablecida." : "✓ Eliminada.";
+    afterTemplatesChanged();
+  } catch (err) { msg.textContent = "✗ " + err.message; }
+}
+
+// Refresca el panel ISO (si está abierto) con las plantillas nuevas.
+function afterTemplatesChanged() {
+  if ($("isoPanel").open && state.project) { renderIsoTemplate(); renderIsoTree(); renderMatrix(); }
 }
 
 async function createIsoFolders() {
@@ -1908,7 +2225,7 @@ function wireTouchMenu() {
 // (o al puntero, con clic derecho) como menú desplegable.
 function openSheet(id, anchor = null) {
   const it = state.items.find((i) => i.id === id);
-  if (!it) return;
+  if (!it || it.queued) return;
   const perm = can(), pend = pendingFor(it.id);
   const ost = offState(it), web = it.webUrl && it.webUrl !== "#";
   const del = perm.delete && !pend && (perm.delete === "request" ? ["delete", "trash", "Solicitar borrado", "danger"] : ["delete", "trash", "Eliminar", "danger"]);
@@ -2059,6 +2376,13 @@ function wire() {
     if (state.suppressClick) { state.suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
     const more = e.target.closest("[data-more]");
     if (more) return openSheet(more.dataset.more, more);
+    const qdel = e.target.closest("[data-qdel]");
+    if (qdel) {
+      const it = state.items.find((i) => i.id === qdel.dataset.qdel);
+      const msg = it?.isFolder ? `¿Descartar la carpeta "${it.name}" y lo que agregaste dentro? No se subirá a SharePoint.` : `¿Descartar "${it?.name}"? No se subirá a SharePoint.`;
+      if (it && confirm(msg)) cola.quitar(it.id);
+      return;
+    }
     const ob = e.target.closest("[data-off]");
     if (ob) return toggleOffline(ob.dataset.off);
     let b = e.target.closest("[data-open],[data-dl],[data-pv],[data-nv]");
@@ -2142,7 +2466,7 @@ function wire() {
     const b = e.target.closest("[data-vid]");
     if (b) downloadVersion(b.dataset.vid, !!b.dataset.current);
   });
-  $("preview").addEventListener("close", () => { setPreviewSrc("about:blank"); });
+  $("preview").addEventListener("close", () => { setPreviewSrc("about:blank"); cerrarCad(); });
   $("preview").addEventListener("click", (e) => { if (e.target === $("preview")) $("preview").close(); });
   $("fileInput").addEventListener("change", (e) => { uploadFiles([...e.target.files]); e.target.value = ""; });
   $("photoInput").addEventListener("change", (e) => { uploadPhotos([...e.target.files], false); e.target.value = ""; });
@@ -2159,6 +2483,23 @@ function wire() {
   $("btnIso").addEventListener("click", openIsoPanel);
   $("isoPanelClose").addEventListener("click", () => $("isoPanel").close());
   $("isoCreate").addEventListener("click", createIsoFolders);
+  $("isoTplSel").addEventListener("change", () => { state.isoDraft = { plantilla: $("isoTplSel").value, opcionales: state.isoDraft?.opcionales || "" }; renderIsoTemplate(); renderIsoTree(); });
+  $("isoTplOpt").addEventListener("change", () => {
+    state.isoDraft = { plantilla: $("isoTplSel").value, opcionales: joinOptionals([...$("isoTplOpt").querySelectorAll("input:checked")].map((i) => i.value)) };
+    renderIsoTemplate(); renderIsoTree();
+  });
+  $("isoTplSave").addEventListener("click", saveIsoTemplate);
+  $("isoTplEdit").addEventListener("click", () => openTemplates(projectTemplateCode(iso, isoDraftProject())));
+  $("tplClose").addEventListener("click", () => $("tplDlg").close());
+  $("tplSel").addEventListener("change", () => selectTemplate($("tplSel").value));
+  $("tplNew").addEventListener("click", newTemplate);
+  $("tplForm").addEventListener("input", tplInput);
+  $("tplForm").addEventListener("change", tplInput);
+  $("tplForm").addEventListener("click", tplClick);
+  $("tplForm").addEventListener("submit", saveTemplate);
+  $("tplAddRoot").addEventListener("click", () => { tplEd.cur.estructura.push({ nombre: "Carpeta nueva" }); renderTplTree(true); });
+  $("tplReset").addEventListener("click", () => removeTemplate(true));
+  $("tplDel").addEventListener("click", () => removeTemplate(false));
   $("isoReview").addEventListener("click", runIsoReview);
   $("isoPermPreview").addEventListener("click", previewPermissions);
   $("isoPermApply").addEventListener("click", applyPermissionsPlan);
@@ -2235,7 +2576,7 @@ async function refreshOfflineCopies() {
   if (!state.offIx) state.offIx = await off.indice();
   const ids = [state.lib.rootId, ...state.path.map((p) => p.id)];
   const folderSaved = off.carpetaGuardada(state.offIx, driveId(), ids);
-  const todo = state.items.filter((it) => !it.isFolder &&
+  const todo = state.items.filter((it) => !it.isFolder && !it.queued &&
     (offState(it) === "desactualizado" || (folderSaved && !offState(it))));
   if (!todo.length) return;
   refreshing = true;
@@ -2278,6 +2619,14 @@ function renderOfflineBar() {
       <progress max="100" value="${pct}"></progress><button type="button" class="btn ghost" data-offcancel>Cancelar</button></span>`);
   }
   if (n) parts.push(`<span>${ic("clock")} ${n} comentario${n === 1 ? "" : "s"} hecho${n === 1 ? "" : "s"} sin conexión ${navigator.onLine ? "se están enviando…" : "se enviarán al volver la señal."}</span>`);
+  const q = myQueue(), qErr = q.filter((x) => x.error).length, qOk = q.length - qErr;
+  if (state.subiendo) parts.push(`<span>${ic("upload")} Subiendo a SharePoint lo agregado sin señal: ${state.subiendo.hechos} de ${state.subiendo.total}…</span>`);
+  else if (qOk) {
+    const nc = q.filter((x) => !x.error && x.tipo === "carpeta").length, nf = qOk - nc;
+    const what = [nc && `${nc} carpeta${nc === 1 ? "" : "s"}`, nf && `${nf} foto${nf === 1 ? "" : "s"}`].filter(Boolean).join(" y ");
+    parts.push(`<span>${ic("clock")} ${what} por subir a SharePoint: ${navigator.onLine ? "se suben en un momento." : "se subirán solas al volver la señal."}</span>`);
+  }
+  if (qErr && !state.subiendo) parts.push(`<span>${ic("info")} ${qErr} elemento${qErr === 1 ? "" : "s"} agregado${qErr === 1 ? "" : "s"} sin señal no se pudo subir. <button type="button" class="btn ghost" data-qretry>Reintentar</button></span>`);
   bar.innerHTML = parts.map((p) => `<div>${p}</div>`).join("");
   bar.hidden = !parts.length;
   bar.classList.toggle("offline", !navigator.onLine);
@@ -2297,7 +2646,15 @@ function renderOfflineBar() {
 function wireOffline() {
   off.indice().then((ix) => { state.offIx = ix; renderRows(); renderOfflineBar(); });
   off.alCambiar(reloadOffIx);
-  $("offBar")?.addEventListener("click", (e) => { if (e.target.closest("[data-offcancel]") && state.offJob) state.offJob.cancel = true; });
+  $("offBar")?.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-offcancel]") && state.offJob) state.offJob.cancel = true;
+    if (e.target.closest("[data-qretry]")) { await cola.reintentar(); syncQueue(); }
+  });
+  // Cola de carpetas y fotos agregadas sin señal.
+  cola.alCambiar(reloadQueue);
+  reloadQueue();
+  // Por si Android no avisa el regreso de la señal: se revisa cada minuto mientras haya pendientes.
+  setInterval(() => { if (navigator.onLine && myQueue().some((x) => !x.error)) syncQueue(); }, 60000);
   $("btnOffline")?.addEventListener("click", () => {
     const cur = state.path.at(-1);
     if (!cur) return;
@@ -2305,6 +2662,7 @@ function wireOffline() {
   });
   window.addEventListener("online", async () => {
     renderOfflineBar();
+    await syncQueue();
     await off.sincronizarComentarios().catch((e) => console.warn("Sincronizar comentarios:", e.message));
     renderOfflineBar();
     if (state.lib) load();
@@ -2315,12 +2673,102 @@ function wireOffline() {
   if (navigator.onLine && off.comentariosPendientes()) setTimeout(() => off.sincronizarComentarios().then(renderOfflineBar, () => {}), 3000);
 }
 
+// ---------- carpetas y fotos agregadas sin señal ----------
+// Se guardan en el equipo (IndexedDB) y se suben a SharePoint al volver la conexión.
+const myQueue = () => {
+  const me = (state.account?.email || "").toLowerCase();
+  return state.cola.filter((x) => !me || !x.usuario || x.usuario === me);
+};
+const folderKey = () => currentFolderId() || state.lib?.rootId || null;
+// Elementos de la cola que van en la carpeta abierta, con forma de fila del explorador.
+function queuedHere() {
+  if (!state.lib) return [];
+  const d = driveId(), here = folderKey();
+  return myQueue().filter((x) => x.driveId === d && (x.parentId || null) === here).map((x) => ({
+    id: x.id, name: x.nombre, isFolder: x.tipo === "carpeta", queued: true, error: x.error,
+    size: x.tam, mimeType: x.mime, modified: x.creado, modifiedBy: x.autor,
+    childCount: x.tipo === "carpeta" ? state.cola.filter((y) => y.parentId === x.id).length : null,
+    version: "", status: "", revision: "", description: "", code: "", reviewer: "",
+  }));
+}
+function queuedRow(it) {
+  const name = it.isFolder ? `<button data-open="${esc(it.id)}">${esc(it.name)}</button>` : `<span class="qname">${esc(it.name)}</span>`;
+  const badge = it.error
+    ? `<span class="off-badge err" title="${esc(it.error)}">${ic("info")} No se pudo subir</span>`
+    : `<span class="off-badge pend" title="Se agregó sin señal. Se sube a SharePoint al volver la conexión.">${ic("clock")} ${state.subiendo ? "Subiendo…" : "Por subir"}</span>`;
+  const sub = [it.isFolder ? (it.childCount ? `${it.childCount} elemento${it.childCount === 1 ? "" : "s"}` : "") : fmtSize(it.size), fmtShort(it.modified)].filter(Boolean).join(" · ");
+  const x = `<button class="more-btn q-del" data-qdel="${esc(it.id)}" aria-label="Descartar ${esc(it.name)}" title="Descartar (no se sube)">${ic("x")}</button>`;
+  return `<tr data-id="${esc(it.id)}" class="queued"${it.isFolder ? ' data-folder="1"' : ""}>
+    <td class="c-name"><div class="name-cell"><span class="ico">${fileIco(it)}</span><div class="nm">${name}${badge}<div class="sub">${it.error ? `<span class="q-err">${esc(it.error)}</span>` : ""}<span>${esc(sub)}</span></div></div>${x}</div></td>
+    <td class="c-meta c-rev"></td>
+    <td class="c-meta c-mod">${fmtShort(it.modified)}</td>
+    <td class="c-meta c-desc"></td><td class="c-meta c-version"></td><td class="c-meta c-status"></td>
+    <td class="c-meta c-by">${it.modifiedBy ? `<span class="who">${avatar(it.modifiedBy)}<span>${esc(it.modifiedBy)}</span></span>` : ""}</td>
+    <td class="c-meta c-cmt"></td>
+    <td class="c-more">${x}</td>
+  </tr>`;
+}
+async function enqueue(tipo, nombre, blob = null) {
+  try {
+    off.pedirPersistencia(); // que Android no borre lo guardado si se llena el equipo
+    await cola.agregar({ tipo, driveId: driveId(), parentId: folderKey(), nombre, blob,
+      usuario: state.account?.email, autor: state.me?.name || state.account?.name || "", proyecto: state.project?.codigo || "" });
+    toast(`${tipo === "carpeta" ? `Carpeta "${nombre}"` : nombre} quedó en el equipo: se sube a SharePoint al volver la señal.`);
+  } catch (e) {
+    banner(`No se pudo guardar "${nombre}" en el equipo: ${e.message}`, true);
+  }
+  await reloadQueue();
+}
+let queueTimer = null;
+async function reloadQueue() {
+  state.cola = await cola.todos();
+  if (state.lib && !state.query && $("loading").hidden) {
+    // Refresca las filas de la cola en la carpeta abierta sin volver a pedir la lista a SharePoint.
+    state.items = [...state.items.filter((i) => !i.queued), ...queuedHere()];
+    renderRows();
+  }
+  renderOfflineBar();
+  clearTimeout(queueTimer);
+  if (navigator.onLine && myQueue().some((x) => !x.error) && !state.subiendo) queueTimer = setTimeout(syncQueue, 800);
+}
+async function syncQueue() {
+  if (!state.lib || state.subiendo || !navigator.onLine) return;
+  if (!myQueue().some((x) => !x.error)) return;
+  state.subiendo = { hechos: 0, total: myQueue().length };
+  renderOfflineBar(); renderRows();
+  let r;
+  try {
+    r = await cola.sincronizar(state.lib, {
+      usuario: state.account?.email || "",
+      onProgreso: (p) => { state.subiendo = p; renderOfflineBar(); },
+      onSubido: (x, hecho) => { if (x.tipo !== "carpeta") track(ACCIONES.SUBIR, { id: hecho?.id, name: hecho?.name || x.nombre }); },
+    });
+  } catch (e) {
+    console.warn("Subir lo agregado sin señal:", e.message);
+  } finally {
+    state.subiendo = null;
+  }
+  state.cola = await cola.todos();
+  if (r?.subidos) {
+    // La carpeta abierta puede ser una que se creó sin señal: pasa al id real de SharePoint.
+    if (r.ids.size) {
+      state.path = state.path.map((p) => ({ ...p, id: r.ids.get(p.id) || p.id }));
+      state.tree?.reset(rootLabel());
+    }
+    toast(`✓ ${r.subidos} elemento${r.subidos === 1 ? "" : "s"} agregado${r.subidos === 1 ? "" : "s"} sin señal ya ${r.subidos === 1 ? "está" : "están"} en SharePoint.`);
+    load();
+  } else {
+    state.items = [...state.items.filter((i) => !i.queued), ...(state.query ? [] : queuedHere())];
+    renderRows(); renderOfflineBar();
+  }
+}
+
 function restorePathFromHash() {
   const h = location.hash.slice(1);
   if (!h) return [];
   return h.split("/").map((seg) => {
     const i = seg.indexOf(":");
-    return { id: seg.slice(0, i), name: decodeURIComponent(seg.slice(i + 1)) };
+    return { id: cola.idReal(seg.slice(0, i)), name: decodeURIComponent(seg.slice(i + 1)) };
   }).filter((p) => p.id);
 }
 
@@ -2361,14 +2809,17 @@ async function main() {
   // En demo, ?como=<correo> elige el usuario simulado (por defecto el administrador).
   const demoUser = DEMO && (DEMO_USERS.find((u) => u.correo === new URLSearchParams(location.search).get("como")) || DEMO_USERS[0]);
   state.account = DEMO ? { email: demoUser.correo, name: demoUser.nombre } : { email: acc.username, name: acc.name };
-  const [projects, who] = await Promise.all([state.registry.load(), state.roles.whoAmI(state.account)]);
+  state.tplStore = DEMO ? new MockTemplateStore() : new TemplateStore((u, o) => state.regLib.api(u, o));
+  const [projects, who, stored] = await Promise.all([state.registry.load(), state.roles.whoAmI(state.account), state.tplStore.load()]);
   state.allProjects = projects; state.me = who.user; state.users = who.users;
+  applyStoredTemplates(stored);
   syncClients();
   state.projects = visibleProjects(state.me, state.allProjects);
   if (DEMO) setupActAs();
   const saved = savedProjectCode();
   state.project = saved === ALL && wholeLibraryAllowed() ? null
     : state.projects.find((p) => p.codigo === saved) || state.projects[0] || null;
+  useProjectStructure(iso, state.project);
   renderProjectSelect();
   applyPermissions();
   loadRequests().then(() => renderRows());
@@ -2386,6 +2837,7 @@ async function main() {
   $("btnProjects").addEventListener("click", openProjects);
   $("projClose").addEventListener("click", () => $("projectsDlg").close());
   $("projForm").addEventListener("submit", saveProjectForm);
+  $("projForm").elements.plantilla.addEventListener("change", renderProjTemplateDesc);
   $("projForm").elements.cliente.addEventListener("change", () => { renderClientFields(); if ($("projForm").elements.cliente.value === NEW_CLIENT) $("projForm").elements.clienteNuevo.focus(); });
   $("projForm").elements.clienteNuevo.addEventListener("input", (e) => {
     const ini = $("projForm").elements.iniciales;
@@ -2411,6 +2863,7 @@ async function main() {
   state.path = restorePathFromHash();
   navInit();
   load();
+  if (navigator.onLine) setTimeout(syncQueue, 1500); // lo que quedó por subir de una sesión sin señal
   // Enlaces antiguos (?usuarios=1) llevan a la página de Gestión de usuarios.
   if (new URLSearchParams(location.search).has("usuarios") && permissions(state.me, null).manageUsers) {
     location.replace("/usuarios/" + (DEMO ? "?demo=1" : ""));

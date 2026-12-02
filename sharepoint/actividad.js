@@ -18,7 +18,7 @@ import { SpList, sharedRolesConfig, normEmail } from "./roles.js";
 export const ACCIONES = { SUBIR: "Subido", MODIFICAR: "Modificado", VER: "Visto" };
 export const PERIODOS = { semana: { dias: 7, texto: "Últimos 7 días" }, mes: { dias: 30, texto: "Últimos 30 días" } };
 export const LISTA_ACTIVIDAD = "ActividadDocumentos";
-const COLS = ["Usuario", "Accion", "Proyecto", "ElementoId", "Fecha"];
+export const COLS = ["Usuario", "Accion", "Proyecto", "ElementoId", "Fecha"];
 
 export function desdePeriodo(periodo, ahora = new Date()) {
   const dias = PERIODOS[periodo]?.dias ?? 7;

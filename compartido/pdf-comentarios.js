@@ -21,8 +21,9 @@ function parseTrazo(t) {
   if (v && !Array.isArray(v)) return {
     points: v.p || null, color: /^#[0-9a-f]{6}$/i.test(v.c || "") ? v.c : null,
     width: Number.isFinite(+v.w) && +v.w > 0 && +v.w <= 100 ? +v.w : null,
+    fontSize: Number.isFinite(+v.fs) && +v.fs > 0 && +v.fs <= 300 ? +v.fs : null,
   };
-  return { points: Array.isArray(v) ? v : null, color: null, width: null };
+  return { points: Array.isArray(v) ? v : null, color: null, width: null, fontSize: null };
 }
 
 /** Ítem de la lista ComentariosPDF (Graph, con $expand=fields) → comentario del visor. */
@@ -112,13 +113,34 @@ function shortName(name) {
   if (!parts.length) return "";
   return parts.length > 1 && /\p{L}/u.test(parts[1][0]) ? `${parts[0]} ${parts[1][0]}.` : String(name).slice(0, 16);
 }
-const INK = new Set(["highlight", "ink"]);
+const INK = new Set(["highlight", "ink", "text"]);   // marcas sin número (cuadros de texto incluidos)
 const shapeOf = (c) => c.shape || (c.w > 0 && c.h > 0 ? "rect" : "pin");
 
 // Las fuentes estándar del PDF sólo tienen WinAnsi (acentos y ñ sí; emojis no).
 const WIN = /[^\n\x20-\x7e\xa0-\xff€‘’“”–—•…]/gu;
 const txt = (s) => String(s ?? "").normalize("NFC").replace(/[\r\t]/g, " ")
   .replace(/\p{Extended_Pictographic}️?/gu, "").replace(WIN, "?");
+
+// Corta el texto en líneas que caben en `width` (respeta los saltos de línea).
+function wrap(s, f, size, width) {
+  const out = [];
+  for (const para of txt(s).split("\n")) {
+    let line = "";
+    for (const word of para.split(/ +/)) {
+      const tryLine = line ? line + " " + word : word;
+      if (f.widthOfTextAtSize(tryLine, size) <= width) { line = tryLine; continue; }
+      if (line) out.push(line);
+      line = word;
+      while (f.widthOfTextAtSize(line, size) > width && line.length > 1) {   // palabra más larga que la línea
+        let k = line.length - 1;
+        while (k > 1 && f.widthOfTextAtSize(line.slice(0, k), size) > width) k--;
+        out.push(line.slice(0, k)); line = line.slice(k);
+      }
+    }
+    out.push(line);
+  }
+  return out;
+}
 
 /**
  * Devuelve un PDF nuevo con los comentarios dibujados encima de cada página y, si hay
@@ -189,6 +211,28 @@ export async function pdfConComentarios(bytes, comentarios) {
     g.page.drawSvgPath(path(g, box, true), { x: 0, y: 0, color: hex("#ffd43b"), opacity: 0.45 });
   }
 
+  // Cuadros de texto: rectángulo blanco con borde y letra del color elegido. Igual que en el
+  // visor: padding 0,35 de la letra, interlineado 1,2 y el alto crece si el texto no cabe.
+  for (const c of comentarios) {
+    if (c.shape !== "text" || !c.text) continue;
+    const g = geo[(c.page || 1) - 1]; if (!g) continue;
+    const color = hex(c.color || "#e03131");
+    const size = ((c.fontSize || 14) / 1000) * g.vw, pad = size * 0.35, lh = size * 1.2;
+    const bw = Math.max(1, (c.w || 0.3) * g.vw);
+    const border = Math.max(0.75, g.vw * 0.0015);
+    const lines = wrap(c.text, font, size, Math.max(size, bw - 2 * pad - 2 * border));
+    const bh = Math.max((c.h || 0) * g.vh, lines.length * lh + 2 * pad + 2 * border);
+    const ux = (c.x || 0) * g.vw, uy = (c.y || 0) * g.vh;
+    const box = [[ux, uy], [ux + bw, uy], [ux + bw, uy + bh], [ux, uy + bh]].map(([a, b]) => [a / g.vw, b / g.vh]);
+    stroke(g, box, { close: true, style: { color: rgb(1, 1, 1), opacity: 0.88, borderColor: color, borderWidth: border, borderOpacity: 1 } });
+    lines.forEach((l, i) => {
+      if (!l) return;
+      // Línea base: arriba del cuadro + borde + padding + i líneas + ascenso de la letra.
+      const [tx, ty] = g.at((ux + border + pad) / g.vw, (uy + border + pad + i * lh + size * 0.88) / g.vh);
+      g.page.drawText(l, { x: tx, y: ty, size, font, color, rotate: degrees(g.rot) });
+    });
+  }
+
   // 2) Formas de los comentarios y su etiqueta (número + autor).
   for (const c of temas) {
     const g = geo[(c.page || 1) - 1]; if (!g) continue;
@@ -231,25 +275,6 @@ export async function pdfConComentarios(bytes, comentarios) {
     const W = 595.28, H = 841.89, M = 48;    // A4
     let pg = pdf.addPage([W, H]), y = H - M;
     const newPage = () => { pg = pdf.addPage([W, H]); y = H - M; };
-    const wrap = (s, f, size, width) => {
-      const out = [];
-      for (const para of txt(s).split("\n")) {
-        let line = "";
-        for (const word of para.split(/ +/)) {
-          const tryLine = line ? line + " " + word : word;
-          if (f.widthOfTextAtSize(tryLine, size) <= width) { line = tryLine; continue; }
-          if (line) out.push(line);
-          line = word;
-          while (f.widthOfTextAtSize(line, size) > width && line.length > 1) {   // palabra más larga que la línea
-            let k = line.length - 1;
-            while (k > 1 && f.widthOfTextAtSize(line.slice(0, k), size) > width) k--;
-            out.push(line.slice(0, k)); line = line.slice(k);
-          }
-        }
-        out.push(line);
-      }
-      return out;
-    };
     const write = (s, { f = font, size = 10, x = M, color = rgb(0.12, 0.14, 0.17), gap = 3 } = {}) => {
       for (const l of wrap(s, f, size, W - M - x)) {
         if (y - size < M) newPage();

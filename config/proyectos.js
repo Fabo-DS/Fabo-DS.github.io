@@ -17,11 +17,10 @@
  *
  * Carpeta real indicada por Fabian (2026-11-29): Tovaku es un proyecto. [SUPUESTO] el código "TOVAKU".
  */
-// Dónde se guarda la lista de proyectos (Title, Codigo, CarpetaUrl, SitioId, BibliotecaId, CarpetaId).
-// [SUPUESTO] el sitio Tovaku; puede ser cualquier sitio donde los usuarios de la plataforma puedan escribir.
+// Lista de proyectos (Title, Codigo, CarpetaUrl, SitioId, BibliotecaId, CarpetaId, Cliente, Iniciales).
+// Vive en el sitio de ADMINISTRACIÓN (/config/sitio-admin.js), no en Tovaku. Sólo pon aquí "sitio"
+// si quieres que esta lista viva en otro sitio distinto del de administración.
 window.ABSOLUTE_PROYECTOS_LISTA = {
-  hostname: "abscontrolcl.sharepoint.com",
-  sitio: "/sites/Tovaku",
   lista: "Proyectos",
 };
 

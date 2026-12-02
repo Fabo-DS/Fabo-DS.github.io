@@ -136,6 +136,7 @@ table.files { width: 100%; border-collapse: collapse; }
 .preview-body { flex: 1; display: flex; min-height: 0; }
 .preview-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .preview iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+#previewCad:not([hidden]) { flex: 1; min-height: 0; display: flex; }
 .versions { width: 280px; flex: none; border-left: 1px solid var(--line); overflow: auto; background: var(--surface); }
 .versions-head { padding: 10px 14px; font-weight: 600; border-bottom: 1px solid var(--line); }
 .versions ol { list-style: none; margin: 0; padding: 0; }
@@ -340,6 +341,14 @@ main { max-width: 1680px; }
 .off-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .off-badge.ok { background: var(--ok-bg); color: var(--ok); }
 .off-badge.old { background: var(--rev-bg); color: var(--rev); }
+/* Carpetas y fotos agregadas sin señal (por subir a SharePoint) */
+.off-badge.pend { background: var(--rev-bg); color: var(--rev); }
+.off-badge.err { background: var(--rej-bg, #fde8e8); color: var(--rej, #b42318); }
+.files tbody tr.queued .ico, .files tbody tr.queued .qname { opacity: .75; }
+.files tbody tr.queued .q-err { color: var(--rej, #b42318); }
+.add-offline { margin: 4px 16px 8px; padding: 8px 10px; border-radius: 6px; background: var(--rev-bg); color: var(--rev); font-size: 13px; }
+.add-acts li.needs-net button { opacity: .45; }
+.add-acts li.needs-net .al::after { content: "Necesita señal"; display: block; font-size: 12px; font-weight: 400; }
 .icon-btn.off-btn.on { color: var(--ok); }
 .btn.off-folder.on { color: var(--ok); border-color: var(--ok); }
 .off-bar { display: grid; gap: 6px; padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; background: var(--accent-soft); font-size: 14px; }
@@ -347,7 +356,7 @@ main { max-width: 1680px; }
 .off-prog { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .off-prog progress { flex: 1 1 160px; height: 10px; }
 .files tbody tr.unavail { opacity: .45; }
-html.is-offline #btnAdd, html.is-offline [data-nv] { display: none !important; }
+html.is-offline [data-nv] { display: none !important; }
 
 /* ---------- Tablet (Galaxy Tab S9 FE: 10,9", ~800×1280 vertical / 1280×800 horizontal) ---------- */
 /* Pantalla táctil: objetivos de 44 px, menú al mantener presionado y botón ⋮ en cada fila. */
@@ -784,3 +793,50 @@ body { -webkit-font-smoothing: antialiased; }
 .desc .props-info { padding: 0 0 4px; }
 .desc textarea { resize: vertical; }
 .desc .props-info > div { padding: 6px 0; font-size: 13px; }
+
+/* Plantillas de carpetas ISO */
+.iso-tpl { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.iso-tpl label, .tpl-pick label { display: grid; gap: 4px; font-size: 13px; flex: 1 1 260px; min-width: 0; }
+.iso-tpl select, .tpl-pick select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); max-width: 100%; }
+.iso-opt { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px; font-size: 14px; }
+.iso-opt > div { flex-basis: 100%; }
+.chk { display: inline-flex !important; gap: 6px; align-items: center; cursor: pointer; }
+.small { font-size: 12px; }
+.tpl-dlg { width: min(900px, calc(100vw - 32px)); }
+.tpl-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 10px; }
+.tpl-form { padding-top: 10px; }
+.tpl-meta { display: flex; flex-wrap: wrap; gap: 8px; }
+.tpl-meta label { flex: 0 1 140px; }
+.tpl-meta label.grow { flex: 1 1 260px; }
+.tpl-legend { margin: 8px 0; }
+.tpl-tree { list-style: none; margin: 8px 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+.tpl-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 10px 6px calc(10px + var(--lvl, 0) * 20px); border-bottom: 1px solid var(--line); }
+.tpl-row:last-child { border-bottom: 0; }
+.tpl-row.opt { background: var(--accent-soft); }
+.tpl-row .tpl-name { flex: 1 1 200px; min-width: 0; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
+.tpl-row[style*="--lvl:0"] .tpl-name { font-weight: 600; }
+.tpl-props { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13px; }
+.tpl-props select, .tpl-props input[data-f="disciplina"] { padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.tpl-props input[data-f="disciplina"] { width: 64px; text-transform: uppercase; }
+.tpl-acts { display: inline-flex; gap: 2px; }
+.tpl-acts .icon-btn { padding: 4px 6px; }
+.tpl-acts .icon-btn.danger { color: var(--danger); }
+.tpl-acts svg.ic { width: 15px; height: 15px; }
+@media (max-width: 600px) {
+  .tpl-row { padding-left: calc(8px + var(--lvl, 0) * 12px); }
+  .tpl-props { width: 100%; }
+}
+.tpl-form { padding: 10px 0 0; }
+.props-form.tpl-form input[type="checkbox"], .iso-opt input[type="checkbox"] { min-height: 0; width: 16px; height: 16px; padding: 0; margin: 0; flex: none; }
+.props-form .chk { display: inline-flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; color: var(--text); justify-self: start; }
+.props-form.tpl-form .tpl-tree input, .props-form.tpl-form .tpl-tree select { min-height: 0; border-radius: 6px; font-size: 13px; padding: 5px 7px; }
+.props-form.tpl-form .tpl-tree .tpl-name { font-size: 14px; flex: 1 1 220px; }
+.props-form.tpl-form .tpl-tree select { width: auto; }
+.props-form.tpl-form .tpl-tree label.chk { padding: 0; font-size: 12px; gap: 5px; }
+.tpl-pick select { min-width: 0; width: 100%; }
+
+/* PC (mouse y pantalla ancha): sin columna centrada. El árbol queda pegado a la izquierda, alineado con la
+   barra superior, y la lista de carpetas y archivos usa todo el ancho restante. Celular y tablet no cambian. */
+@media (min-width: 1001px) and (hover: hover) and (pointer: fine) {
+  main { max-width: none; margin: 0; padding-left: 20px; padding-right: 20px; }
+}

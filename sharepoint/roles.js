@@ -28,9 +28,22 @@ export const ROLE_INFO = {
 
 export const REQUEST = { PENDING: "Pendiente", APPROVED: "Aprobada", REJECTED: "Rechazada" };
 
-export const ROLES_DEFAULTS = {
+// Sitio de ADMINISTRACIÓN donde viven las listas sensibles (usuarios, solicitudes, actividad, proyectos).
+// Lo define /config/sitio-admin.js; esto es el respaldo si la página no cargó ese archivo.
+export const SITIO_ADMIN_DEFAULTS = {
   hostname: "abscontrolcl.sharepoint.com",
-  sitio: "/sites/Tovaku",
+  sitio: "/sites/Administracion",
+  sitioAnterior: "/sites/Tovaku",
+  grupos: { usuarios: "Plataforma Usuarios", administradores: "Plataforma Administradores" },
+};
+export function adminSiteConfig() {
+  const a = (typeof window !== "undefined" && window.ABSOLUTE_SITIO_ADMIN) || {};
+  return { ...SITIO_ADMIN_DEFAULTS, ...a, grupos: { ...SITIO_ADMIN_DEFAULTS.grupos, ...(a.grupos || {}) } };
+}
+
+export const ROLES_DEFAULTS = {
+  hostname: SITIO_ADMIN_DEFAULTS.hostname,
+  sitio: SITIO_ADMIN_DEFAULTS.sitio,
   listaUsuarios: "UsuariosPlataforma",
   listaSolicitudes: "SolicitudesBorrado",
   administradores: [],
@@ -39,7 +52,9 @@ export const ROLES_DEFAULTS = {
 
 export function sharedRolesConfig() {
   const w = typeof window !== "undefined" ? window : {};
-  return { ...ROLES_DEFAULTS, ...(w.ABSOLUTE_PROYECTOS_LISTA ? { hostname: w.ABSOLUTE_PROYECTOS_LISTA.hostname, sitio: w.ABSOLUTE_PROYECTOS_LISTA.sitio } : {}), ...(w.ABSOLUTE_ROLES || {}) };
+  const admin = adminSiteConfig();
+  const r = w.ABSOLUTE_ROLES || {};
+  return { ...ROLES_DEFAULTS, ...r, hostname: r.hostname || admin.hostname, sitio: r.sitio || admin.sitio };
 }
 
 // ---------- lógica pura ----------
@@ -59,10 +74,11 @@ export function normalizeRole(r) {
 
 // Decide quién es el usuario que inició sesión.
 //   account: { email, name }   users: registros de la lista   cfg: sharedRolesConfig()
-//   listReady: la lista existe y se pudo leer
+//   listReadable: se pudo consultar el sitio de la lista (existe o falta, pero no hubo error de acceso)
 // Si todavía no hay ningún administrador registrado (configuración inicial), quien entra es
-// administrador provisional para poder crear las listas y registrarse.
-export function resolveUser(account, users, cfg = ROLES_DEFAULTS, listReady = true) {
+// administrador provisional para poder crear las listas y registrarse. Eso sólo vale para quien
+// puede entrar al sitio de administración: si la lectura falla (sin acceso), entra con el rol por defecto.
+export function resolveUser(account, users, cfg = ROLES_DEFAULTS, listReadable = true) {
   const email = normEmail(account?.email || account?.username);
   const name = account?.name || email;
   const bootstrap = (cfg.administradores || []).map(normEmail);
@@ -74,7 +90,7 @@ export function resolveUser(account, users, cfg = ROLES_DEFAULTS, listReady = tr
     return { email, name: rec.nombre || name, role: normalizeRole(rec.rol), projects: parseCodes(rec.proyectos), id: rec.id, registered: true, source: "lista" };
   }
   const hasAdmin = (users || []).some((u) => normalizeRole(u.rol) === ROLES.ADMIN) || bootstrap.length > 0;
-  if (!hasAdmin) {
+  if (!hasAdmin && listReadable) {
     return { email, name, role: ROLES.ADMIN, projects: [], registered: false, source: "inicial", provisional: true };
   }
   return { email, name, role: normalizeRole(cfg.rolPorDefecto) || ROLES.VISITA, projects: [], registered: false, source: "defecto" };
@@ -143,8 +159,8 @@ export function assertKeepsAnAdmin(all, change) {
 }
 
 // ---------- SharePoint ----------
-const USER_COLS = ["Correo", "Rol", "Proyectos"];
-const REQ_COLS = ["Proyecto", "BibliotecaId", "ElementoId", "Ruta", "EnlaceWeb", "Solicitante", "SolicitanteNombre",
+export const USER_COLS = ["Correo", "Rol", "Proyectos"];
+export const REQ_COLS = ["Proyecto", "BibliotecaId", "ElementoId", "Ruta", "EnlaceWeb", "Solicitante", "SolicitanteNombre",
   "Motivo", "Estado", "ResueltoPor", "FechaResolucion", "ComentarioResolucion"];
 
 const userFromItem = (it) => {
@@ -162,26 +178,51 @@ const reqFromItem = (it) => {
 };
 
 // Acceso a una lista de SharePoint por nombre (crea la lista si hace falta).
+// Definición de una columna de texto para Graph (multilinea = nombres de columnas de texto largo).
+export const colDef = (name, multilinea = []) => ({ name, text: multilinea.includes(name) ? { allowMultipleLines: true, textType: "plain" } : {} });
+
+// graph → Map("host:/sitio" → Promise<siteId>)
+const SITIOS = new WeakMap();
+
 export class SpList {
-  constructor(graph, hostname, sitePath, name, cols) {
-    Object.assign(this, { graph, hostname, sitePath, name, cols });
+  // multilinea: columnas de texto largo (más de 255 caracteres, ej. la estructura JSON de una plantilla).
+  constructor(graph, hostname, sitePath, name, cols, multilinea = []) {
+    Object.assign(this, { graph, hostname, sitePath, name, cols, multilinea });
     this.siteId = null; this.listId = null; this.status = "unknown"; this.error = null;
   }
+  // El id del sitio se pide una sola vez por página: todas las listas del mismo sitio (y con la misma función
+  // graph) comparten la misma consulta, aunque la pidan al mismo tiempo.
   async site() {
-    if (!this.siteId) this.siteId = (await this.graph(`/sites/${this.hostname}:${this.sitePath}?$select=id`)).id;
+    if (!this.siteId) {
+      let porSitio = SITIOS.get(this.graph);
+      if (!porSitio) { porSitio = new Map(); SITIOS.set(this.graph, porSitio); }
+      const k = `${this.hostname}:${this.sitePath}`;
+      if (!porSitio.has(k)) {
+        const p = this.graph(`/sites/${this.hostname}:${this.sitePath}?$select=id`).then((r) => r.id);
+        p.catch(() => porSitio.delete(k));
+        porSitio.set(k, p);
+      }
+      this.siteId = await porSitio.get(k);
+    }
     return this.siteId;
   }
+  // Dos llamadas simultáneas a list() hacen una sola consulta.
   async list() {
     if (this.listId) return this.listId;
-    const site = await this.site();
-    try {
-      this.listId = (await this.graph(`/sites/${site}/lists/${encodeURIComponent(this.name)}?$select=id`)).id;
-      this.status = "ok";
-      return this.listId;
-    } catch (e) {
-      if (e.status === 404) { this.status = "missing"; return null; }
-      throw e;
+    if (!this._listP) {
+      this._listP = (async () => {
+        const site = await this.site();
+        try {
+          this.listId = (await this.graph(`/sites/${site}/lists/${encodeURIComponent(this.name)}?$select=id`)).id;
+          this.status = "ok";
+          return this.listId;
+        } catch (e) {
+          if (e.status === 404) { this.status = "missing"; return null; }
+          throw e;
+        }
+      })().finally(() => { this._listP = null; });
     }
+    return this._listP;
   }
   async items(map) {
     const list = await this.list();
@@ -202,7 +243,7 @@ export class SpList {
     const site = await this.site();
     const r = await this.graph(`/sites/${site}/lists`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ displayName: this.name, list: { template: "genericList" }, columns: this.cols.map((name) => ({ name, text: {} })) }),
+      body: JSON.stringify({ displayName: this.name, list: { template: "genericList" }, columns: this.cols.map((name) => colDef(name, this.multilinea)) }),
     });
     this.listId = r.id; this.status = "ok";
     return r.id;
@@ -240,7 +281,7 @@ export class RoleRegistry {
   // Devuelve { user, users }.
   async whoAmI(account) {
     const users = await this.loadUsers();
-    return { user: resolveUser(account, users, this.cfg, this.ready), users };
+    return { user: resolveUser(account, users, this.cfg, this.users.status !== "error"), users };
   }
   // Crea las dos listas (necesita ser propietario del sitio).
   async createLists() { await this.users.create(); await this.requests.create(); }

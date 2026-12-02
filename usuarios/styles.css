@@ -55,6 +55,18 @@ main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 64px; }
   padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface); }
 .setup-row.err { border-left-color: var(--danger); color: var(--danger); }
 
+.sitio { margin-bottom: 24px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.sitio summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.sitio-t { font-weight: 600; }
+.sitio-tabla { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0 12px; }
+.sitio-tabla th, .sitio-tabla td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.sitio-tabla th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.sitio-tabla .ok { color: var(--ok, #1a7f37); }
+.sitio-tabla .falta { color: var(--muted); }
+.sitio-tabla .err { color: var(--danger); }
+.sitio-acciones { display: flex; gap: 10px; flex-wrap: wrap; }
+.sitio-acciones .ayuda { flex-basis: 100%; margin: 0; }
+
 .kpi-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
 .section-title { margin: 0; color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }

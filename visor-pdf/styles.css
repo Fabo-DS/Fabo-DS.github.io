@@ -205,3 +205,18 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 /* Iconos de línea compartidos (/compartido/iconos.js) dentro de etiquetas y listas */
 .tag .ic, #pendingBadge .ic{width:12px;height:12px;vertical-align:-.1em;stroke-width:2.2}
 #spFiles li .ic{width:16px;height:16px;vertical-align:-.2em;color:var(--muted)}
+
+/* Cuadros de texto: el tamaño de letra (--fs, milésimas del ancho de página) escala con el zoom */
+.page{container-type:inline-size}
+.tbox{position:absolute;box-sizing:border-box;z-index:1;font:calc(var(--fs) * .1cqw)/1.2 Helvetica,Arial,sans-serif;color:var(--tc);
+  background:rgba(255,255,255,.88);border:max(1px,.15cqw) solid var(--tc);padding:.35em;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;text-align:left}
+.tbox.pending{opacity:.6}
+.tbox.erasing{opacity:.15}
+.viewer.adding .tbox{pointer-events:none}
+#textDialog .text-opts{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end;margin-top:10px}
+#textDialog .sw{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+#textDialog .sw button{width:30px;height:30px;border-radius:50%;border:2px solid var(--panel);outline:1px solid var(--line);background:var(--sc);cursor:pointer}
+#textDialog .sw button.on{outline:3px solid var(--accent)}
+#textDialog select{display:block;margin-top:6px;font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);min-height:36px}
+#textDialog textarea{border-width:2px;line-height:1.2;font-family:Helvetica,Arial,sans-serif;background:#fff}
+.btn.danger{color:#c92a2a;border-color:color-mix(in srgb,#c92a2a 40%,var(--line))}

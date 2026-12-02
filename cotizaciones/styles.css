@@ -282,6 +282,32 @@ table.items tr.excluido td:not(.c-op) { opacity: .5; }
 .ed-bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 12px max(24px, calc((100vw - 1280px) / 2 + 24px));
   background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(6px); border-top: 1px solid var(--line); z-index: 10; }
 
+/* Vista preliminar del Word al lado del editor */
+body.con-vista main { max-width: 1760px; }
+body.con-vista .ed-bar { padding-left: max(24px, calc((100vw - 1760px) / 2 + 24px)); padding-right: max(24px, calc((100vw - 1760px) / 2 + 24px)); }
+.ed-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 44%); gap: 20px; align-items: start; }
+.ed-split.sin-vista { grid-template-columns: minmax(0, 1fr); }
+.ed-split.sin-vista .vista { display: none; }
+.vista { position: sticky; top: 12px; height: calc(100vh - 96px); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.vista-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.vista-estado { font-size: 12px; }
+.vista-nota { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.vista-hoja { flex: 1; overflow: auto; background: #8a9099; padding: 4px; }
+.vista-vacia { margin: 24px 16px; text-align: center; color: #fff; }
+.vista-vacia.err { color: #fff; background: #9b2c2c; border-radius: 8px; padding: 12px; }
+/* docx-preview: el fondo gris lo pone .vista-hoja; las páginas quedan blancas también en tema oscuro */
+.vista-render .docx-wrapper { background: transparent; padding: 12px; }
+.vista-render section.docx { box-shadow: 0 2px 10px rgba(0, 0, 0, .35); margin-bottom: 14px; color: #000; }
+.ed-estado #btnVista[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+@media (max-width: 1100px) {
+  .ed-split, .ed-split.sin-vista { grid-template-columns: minmax(0, 1fr); }
+  /* En pantallas angostas se abre encima, a pantalla completa */
+  .ed-split .vista { display: none; }
+  .ed-split.vista-abierta .vista { display: flex; position: fixed; inset: 0; height: auto; border-radius: 0; border: 0; z-index: 30; }
+  body.vista-modal { overflow: hidden; }
+}
+
 @media (max-width: 1000px) {
   .cols { grid-template-columns: 1fr; }
   .g3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -327,3 +353,35 @@ table.items tr.excluido td:not(.c-op) { opacity: .5; }
 .priv .ic { width: 15px; height: 15px; }
 .editor label.privada { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; white-space: normal; }
 .editor label.privada .ic { width: 16px; height: 16px; }
+
+/* Tipo de proyecto (V, P, M, E) */
+.tipos-box { display: grid; gap: 6px; }
+.lbl-t { font-weight: 500; font-size: 13px; }
+.tipos { display: flex; flex-wrap: wrap; gap: 6px; }
+.tipo { border: 1px solid var(--line-2); background: var(--surface); color: var(--text); border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; text-align: left; }
+.tipo b { display: inline-block; min-width: 1.1em; }
+.tipo[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tipo:disabled { cursor: default; opacity: .7; }
+/* Registro */
+.kpis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kpi-sub { font-size: 13px; font-weight: 500; color: var(--rej); }
+.filters .grow { flex: 1; }
+table.registro td { font-size: 14px; vertical-align: middle; }
+table.registro td.c-fecha { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 14.5px; }
+table.registro td.c-num { white-space: nowrap; }
+table.registro tfoot td { font-weight: 700; padding: 10px 8px; border-top: 1px solid var(--line); }
+.sem { display: inline-block; white-space: nowrap; font-size: 12.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
+.sem.ok { background: var(--ok-bg); color: var(--ok); }
+.sem.warn { background: var(--rev-bg); color: var(--rev); }
+.sem.bad { background: var(--rej-bg); color: var(--rej); }
+.sem.off { color: var(--muted); border: 1px solid var(--line); }
+/* Centro de costo */
+.cc-info { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--ok-bg); color: var(--ok); }
+.cc-info .ic { width: 16px; height: 16px; }
+.cc-info a { color: inherit; }
+.totales.izq { justify-content: start; }
+.totales.izq dt { text-align: left; }
+.opt-proy { margin-top: 12px; }
+#centroBody .g2 { margin-top: 8px; }
+@media (max-width: 720px) { .kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#centroBody .totales { margin-top: 0; } #centroBody .sub-title { margin-top: 16px; }

@@ -97,7 +97,7 @@ export class SharePointPermissions {
     this._groups = new Map();
   }
 
-  async _fetch(path, { method = "GET", body } = {}) {
+  async _fetch(path, { method = "GET", body, merge = false } = {}) {
     let token;
     try { token = await this.auth.getToken([`${this.host}/AllSites.FullControl`]); }
     catch (e) {
@@ -108,7 +108,8 @@ export class SharePointPermissions {
       res = await fetch(this.siteUrl + "/_api/" + path.replace(/^\/+/, ""), {
         method,
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json;odata=nometadata",
-          ...(body ? { "Content-Type": "application/json;odata=nometadata" } : {}) },
+          ...(body ? { "Content-Type": "application/json;odata=nometadata" } : {}),
+          ...(merge ? { "X-HTTP-Method": "MERGE", "IF-MATCH": "*" } : {}) },
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch (e) {
@@ -233,7 +234,21 @@ export class SharePointPermissions {
   // Deja la carpeta con permisos propios y exactamente estas asignaciones (+ propietarios del sitio con Control total).
   // assignments = { "<grupo>": "<nivel>" }. Devuelve el detalle de lo hecho.
   async applyFolder(serverRelUrl, assignments) {
-    const base = this._item(serverRelUrl);
+    return this._applyOn(this._item(serverRelUrl), assignments);
+  }
+
+  // Lo mismo para una lista completa del sitio (se busca por su título).
+  // itemLevel = true: cada usuario sólo ve y edita lo que creó (los que tienen "Editar" o más ven todo).
+  async applyList(title, assignments, { itemLevel = false } = {}) {
+    const base = `web/lists/getbytitle('${encodeURIComponent(title.replace(/'/g, "''"))}')`;
+    const done = await this._applyOn(base, assignments);
+    if (itemLevel) {
+      await this._fetch(base, { method: "POST", body: { ReadSecurity: 2, WriteSecurity: 2 }, merge: true });
+    }
+    return done;
+  }
+
+  async _applyOn(base, assignments) {
     const owner = await this.ownerGroup();
     const it = await this._fetch(`${base}?$select=HasUniqueRoleAssignments`);
     if (!it.HasUniqueRoleAssignments) {
@@ -284,6 +299,10 @@ export class MockPermissions {
   }
   async applyFolder(url, assignments) {
     this.folders.set(url, { "Propietarios de Documentación": "Control total", ...assignments });
+    return { removed: [], set: Object.keys(assignments) };
+  }
+  async applyList(title, assignments, opts = {}) {
+    this.folders.set("lista:" + title, { "Propietarios de Documentación": "Control total", ...assignments, ...(opts.itemLevel ? { _soloPropios: true } : {}) });
     return { removed: [], set: Object.keys(assignments) };
   }
 }

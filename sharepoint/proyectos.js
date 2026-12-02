@@ -15,15 +15,20 @@
 //   CarpetaUrl  URL de la carpeta tal como se copia desde SharePoint
 //   Cliente     Nombre del cliente (Tovaku, Oxiquim…)
 //   Iniciales   2 letras del cliente que inician el código de documentos (TO, OX…)
+//   Plantilla   código de la plantilla de carpetas ISO (/config/iso.js › plantillas). Vacío = plantillaSinAsignar
+//   Opcionales  carpetas opcionales de la plantilla activadas en este proyecto, por ruta, separadas por ";"
 //   SitioId, BibliotecaId, CarpetaId   ids de Graph resueltos al guardar (no se editan a mano)
 
+// La lista vive en el sitio de administración (/config/sitio-admin.js), no en el de los documentos.
 export const REGISTRY_DEFAULTS = {
-  hostname: "abscontrolcl.sharepoint.com",
-  site: "/sites/Tovaku", // [SUPUESTO] sitio donde vive la lista "Proyectos"
+  hostname: SITIO_ADMIN_DEFAULTS.hostname,
+  site: SITIO_ADMIN_DEFAULTS.sitio,
   list: "Proyectos",
 };
 
-const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId", "Cliente", "Iniciales"];
+export const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId", "Cliente", "Iniciales", "Plantilla", "Opcionales"];
+
+import { SITIO_ADMIN_DEFAULTS, adminSiteConfig } from "./roles.js";
 
 // "u!" + base64url de la URL: formato del endpoint /shares de Graph.
 function shareId(url) {
@@ -76,19 +81,22 @@ function fromListItem(it) {
     codigo: f.Codigo || "", nombre: f.Title || f.Codigo || "", url: f.CarpetaUrl || "",
     siteId: f.SitioId || "", driveId: f.BibliotecaId || "", itemId: f.CarpetaId || "",
     cliente: f.Cliente || "", iniciales: String(f.Iniciales || "").toUpperCase(),
+    plantilla: String(f.Plantilla || "").toUpperCase(), opcionales: f.Opcionales || "",
   };
 }
 function fromFile(p) {
   return { origen: "archivo", codigo: p.codigo, nombre: p.nombre || p.codigo, carpeta: p.carpeta,
-    sitio: p.sitio || "", biblioteca: p.biblioteca || "", cliente: p.cliente || "", iniciales: String(p.iniciales || "").toUpperCase() };
+    sitio: p.sitio || "", biblioteca: p.biblioteca || "", cliente: p.cliente || "", iniciales: String(p.iniciales || "").toUpperCase(),
+    plantilla: String(p.plantilla || "").toUpperCase(), opcionales: Array.isArray(p.opcionales) ? p.opcionales.join(";") : p.opcionales || "" };
 }
 
 export class ProjectRegistry {
   constructor(graph, opts = {}) {
     const shared = (typeof window !== "undefined" && window.ABSOLUTE_PROYECTOS_LISTA) || {};
+    const admin = adminSiteConfig();
     this.graph = graph;
-    this.hostname = opts.hostname || shared.hostname || REGISTRY_DEFAULTS.hostname;
-    this.sitePath = opts.site ?? shared.sitio ?? REGISTRY_DEFAULTS.site;
+    this.hostname = opts.hostname || shared.hostname || admin.hostname || REGISTRY_DEFAULTS.hostname;
+    this.sitePath = opts.site ?? shared.sitio ?? admin.sitio ?? REGISTRY_DEFAULTS.site;
     this.listName = opts.list || shared.lista || REGISTRY_DEFAULTS.list;
     this.siteId = null; this.listId = null;
     this.status = "unknown"; // "ok" | "missing" | "error"
@@ -198,10 +206,12 @@ export class ProjectRegistry {
     if (!list) throw new Error(`No existe la lista "${this.listName}" en ${this.hostname}${this.sitePath}.`);
     const site = await this._site();
     try { await this.ensureColumns(); } catch (e) {
-      throw new Error(`No pude agregar las columnas Cliente e Iniciales a la lista "${this.listName}" (${e.message}). Un propietario del sitio puede crearlas como columnas de texto.`);
+      throw new Error(`No pude agregar las columnas ${COLS.slice(5).join(", ")} a la lista "${this.listName}" (${e.message}). Un propietario del sitio puede crearlas como columnas de texto.`);
     }
     const fields = { Title: nombre, Codigo: codigo, CarpetaUrl: folder.url, SitioId: folder.siteId, BibliotecaId: folder.driveId, CarpetaId: folder.itemId,
       Cliente: cli.cliente, Iniciales: cli.iniciales };
+    if (data.plantilla !== undefined) fields.Plantilla = String(data.plantilla || "").toUpperCase();
+    if (data.opcionales !== undefined) fields.Opcionales = data.opcionales;
     if (data.id) {
       await this.graph(`/sites/${site}/lists/${list}/items/${data.id}/fields`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
@@ -212,6 +222,19 @@ export class ProjectRegistry {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields }),
     });
     return fromListItem({ id: r.id, fields });
+  }
+
+  // Cambia sólo la plantilla de carpetas y las opcionales activadas (no toca la carpeta ni el resto).
+  async setTemplate(id, plantilla, opcionales = "") {
+    const site = await this._site(), list = await this._list();
+    if (!list) throw new Error(`No existe la lista "${this.listName}" en ${this.hostname}${this.sitePath}.`);
+    try { await this.ensureColumns(); } catch (e) {
+      throw new Error(`No pude agregar las columnas Plantilla y Opcionales a la lista "${this.listName}" (${e.message}).`);
+    }
+    await this.graph(`/sites/${site}/lists/${list}/items/${id}/fields`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Plantilla: String(plantilla || "").toUpperCase(), Opcionales: opcionales || "" }),
+    });
   }
 
   // Quita el proyecto de la lista. La carpeta y sus documentos no se tocan.
@@ -229,7 +252,8 @@ export class MockProjectRegistry {
     this._id = () => "r" + ++n;
     // Un proyecto con archivo: true simula uno de /config/proyectos.js (sólo lectura).
     this.items = initial.filter((p) => !p.archivo).map((p) => ({ id: this._id(), origen: "lista", codigo: p.codigo, nombre: p.nombre,
-      url: `https://demo.sharepoint.com/sites/Demo/Documentos/${p.carpeta}`, carpeta: p.carpeta, cliente: p.cliente || "", iniciales: p.iniciales || "" }));
+      url: `https://demo.sharepoint.com/sites/Demo/Documentos/${p.carpeta}`, carpeta: p.carpeta, cliente: p.cliente || "", iniciales: p.iniciales || "",
+      plantilla: p.plantilla || "", opcionales: p.opcionales || "" }));
     this.fileItems = initial.filter((p) => p.archivo).map((p) => ({ origen: "archivo", codigo: p.codigo, nombre: p.nombre, carpeta: p.carpeta,
       cliente: p.cliente || "", iniciales: p.iniciales || "" }));
   }
@@ -252,9 +276,15 @@ export class MockProjectRegistry {
     if (all.some((p) => p.id !== data.id && p.codigo.toLowerCase() === codigo.toLowerCase())) throw new Error(`Ya existe un proyecto con el código ${codigo}.`);
     const cli = checkClient(data, clientes);
     const f = await this.resolveFolder(data.url);
-    const rec = { id: data.id || this._id(), origen: "lista", codigo, nombre, url: f.url, carpeta: f.carpeta, ...cli };
+    const prev = this.items.find((p) => p.id === data.id) || {};
+    const rec = { id: data.id || this._id(), origen: "lista", codigo, nombre, url: f.url, carpeta: f.carpeta, ...cli,
+      plantilla: data.plantilla ?? prev.plantilla ?? "", opcionales: data.opcionales ?? prev.opcionales ?? "" };
     this.items = this.items.filter((p) => p.id !== rec.id).concat(rec);
     return rec;
+  }
+  async setTemplate(id, plantilla, opcionales = "") {
+    const p = this.items.find((x) => x.id === id);
+    if (p) Object.assign(p, { plantilla: String(plantilla || "").toUpperCase(), opcionales: opcionales || "" });
   }
   async remove(id) { this.items = this.items.filter((p) => p.id !== id); }
 }

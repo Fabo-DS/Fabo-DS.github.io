@@ -10,10 +10,13 @@ import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail, ROLES } from "/s
 import {
   cotConfig, CotStore, MockCotStore, ESTADOS, ESTADO_LIST, ABIERTAS, esAbierta, CATEGORIAS, puedeVer, clientesVisibles,
   hoyISO, sumarDias, diasEntre, vencimiento, fmtMonto, calcular, totalItem, itemCuenta, plazoHitos, pagosHitos,
-  siguienteNumero, numeroCompleto, validar, alertas, resumen, plantillaVacia, nuevaDesdePlantilla, permisosCot, puedeEditar,
+  numeroCompleto, validar, TIPOS, ordenarTipos, partesNumero, mismaOferta, asignarNumero, numeroProvisorio, anioDe,
+  registro, vigencia, textoVigencia, centroDesdeCot, validarCentro, codigoProyecto, carpetaProyecto, alertas, resumen, plantillaVacia, nuevaDesdePlantilla, permisosCot, puedeEditar,
   unirClientes, validarCliente, uid, rutaArchivo,
 } from "./datos.js";
 import { generarWord, nombreArchivo } from "./word.js";
+import { libroExcel } from "/compartido/excel.js";
+import { montarVistaPrevia } from "./vista-previa.js";
 import { datosDemo } from "./demo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -31,8 +34,9 @@ const iniciales = (n) => { const p = String(n || "").trim().split(/\s+/); return
 
 const state = {
   store: null, roles: null, account: null, me: null, perm: null,
-  equipo: [], clientes: [], plantillas: [], cots: [], todas: [], usuarios: [], conocidos: [],
+  equipo: [], clientes: [], plantillas: [], cots: [], todas: [], usuarios: [], conocidos: [], centros: [],
   hoy: hoyISO(), draft: null, dirty: false, filtros: { q: "", estado: "abiertas", cliente: "", resp: "" },
+  freg: { anio: hoyISO().slice(2, 4), tipo: "", estado: "", cliente: "" },
 };
 
 function toast(msg) {
@@ -79,11 +83,14 @@ function render() {
   const enEditor = vista === "cotizacion" || vista === "plantilla";
   $("head").hidden = enEditor;
   $("tabs").hidden = enEditor;
+  document.body.classList.toggle("con-vista", enEditor);
+  document.body.classList.remove("vista-modal");
   window.scrollTo(0, 0);
   const v = $("view");
   try {
     if (vista === "cotizaciones") v.innerHTML = vistaLista();
     else if (vista === "cotizacion") editorCotizacion(id);
+    else if (vista === "registro") v.innerHTML = vistaRegistro();
     else if (vista === "clientes") v.innerHTML = vistaClientes();
     else if (vista === "plantillas") v.innerHTML = vistaPlantillas();
     else if (vista === "plantilla") editorPlantilla(id);
@@ -146,7 +153,73 @@ function filtradas() {
     .filter((c) => !f.estado || (f.estado === "abiertas" ? esAbierta(c) : c.estado === f.estado))
     .filter((c) => !f.cliente || c.clienteNombre === f.cliente)
     .filter((c) => !f.resp || normEmail(c.responsable) === f.resp)
-    .sort((a, b) => Number(b.numero) - Number(a.numero) || String(b.fechaEmision).localeCompare(String(a.fechaEmision)));
+    .sort(porNumero);
+}
+// Más nuevas primero: año, correlativo, revisión.
+function porNumero(a, b) {
+  const x = partesNumero(a), y = partesNumero(b);
+  return String(y?.anio || anioDe(b.fechaEmision)).localeCompare(String(x?.anio || anioDe(a.fechaEmision))) || (y?.correlativo || 0) - (x?.correlativo || 0)
+    || Number(b.revision ?? 0) - Number(a.revision ?? 0) || String(b.fechaEmision).localeCompare(String(a.fechaEmision));
+}
+const fechaNum = (iso) => { const [y, m, d] = String(iso || "").slice(0, 10).split("-"); return y ? `${d}-${m}-${y}` : "—"; };
+const montos = (obj) => Object.keys(obj).length ? Object.entries(obj).map(([m, v]) => esc(fmtMonto(v, m, cfg))).join(" · ") : "—";
+
+// ---------- registro ----------
+// Todas las ofertas (última revisión), con vigencia, monto y centro de costo. Se exporta a Excel.
+function datosRegistro() { return registro(state.cots, { hoy: state.hoy, cfg, filtro: state.freg, avisoDias: 7 }); }
+function vistaRegistro() {
+  const f = state.freg, r = datosRegistro();
+  const anios = [...new Set(state.cots.map((c) => partesNumero(c)?.anio || anioDe(c.fechaEmision)).concat(state.hoy.slice(2, 4)))].sort().reverse();
+  const clientes = [...new Map(state.cots.filter((c) => c.clienteNombre).map((c) => [c.clienteId || c.clienteNombre, c.clienteNombre]))].sort((a, b) => a[1].localeCompare(b[1], "es"));
+  const sem = { ok: "ok", proxima: "warn", vencida: "bad", cerrada: "off" };
+  const filas = r.filas.map(({ c, v, neto }) => `<tr data-href="#/cotizacion/${esc(c.id)}">
+      <td class="c-num"><a href="#/cotizacion/${esc(c.id)}"><b>${esc(c.numero || "—")}</b></a><span class="muted"> Rev.${esc(c.revision ?? 0)}</span></td>
+      <td data-label="Cliente">${esc(c.clienteNombre || "—")}</td>
+      <td class="c-tit" data-label="Proyecto">${esc(c.titulo || "(sin título)")}</td>
+      <td class="c-fecha" data-label="Emisión">${esc(fechaNum(c.fechaEmision))}</td>
+      <td class="c-fecha" data-label="Vence">${esc(fechaNum(v.vence))}</td>
+      <td data-label="Vigencia"><span class="sem ${sem[v.nivel]}">${esc(textoVigencia(v))}</span></td>
+      <td class="num" data-label="Monto neto">${esc(fmtMonto(neto, c.moneda, cfg))}</td>
+      <td data-label="Estado">${estadoBadge(c.estado)}</td>
+      <td data-label="Centro de costo">${c.centroCosto?.codigo ? `<a href="/centros-costo/${c.centroCosto.id ? `#/cc/${encodeURIComponent(c.centroCosto.id)}` : ""}"><b>${esc(c.centroCosto.codigo)}</b></a>` : '<span class="muted">—</span>'}</td>
+    </tr>`).join("");
+  const kpi = (n, t) => `<div class="kpi"><div class="kpi-n kpi-m">${n}</div><div class="kpi-t">${esc(t)}</div></div>`;
+  return `
+    <div class="kpis kpis-4">
+      ${kpi(montos(r.total), `Cotizado${f.anio ? " 20" + f.anio : ""} (neto), ${r.filas.length} oferta${r.filas.length === 1 ? "" : "s"}`)}
+      ${kpi(montos(r.enCurso), `En curso, ${r.nEnCurso} oferta${r.nEnCurso === 1 ? "" : "s"}`)}
+      ${kpi(montos(r.ganado), `Ganado, ${r.nGanadas} oferta${r.nGanadas === 1 ? "" : "s"}`)}
+      ${kpi(`${r.porVencer}${r.vencidas ? ` <span class="kpi-sub">+ ${r.vencidas} vencida${r.vencidas === 1 ? "" : "s"}</span>` : ""}`, "Vencen en 7 días o menos")}
+    </div>
+    <div class="filters">
+      <select id="rAnio" aria-label="Año">${opciones(anios.map((a) => [a, "20" + a]), f.anio, "Todos los años")}</select>
+      <select id="rTipo" aria-label="Tipo de proyecto">${opciones(TIPOS.map((t) => [t.letra, `${t.letra} · ${t.nombre}`]), f.tipo, "Todos los tipos")}</select>
+      <select id="rEstado" aria-label="Estado">${opciones([["abiertas", "Abiertas"], ...ESTADO_LIST], f.estado, "Todos los estados")}</select>
+      <select id="rCliente" aria-label="Cliente">${opciones(clientes, f.cliente, "Todos los clientes")}</select>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="btnExcel">${ic("download")} Exportar a Excel</button>
+    </div>
+    <div class="table-wrap">
+      <table class="grid cots registro">
+        <thead><tr><th>N°</th><th>Cliente</th><th>Proyecto</th><th>Emisión</th><th>Vence</th><th>Vigencia</th><th class="num">Monto neto</th><th>Estado</th><th>Centro de costo</th></tr></thead>
+        <tbody>${filas}</tbody>
+        ${r.filas.length ? `<tfoot><tr><td colspan="6">Total de la vista (${r.filas.length} oferta${r.filas.length === 1 ? "" : "s"})</td><td class="num">${montos(r.total)}</td><td colspan="2"></td></tr></tfoot>` : ""}
+      </table>
+      ${r.filas.length ? "" : '<div class="empty">No hay ofertas con ese filtro.</div>'}
+    </div>
+    <p class="note">Una fila por oferta, con su última revisión. Vigencia: verde más de 7 días, amarillo 7 días o menos, rojo vencida; las ganadas, perdidas o desistidas quedan en gris.</p>`;
+}
+async function exportarRegistro() {
+  const r = datosRegistro();
+  const filas = [["N°", "Revisión", "Tipo", "Cliente", "Proyecto", "Emisión", "Vence", "Vigencia", "Moneda", "Monto neto", "Estado", "Responsable", "Centro de costo"],
+    ...r.filas.map(({ c, v, neto }) => [c.numero, Number(c.revision ?? 0), ordenarTipos(c.tipos), c.clienteNombre, c.titulo, fechaNum(c.fechaEmision), fechaNum(v.vence),
+      textoVigencia(v), c.moneda, neto, c.estado, c.responsableNombre || c.responsable || "", c.centroCosto?.codigo || ""])];
+  try {
+    const blob = await libroExcel(filas, "Registro");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `Registro_cotizaciones_${state.freg.anio ? "20" + state.freg.anio : "todas"}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  } catch (e) { banner("No se pudo exportar: " + e.message, true); }
 }
 function vistaLista() {
   const f = state.filtros, list = filtradas();
@@ -424,7 +497,7 @@ function editorCotizacion(id) {
   let d;
   if (id === "nueva") {
     const pl = state.plantillas.find((p) => p.id === P.get("plantilla")) || state.plantillas.find((p) => p.id === sessionStorage.getItem("cot.plantilla")) || null;
-    d = nuevaDesdePlantilla(pl, { numero: siguienteNumero(state.todas, cfg.numeroInicial), responsable: { email: state.me.email, name: miembro(state.me.email)?.nombre || state.me.name }, hoy: state.hoy, cfg });
+    d = nuevaDesdePlantilla(pl, { responsable: { email: state.me.email, name: miembro(state.me.email)?.nombre || state.me.name }, hoy: state.hoy, cfg });
     d.privada = state.perm.privadaPorDefecto;
     state.dirty = true;
   } else {
@@ -439,19 +512,22 @@ function editorCotizacion(id) {
   v.innerHTML = `
     <div class="ed-head">
       <a class="btn ghost sm" href="#/cotizaciones">${ic("arrow-left")} Cotizaciones</a>
-      <div class="ed-title"><p class="eyebrow">${esc(numeroCompleto(d))}${d.plantillaNombre ? ` · ${esc(d.plantillaNombre)}` : ""}</p>
+      <div class="ed-title"><p class="eyebrow" id="edNumero">${esc(textoNumero(d))}${d.plantillaNombre ? ` · ${esc(d.plantillaNombre)}` : ""}</p>
         <h1 id="edTitulo">${esc(d.titulo || "Nueva cotización")}</h1></div>
-      <div class="ed-estado">${estadoBadge(d.estado)}${d._soloLectura ? "" : `<button type="button" class="btn sm" id="btnEstado">Cambiar estado</button>`}</div>
+      <div class="ed-estado">${estadoBadge(d.estado)}${d._soloLectura ? "" : `<button type="button" class="btn sm" id="btnEstado">Cambiar estado</button>`}${BTN_VISTA}</div>
     </div>
     ${d._soloLectura ? `<div class="banner">Sólo lectura: la cotización es de ${esc(d.responsableNombre || d.responsable)}. Puedes descargar el Word.</div>` : ""}
     <div id="faltan" class="faltan" hidden></div>
     <p id="archivoWord" class="archivo"></p>
+    <div class="ed-split" id="edSplit">
     <form id="edForm" class="editor" autocomplete="off" onsubmit="return false">
       <section class="card" id="sec-datos">
         <h2 class="section-title">Datos de la oferta</h2>
         <div class="g3">
           ${campo("Proyecto (título)", "titulo", d.titulo, "span2", `required placeholder="Integración de filtros línea B"${ro(d)}`)}
-          <div class="g2 sub">${campo("N° oferta", "numero", d.numero, "", `inputmode="numeric"${ro(d)}`)}${campo("Revisión", "revision", d.revision ?? 0, "", `data-num inputmode="numeric"${ro(d)}`)}</div>
+          <div class="g2 sub"><label>N° oferta<input id="numVista" value="${esc(d.id ? d.numero : numeroProvisorio(d, state.todas, cfg))}" disabled title="Correlativo del año + año + tipo de proyecto"></label>${campo("Revisión", "revision", d.revision ?? 0, "", `data-num inputmode="numeric" disabled`)}</div>
+          <div class="span3 tipos-box"><span class="lbl-t">Tipo de proyecto</span>${htmlTipos(d)}
+            <span class="note" id="numNota">${d.id ? `Correlativo ${esc(partesNumero(d)?.correlativo ?? "—")} del 20${esc(partesNumero(d)?.anio || anioDe(d.fechaEmision))}.` : "El correlativo se asigna al guardar."}</span></div>
           <label>Cliente<span class="row"><select data-k="clienteId" id="selCliente"${ro(d)}>${opciones(clientesPara(d).map((c) => [c.id, c.nombre]), d.clienteId, "Elige un cliente")}</select>
             ${state.perm.clientesNuevos ? `<button type="button" class="icon-btn" id="btnClienteNuevo" title="Nuevo cliente" aria-label="Nuevo cliente"${ro(d)}>${ic("plus")}</button>` : ""}</span></label>
           <label>Atención (contacto)<select id="selContacto"${ro(d)}>${opcionesContacto(cl, d.contacto)}</select></label>
@@ -479,9 +555,12 @@ function editorCotizacion(id) {
         </div></section>
       <section class="card" id="sec-seg"><h2 class="section-title">Seguimiento</h2>${htmlSeguimiento(d)}</section>
     </form>
+    <aside class="vista" id="vista" aria-label="Vista preliminar del Word"></aside>
+    </div>
     <div class="ed-bar">
       ${d._soloLectura ? "" : `<button type="button" class="btn primary" id="btnGuardar">${ic("check")} Guardar</button>`}
       <button type="button" class="btn" id="btnWord">${ic("download")}<span class="lbl"> Descargar</span> Word</button>
+      ${!d._soloLectura && d.id && d.estado === ESTADOS.GANADA && !d.centroCosto ? `<button type="button" class="btn" id="btnCentro">${ic("plus")}<span class="lbl"> Crear</span> centro de costo</button>` : ""}
       ${!d._soloLectura && d.id ? `<button type="button" class="btn ghost" id="btnRevision" title="Copia esta oferta como Rev.${(d.revision ?? 0) + 1}">${ic("history")}<span class="lbl"> Nueva revisión</span></button>` : ""}
       <span class="grow"></span>
       ${d.id && state.perm.editarTodas ? `<button type="button" class="btn danger" id="btnEliminar">${ic("trash")}<span class="lbl"> Eliminar</span></button>` : ""}
@@ -498,6 +577,7 @@ function editorCotizacion(id) {
   enlazar(form, d, (el) => {
     const k = el.dataset.k, arr = el.dataset.arr;
     if (k === "titulo") $("edTitulo").textContent = d.titulo || "Nueva cotización";
+    if (k === "tipos" || k === "fechaEmision") pintarNumero(d);
     if (k === "validezDias" || k === "fechaEmision") $("vence").textContent = `días · vence ${fecha(vencimiento(d), true)}`;
     if (k === "clienteId") { const c = clientePorId(d.clienteId); d.clienteNombre = c?.nombre || ""; d.contacto = { ...(c?.contactos?.find((x) => x.principal) || c?.contactos?.[0] || {}) }; $("selContacto").innerHTML = opcionesContacto(c, d.contacto); $("contactoInfo").innerHTML = infoContacto(d.contacto); }
     if (k === "responsable") d.responsableNombre = nombreDe(d.responsable);
@@ -513,6 +593,10 @@ function editorCotizacion(id) {
     if (arr === "alertas" || k === "fechaSeguimiento") state.dirty = true;
   });
   accionesListas(form, d, repintar);
+  enlazarTipos(form, d, () => { pintarNumero(d); state.dirty = true; });
+  const vista = montarVistaPrevia({ split: $("edSplit"), aside: $("vista"), boton: $("btnVista"),
+    obtener: () => ({ cot: { ...limpiar(d), numero: d.id ? d.numero : numeroProvisorio(d, state.todas, cfg) }, cliente: clientePorId(d.clienteId), cfg, equipo: state.equipo }) });
+  enVistaCambios(form, vista);
   $("selContacto").addEventListener("change", (e) => {
     const c = clientePorId(d.clienteId), k = c?.contactos?.[Number(e.target.value)];
     d.contacto = k ? { nombre: k.nombre, cargo: k.cargo, correo: k.correo, telefono: k.telefono } : { nombre: "", cargo: "", correo: "", telefono: "" };
@@ -522,6 +606,7 @@ function editorCotizacion(id) {
     d.clienteId = c.id; d.clienteNombre = c.nombre; d.contacto = { ...(c.contactos?.find((x) => x.principal) || c.contactos?.[0] || {}) };
     $("selCliente").innerHTML = opciones(clientesPara(d).map((x) => [x.id, x.nombre]), d.clienteId, "Elige un cliente");
     $("selContacto").innerHTML = opcionesContacto(c, d.contacto); $("contactoInfo").innerHTML = infoContacto(d.contacto); state.dirty = true;
+    vista.actualizar();
   }));
   $("sec-seg").addEventListener("click", (e) => {
     const b = e.target.closest("[data-seg]"); if (!b) return;
@@ -545,6 +630,7 @@ function editorCotizacion(id) {
   pintarArchivo(d);
   $("btnEstado")?.addEventListener("click", () => abrirEstado(d));
   $("btnRevision")?.addEventListener("click", () => nuevaRevision(d));
+  $("btnCentro")?.addEventListener("click", () => abrirCentro(d));
   $("btnEliminar")?.addEventListener("click", async () => {
     if (!confirm(`¿Eliminar la cotización N°${d.numero} "${d.titulo}"? No se puede deshacer.`)) return;
     await state.store.quitarCotizacion(d.id); state.dirty = false; await recargar("cotizaciones"); toast("Cotización eliminada."); location.hash = "#/cotizaciones";
@@ -566,6 +652,7 @@ function htmlSeguimiento(d) {
       ${campo("Próximo seguimiento", "fechaSeguimiento", d.fechaSeguimiento, "", `type="date"${ro_}`)}
       ${d.fechaCierre ? campo(`Fecha de cierre (${d.estado})`, "fechaCierre", d.fechaCierre, "", `type="date"${ro_}`) : "<span></span>"}
       ${d.motivoCierre ? `<p class="note span3">Motivo: ${esc(d.motivoCierre)}</p>` : ""}
+      ${d.centroCosto ? `<p class="span3 cc-info">${ic("check")} Centro de costo <b>${esc(d.centroCosto.codigo)}</b>${d.centroCosto.proyecto ? ` · proyecto <b>${esc(d.centroCosto.proyecto)}</b> en Control documental` : ""}${d.centroCosto.carpetaUrl ? ` · <a href="${esc(d.centroCosto.carpetaUrl)}" target="_blank" rel="noopener">carpeta del proyecto</a>` : ""}${d.centroCosto.id ? ` · <a href="/centros-costo/#/cc/${encodeURIComponent(d.centroCosto.id)}">gastos y utilidad</a>` : ""}</p>` : ""}
     </div>
     <h3 class="sub-title">Recordatorios</h3>
     <ul class="recordatorios">${(d.alertas || []).map((a, i) => `<li class="${a.hecha ? "hecha" : a.fecha < state.hoy ? "atraso" : ""}">
@@ -589,11 +676,14 @@ function mostrarFaltan(lista) {
 
 async function guardarCot(d, { silencioso = false } = {}) {
   if (!String(d.titulo || "").trim()) { mostrarFaltan(["Falta el título de la cotización."]); return null; }
-  const dup = state.todas.find((c) => c.id !== d.id && String(c.numero) === String(d.numero) && Number(c.revision ?? 0) === Number(d.revision ?? 0));
-  if (dup) { mostrarFaltan([`Ya existe la oferta N°${d.numero} Rev.${d.revision ?? 0} (${dup.titulo}).`]); return null; }
   $("edMsg").textContent = "Guardando…";
   try {
     const nueva = !d.id;
+    // El correlativo de una nueva se toma recién ahora, con la lista recién leída, para no repetir números.
+    if (nueva && !partesNumero(d)) { await recargar("cotizaciones"); d.correlativo = 0; d.numero = ""; }
+    asignarNumero(d, state.todas, cfg);
+    const dup = state.todas.find((c) => c.id !== d.id && mismaOferta(c, d) && Number(c.revision ?? 0) === Number(d.revision ?? 0));
+    if (dup) { $("edMsg").textContent = ""; mostrarFaltan([`Ya existe la oferta N°${dup.numero} Rev.${d.revision ?? 0} (${dup.titulo}).`]); return null; }
     const g = await state.store.guardarCotizacion(limpiar(d));
     Object.assign(d, { id: g.id, creado: g.creado || d.creado });
     state.dirty = false;
@@ -643,9 +733,9 @@ async function descargarWord(d) {
 
 async function nuevaRevision(d) {
   if (state.dirty && !(await guardarCot(d, { silencioso: true }))) return;
-  const max = Math.max(...state.todas.filter((c) => String(c.numero) === String(d.numero)).map((c) => Number(c.revision ?? 0)));
+  const max = Math.max(...state.todas.filter((c) => mismaOferta(c, d)).map((c) => Number(c.revision ?? 0)), Number(d.revision ?? 0));
   const c = { ...structuredClone(limpiar(d)), id: undefined, creado: undefined, revision: max + 1, estado: ESTADOS.BORRADOR, fechaEmision: state.hoy,
-    fechaEnvio: "", fechaCierre: "", motivoCierre: "", alertas: [],
+    fechaEnvio: "", fechaCierre: "", motivoCierre: "", alertas: [], centroCosto: null,
     historial: [{ fecha: new Date().toISOString(), usuario: state.me.name, texto: `Revisión ${max + 1} creada desde la Rev.${d.revision ?? 0}` }] };
   const g = await state.store.guardarCotizacion(c);
   await recargar("cotizaciones");
@@ -685,7 +775,10 @@ function abrirEstado(d) {
     if (e === ESTADOS.BORRADOR) d.fechaCierre = "";
     d.historial = [...(d.historial || []), { fecha: new Date().toISOString(), usuario: state.me.name, texto: `Estado: ${antes} → ${e}${d.motivoCierre && !esAbierta(d) ? ` (${d.motivoCierre})` : ""}` }];
     $("dlgEstado").close();
-    if (await guardarCot(d, { silencioso: true })) { toast(`Estado: ${e}`); state.dirty = false; render(); }
+    if (await guardarCot(d, { silencioso: true })) {
+      toast(`Estado: ${e}`); state.dirty = false; render();
+      if (e === ESTADOS.GANADA && !d.centroCosto) abrirCentro(state.draft || d);
+    }
   };
   $("dlgEstado").showModal();
 }
@@ -701,15 +794,17 @@ function editorPlantilla(id) {
     <div class="ed-head">
       <a class="btn ghost sm" href="#/plantillas">${ic("arrow-left")} Plantillas</a>
       <div class="ed-title"><p class="eyebrow">Plantilla de cotización</p><h1 id="edTitulo">${esc(d.nombre || "Nueva plantilla")}</h1></div>
-      <div class="ed-estado"><button type="button" class="btn sm" id="btnUsar">${ic("plus")} Usar en una cotización</button></div>
+      <div class="ed-estado"><button type="button" class="btn sm" id="btnUsar">${ic("plus")} Usar en una cotización</button>${BTN_VISTA}</div>
     </div>
     ${d._soloLectura ? '<div class="banner">Sólo los supervisores y administradores cambian las plantillas.</div>' : ""}
+    <div class="ed-split" id="edSplit">
     <form id="edForm" class="editor" autocomplete="off" onsubmit="return false">
       <section class="card"><h2 class="section-title">Datos de la plantilla</h2><div class="g3">
         ${campo("Nombre", "nombre", d.nombre, "span2", `required${ro(d)}`)}
         <label>Moneda<select data-k="moneda"${ro(d)}>${opciones(cfg.monedas.map((m) => [m.codigo, `${m.codigo} · ${m.nombre}`]), d.moneda)}</select></label>
         ${campo("Descripción", "descripcion", d.descripcion, "span2", ro(d))}
         <div class="g2 sub">${campo("Validez (días)", "validezDias", d.validezDias, "", `data-num inputmode="numeric"${ro(d)}`)}${campo("IVA %", "ivaPct", d.ivaPct, "", `data-num inputmode="decimal"${ro(d)}`)}</div>
+        <div class="span3 tipos-box"><span class="lbl-t">Tipo de proyecto por defecto</span>${htmlTipos(d)}<span class="note">Las cotizaciones hechas con esta plantilla parten con estos tipos.</span></div>
       </div></section>
       <section class="card" id="sec-secciones"><h2 class="section-title">Secciones</h2><p class="note">Las obligatorias no se pueden quitar de la cotización y deben tener texto para descargar el Word.</p><div class="sec-body">${htmlSecciones(d, true)}</div></section>
       <section class="card" id="sec-items"><h2 class="section-title">Ítems de precio predefinidos</h2><p class="note">Los opcionales quedan fuera del total hasta que se incluyan en la cotización.</p><div class="sec-body">${htmlItems(d, true)}</div></section>
@@ -718,6 +813,8 @@ function editorPlantilla(id) {
         ${campo("Condiciones de pago", "condicionesPago", d.condicionesPago, "", ro(d))}<span></span>
         <label class="span2">Condiciones comerciales<textarea data-k="condiciones" rows="3"${ro(d)}>${esc(d.condiciones)}</textarea></label></div></section>
     </form>
+    <aside class="vista" id="vista" aria-label="Vista preliminar del Word"></aside>
+    </div>
     <div class="ed-bar">
       ${d._soloLectura ? "" : `<button type="button" class="btn primary" id="btnGuardar">${ic("check")} Guardar plantilla</button>`}
       <span class="grow"></span>
@@ -735,6 +832,10 @@ function editorPlantilla(id) {
     if (el.dataset.k === "moneda") repintar("items");
   });
   accionesListas(form, d, repintar);
+  enlazarTipos(form, d, () => { state.dirty = true; });
+  const vista = montarVistaPrevia({ split: $("edSplit"), aside: $("vista"), boton: $("btnVista"), obtener: () => ejemploPlantilla(d),
+    nota: "Ejemplo con un cliente y proyecto ficticios; en la cotización se completan con los datos reales." });
+  enVistaCambios(form, vista);
   $("btnUsar").addEventListener("click", () => { if (state.dirty && d.id === undefined) { toast("Guarda la plantilla primero."); return; } nuevaCot(d.id); });
   $("btnGuardar")?.addEventListener("click", async () => {
     if (!String(d.nombre || "").trim()) { toast("Ponle nombre a la plantilla."); form.querySelector("[data-k=nombre]").focus(); return; }
@@ -749,6 +850,109 @@ function editorPlantilla(id) {
     if (!confirm(`¿Eliminar la plantilla "${d.nombre}"? Las cotizaciones hechas con ella no cambian.`)) return;
     await state.store.quitarPlantilla(d.id); state.dirty = false; await recargar("plantillas"); location.hash = "#/plantillas";
   });
+}
+
+// ---------- tipo de proyecto y número ----------
+// Botones V, P, M, E (uno o varios). Cambian d.tipos y, en una cotización, las letras del N°.
+function htmlTipos(d) {
+  const t = ordenarTipos(d.tipos);
+  return `<div class="tipos" role="group" aria-label="Tipo de proyecto">${TIPOS.map((x) => `<button type="button" class="tipo" data-tipo="${x.letra}" aria-pressed="${t.includes(x.letra)}"${ro(d)}><b>${x.letra}</b> ${esc(x.nombre)}</button>`).join("")}</div>`;
+}
+function enlazarTipos(root, d, alCambiar) {
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tipo]"); if (!b || b.disabled) return;
+    const on = b.getAttribute("aria-pressed") !== "true";
+    b.setAttribute("aria-pressed", String(on));
+    const t = ordenarTipos(d.tipos);
+    d.tipos = on ? ordenarTipos(t + b.dataset.tipo) : t.replace(b.dataset.tipo, "");
+    alCambiar();
+    root.dispatchEvent(new Event("change"));
+  });
+}
+const textoNumero = (d) => `N°${(d.id ? d.numero : numeroProvisorio(d, state.todas, cfg)) || "—"} Rev.${d.revision ?? 0}`;
+function pintarNumero(d) {
+  if (d.id) asignarNumero(d, state.todas, cfg);
+  if ($("numVista")) $("numVista").value = d.id ? d.numero : numeroProvisorio(d, state.todas, cfg);
+  const eb = $("edNumero"); if (eb) eb.textContent = textoNumero(d) + (d.plantillaNombre ? ` · ${d.plantillaNombre}` : "");
+}
+
+// ---------- centro de costo ----------
+// Al ganar una oferta: centro de costo CC-<N°> con el monto y presupuesto por categoría y, si se marca,
+// el proyecto en Control documental (carpeta en el sitio Cotizaciones + lista Proyectos).
+function abrirCentro(d) {
+  const cc = centroDesdeCot(limpiar(d), { hoy: state.hoy, cfg });
+  const cl = clientePorId(d.clienteId);
+  const m = (n) => esc(fmtMonto(n, d.moneda, cfg));
+  $("centroBody").innerHTML = `
+    <p class="note">Desde la oferta N°${esc(d.numero)} Rev.${esc(d.revision ?? 0)} · ${esc(d.titulo)}</p>
+    <div class="g2">
+      <label>Código<input name="codigo" value="${esc(cc.codigo)}" required></label>
+      <label>Jefe de proyecto<select name="jefe">${opciones(equipoOpts(), cc.jefe, "—")}</select></label>
+      <label>Cliente<input value="${esc(cc.clienteNombre)}" disabled></label>
+      <label>N° orden de compra del cliente<input name="oc" placeholder="OC 4500…"></label>
+      <label>Monto adjudicado neto (${esc(d.moneda)})<input name="monto" value="${esc(cc.monto)}" inputmode="decimal"></label>
+      <label>Fecha de inicio<input type="date" name="inicio" value="${esc(cc.fechaInicio)}"></label>
+    </div>
+    <h3 class="sub-title">Presupuesto inicial (desde los ítems de la oferta)</h3>
+    <dl class="totales izq">${cc.presupuesto.map((x) => `<dt>${esc(x.categoria)}</dt><dd>${m(x.monto)}</dd>`).join("")}<dt><b>Total</b></dt><dd><b>${m(cc.presupuesto.reduce((s, x) => s + x.monto, 0))}</b></dd></dl>
+    <label class="check opt-proy"><input type="checkbox" name="proyecto" checked> Crear también el proyecto <b>${esc(codigoProyecto(cc))}</b> en Control documental</label>
+    <div class="g2" id="proyBox">
+      <label>Iniciales del cliente (código de documentos)<input name="iniciales" value="${esc(cl?.iniciales || "")}" maxlength="2" placeholder="TO"></label>
+      <p class="note">Carpeta: ${esc(carpetaProyecto(cc, cfg))} (sitio Cotizaciones)</p>
+    </div>
+    <p class="note err" id="centroMsg" role="status"></p>`;
+  const f = $("formCentro");
+  f.elements.proyecto.onchange = () => { $("proyBox").hidden = !f.elements.proyecto.checked; };
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = f.querySelector("[type=submit]"), msg = $("centroMsg");
+    msg.textContent = "";
+    try {
+      const datos = validarCentro({ ...cc, codigo: f.elements.codigo.value.trim().toUpperCase(), oc: f.elements.oc.value.trim(), monto: num(f.elements.monto.value),
+        fechaInicio: f.elements.inicio.value, jefe: f.elements.jefe.value, jefeNombre: f.elements.jefe.value ? nombreDe(f.elements.jefe.value) : "" }, state.centros);
+      const conProyecto = f.elements.proyecto.checked, iniciales = f.elements.iniciales.value.trim().toUpperCase();
+      if (conProyecto && !/^[A-Z]{2}$/.test(iniciales)) throw new Error("Las iniciales del cliente deben ser 2 letras (ej. TO).");
+      btn.disabled = true; msg.className = "note"; msg.textContent = "Creando centro de costo…";
+      let g = await state.store.guardarCentro(datos);
+      let aviso = "";
+      if (conProyecto) {
+        try {
+          msg.textContent = "Creando la carpeta y el proyecto…";
+          const carpeta = await state.store.crearCarpeta(carpetaProyecto(g, cfg));
+          const p = await state.store.crearProyecto({ codigo: codigoProyecto(g), nombre: `${g.codigo} · ${g.nombre}`, carpetaUrl: carpeta.webUrl, cliente: g.clienteNombre, iniciales });
+          g = await state.store.guardarCentro({ ...g, proyecto: { codigo: p.codigo, carpetaUrl: carpeta.webUrl } });
+        } catch (e) { console.warn(e); aviso = ` El proyecto no se pudo crear: ${e.message}`; }
+      }
+      d.centroCosto = { id: g.id, codigo: g.codigo, proyecto: g.proyecto?.codigo || "", carpetaUrl: g.proyecto?.carpetaUrl || "" };
+      d.historial = [...(d.historial || []), { fecha: new Date().toISOString(), usuario: state.me.name, texto: `Centro de costo ${g.codigo} creado${g.proyecto ? `, con el proyecto ${g.proyecto.codigo} en Control documental` : ""}` }];
+      await guardarCot(d, { silencioso: true });
+      await recargar("centros");
+      $("dlgCentro").close();
+      render();
+      toast(`Centro de costo ${g.codigo} creado.${aviso}`);
+      if (aviso) banner(aviso.trim(), true);
+    } catch (e) { msg.className = "note err"; msg.textContent = e.message; }
+    finally { btn.disabled = false; }
+  };
+  $("dlgCentro").showModal();
+}
+
+// ---------- vista preliminar ----------
+const BTN_VISTA = `<button type="button" class="btn sm" id="btnVista" aria-pressed="true">${ic("eye")}<span class="lbl"> Vista previa</span></button>`;
+// Cualquier cambio del formulario (escribir, marcar, agregar o mover filas) actualiza la vista.
+function enVistaCambios(form, vista) {
+  form.addEventListener("input", vista.actualizar);
+  form.addEventListener("change", vista.actualizar);
+  form.addEventListener("click", (e) => { if (e.target.closest("[data-agregar],[data-quitar],[data-mover]")) vista.actualizar(); });
+}
+// Una plantilla se muestra como una cotización de ejemplo, con datos ficticios donde irán los reales.
+function ejemploPlantilla(p) {
+  const { _soloLectura, ...pl } = p;
+  const yo = { email: state.me?.email || "", name: miembro(state.me?.email)?.nombre || state.me?.name || "" };
+  const c = nuevaDesdePlantilla({ ...pl, nombre: pl.nombre || "Plantilla" }, { responsable: yo, hoy: state.hoy, cfg });
+  c.numero = numeroProvisorio(c, state.todas, cfg);
+  Object.assign(c, { titulo: "Nombre del proyecto", clienteNombre: "Cliente de ejemplo", contacto: { nombre: "Nombre del contacto", cargo: "Cargo" } });
+  return { cot: c, cliente: null, cfg, equipo: state.equipo };
 }
 
 // ---------- nueva cotización ----------
@@ -772,6 +976,7 @@ async function recargar(...que) {
     clientes: async () => { state.clientes = unirClientes(await s.clientes(), state.conocidos); },
     plantillas: async () => { state.plantillas = (await s.plantillas()).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")); },
     cotizaciones: async () => { state.todas = await s.cotizaciones(); state.cots = state.todas.filter((c) => puedeVer(state.perm, c)); },
+    centros: async () => { state.centros = await s.centros().catch(() => []); },
   };
   await Promise.all((que.length ? que : Object.keys(tareas)).map((k) => tareas[k]()));
 }
@@ -784,6 +989,9 @@ function renderSetup(estado) {
       ? `<div class="setup-row"><div><b>Primera vez: faltan las listas de cotizaciones.</b> Se crean en ${esc(state.store.location)}: ${faltan.map((x) => `<b>${esc(x)}</b>`).join(", ")} (hace falta ser propietario del sitio).</div>
         <button class="btn primary" type="button" data-setup="listas">Crear listas</button></div>`
       : `<div class="setup-row err">Las listas de cotizaciones aún no existen. Pide a un administrador que entre a esta página y las cree.</div>`);
+  }
+  for (const x of state.store.columnasFaltan?.() || []) {
+    partes.push(`<div class="setup-row err">A la lista <b>${esc(x.lista)}</b> le faltan columnas (${x.columnas.map(esc).join(", ")}) y no pude crearlas. Un propietario del sitio debe entrar a Cotizaciones para que se creen solas, o agregarlas como columnas de texto con esos nombres.</div>`);
   }
   const errores = new Set(Object.entries(estado).filter(([, v]) => v === "error").map(([k]) => state.store.l?.[k]?.error || "error"));
   for (const e of errores) partes.push(`<div class="setup-row err">No se pudieron leer las listas de cotizaciones: ${esc(e)}</div>`);
@@ -800,6 +1008,8 @@ function wire() {
   v.addEventListener("change", (e) => {
     const m = { fEstado: "estado", fCliente: "cliente", fResp: "resp" }[e.target.id];
     if (m) { state.filtros[m] = e.target.value; v.innerHTML = vistaLista(); }
+    const r = { rAnio: "anio", rTipo: "tipo", rEstado: "estado", rCliente: "cliente" }[e.target.id];
+    if (r) { state.freg[r] = e.target.value; v.innerHTML = vistaRegistro(); }
   });
   v.addEventListener("click", (e) => {
     const t = e.target;
@@ -807,6 +1017,7 @@ function wire() {
     const tr = t.closest("tr[data-href]"); if (tr && !t.closest("a")) location.hash = tr.dataset.href;
     const cc = t.closest("[data-cliente]"); if (cc) abrirCliente(state.clientes[Number(cc.dataset.cliente)]);
     if (t.closest("#btnNuevoCliente")) abrirCliente(null);
+    if (t.closest("#btnExcel")) exportarRegistro();
   });
   $("formCliente").addEventListener("submit", guardarCliente);
   $("formCliente").addEventListener("click", async (e) => {
@@ -838,7 +1049,7 @@ async function main() {
   catch (e) { $("sub").textContent = "Sin conexión"; banner("No se pudo iniciar la autenticación: " + e.message, true); return; }
   const acc = auth.getAccount();
   if (!acc) { $("sub").textContent = "Inicia sesión"; await auth.login(); return; }
-  let projects = [];
+  let projects = Promise.resolve([]);
   if (DEMO) {
     const como = P.get("como");
     const u = DEMO_USERS.find((x) => como && x.correo.startsWith(como)) || DEMO_USERS[0];
@@ -851,14 +1062,15 @@ async function main() {
     state.account = { email: acc.username, name: acc.name };
     state.roles = new RoleRegistry(api);
     state.store = new CotStore(api, cfg);
-    projects = await new ProjectRegistry(api).load().catch(() => []);
+    // Los proyectos (para la lista de clientes conocidos) se leen en paralelo con el resto, no antes.
+    projects = new ProjectRegistry(api).load().catch(() => []);
   }
   $("userName").textContent = state.account.name || state.account.email;
   $("sub").textContent = "Cargando…";
-  const [who, estado] = await Promise.all([state.roles.whoAmI(state.account), state.store.estado()]);
+  const [who, estado, proyectos] = await Promise.all([state.roles.whoAmI(state.account), state.store.estado(), projects]);
   state.me = who.user; state.usuarios = who.users;
   const iso = window.ABSOLUTE_ISO?.codigo?.segmentos?.find((s) => s.clave === "proyecto")?.opciones || [];
-  state.conocidos = clientList(iso, projects);
+  state.conocidos = clientList(iso, proyectos);
   if (estado.equipo === "ok") state.equipo = await state.store.equipo().catch(() => []);
   state.perm = permisosCot(state.me, state.equipo);
   renderSetup(estado);
@@ -868,7 +1080,8 @@ async function main() {
     $("view").innerHTML = `<div class="empty">No tienes acceso a Cotizaciones. Un administrador lo asigna en Gestión de usuarios.</div>`;
     return;
   }
-  await recargar().catch((e) => banner("No se pudieron leer las cotizaciones: " + e.message, true));
+  // El equipo ya se leyó arriba (para los permisos): no se vuelve a pedir.
+  await recargar("clientes", "plantillas", "cotizaciones", "centros").catch((e) => banner("No se pudieron leer las cotizaciones: " + e.message, true));
   $("sub").textContent = state.perm.permiso;
   $("tabs").hidden = false;
   $("btnNueva").hidden = !state.perm.crear || !!state.store.faltan().length;

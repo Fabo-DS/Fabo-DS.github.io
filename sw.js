@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v32";
+const VERSION = "v45";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -65,7 +65,8 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=27",
+  "/sharepoint/app.js?v=31",
+  "/compartido/visor-dxf.js?v=1",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
   "/sharepoint/graph.js",
@@ -75,29 +76,52 @@ const OPCIONALES = [
   "/sharepoint/iso.js",
   "/sharepoint/carga.js",
   "/sharepoint/agregar.js",
+  "/sharepoint/cola-subidas.js",
   "/sharepoint/permisos.js",
   "/sharepoint/actividad.js",
+  "/sharepoint/sitio-admin.js",
+  "/sharepoint/plantillas.js",
   "/usuarios/",
-  "/usuarios/app.js?v=2",
-  "/usuarios/styles.css?v=2",
+  "/usuarios/app.js?v=3",
+  "/usuarios/styles.css?v=3",
   "/cotizaciones/",
-  "/cotizaciones/app.js?v=3",
-  "/cotizaciones/styles.css?v=3",
+  "/cotizaciones/app.js?v=7",
+  "/cotizaciones/styles.css?v=5",
   "/cotizaciones/datos.js",
   "/cotizaciones/word.js",
+  "/cotizaciones/vista-previa.js",
   "/cotizaciones/demo.js",
   "/cotizaciones/plantilla-absolute.docx",
   "/config/cotizaciones.js",
+  "/centros-costo/",
+  "/centros-costo/app.js?v=5",
+  "/centros-costo/styles.css?v=2",
+  "/centros-costo/lector.js?v=1",
+  "/centros-costo/lector-archivos.js?v=1",
+  "/centros-costo/datos.js",
+  "/centros-costo/tipo-cambio.js",
+  "/centros-costo/demo.js",
+  "/finanzas/",
+  "/finanzas/app.js?v=1",
+  "/finanzas/styles.css?v=1",
+  "/finanzas/datos.js",
+  "/finanzas/demo.js",
+  "/config/finanzas.js",
+  "/compartido/excel.js",
   // Word de cotizaciones (cotizaciones/word.js)
   "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
+  // Vista preliminar del Word (cotizaciones/vista-previa.js)
+  "https://cdn.jsdelivr.net/npm/docx-preview@0.3.7/dist/docx-preview.min.js",
   "/compartido/iconos.js",
   "/compartido/sin-conexion.js",
   "/compartido/pdf-comentarios.js",
+  "/config/sitio-admin.js",
   "/config/proyectos.js",
   "/config/roles.js",
   "/config/iso.js",
   "/config/marca.js",
-  "/sharepoint/styles.css?v=26",
+  "/config/logo.svg",
+  "/sharepoint/styles.css?v=30",
   "/visor-pdf/",
   "/visor-pdf/index.html",
   "/visor-pdf/app.js",

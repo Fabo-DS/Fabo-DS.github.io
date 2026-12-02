@@ -56,6 +56,13 @@ En **API permissions → Add a permission → Microsoft Graph → Delegated perm
 | `Files.ReadWrite.All` | Leer/subir documentos en bibliotecas de SharePoint y OneDrive | Recomendado |
 | `Sites.ReadWrite.All` | Listar sitios y bibliotecas de SharePoint, metadatos, columnas y comentarios del visor PDF | Recomendado |
 | `Sites.Manage.All` | *Opcional:* solo si el visor PDF crea él mismo la lista de comentarios en SharePoint | Recomendado |
+| `Mail.Send` | *Opcional:* botón **Enviar ahora desde mi correo** de Finanzas (`/finanzas/`): manda el resumen de vencimientos desde el correo de quien lo aprieta. Los avisos diarios los manda Power Automate y no lo necesitan | Recomendado |
+
+Y en **Add a permission → SharePoint → Delegated permissions**:
+
+| Permiso | Uso | ¿Admin consent? |
+| --- | --- | --- |
+| `AllSites.FullControl` | Sólo lo usan los administradores de la plataforma: permisos reales por carpeta (ISO 9001) y **proteger las listas del sitio de administración** (`/sites/Administracion`): crear grupos y cortar herencias, cosa que Microsoft Graph no puede hacer | **Sí** |
 
 Después pulsa **Grant admin consent for <tu organización>**. Aunque algunos de estos
 permisos delegados no lo exigen, muchos tenants bloquean el consentimiento de usuarios;
@@ -87,7 +94,7 @@ En el repo: **Settings → Pages → Build and deployment → Source = GitHub Ac
 Desde ese momento cada push a `main` compila `app/` y publica:
 
 - `https://documentos.abscontrol.cl/plataforma/` → la plataforma (SPA)
-- el resto de archivos de la raíz (demos VR, `/config`, `/sharepoint`, …) tal cual.
+- el resto de archivos de la raíz (`/config`, `/sharepoint`, `/visor-pdf`, …) tal cual.
 
 ## 6. Comprobar
 

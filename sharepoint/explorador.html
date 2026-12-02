@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión documental · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=26">
+  <link rel="stylesheet" href="styles.css?v=30">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
@@ -12,6 +12,8 @@
   <!-- Config compartido con la base de login (/plataforma/): define window.ABSOLUTE_AUTH_CONFIG -->
   <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js, se usa sharepoint/config.js')"></script>
   <!-- Proyectos y su carpeta raíz, compartido con el control documental: define window.ABSOLUTE_PROYECTOS -->
+  <!-- Sitio de administración (listas sensibles); va antes de proyectos.js y roles.js -->
+  <script src="/config/sitio-admin.js" onerror="console.info('Sin /config/sitio-admin.js')"></script>
   <script src="/config/proyectos.js" onerror="console.info('Sin /config/proyectos.js')"></script>
   <!-- Usuarios y roles (Visita, Ingeniero, Jefe de proyecto, Administrador): define window.ABSOLUTE_ROLES -->
   <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
@@ -159,6 +161,7 @@
   <dialog id="addMenu" class="sheet add-menu" aria-labelledby="addTitle">
     <div class="sheet-grip" aria-hidden="true"></div>
     <div class="sheet-head"><div id="addTitle" class="sheet-title">Agregar</div><div id="addWhere" class="muted"></div></div>
+    <p id="addOffline" class="add-offline" hidden>Sin señal: las carpetas y fotos quedan en el equipo y se suben solas a SharePoint al volver la conexión.</p>
     <ul class="sheet-acts add-acts">
       <li><button type="button" data-add="folder"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-folder"/></svg></span><span class="al"><b>Nueva carpeta</b></span></button></li>
       <li><button type="button" data-add="upload"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg></span><span class="al"><b>Subir documentos</b><small>PDF y Word se nombran con el código</small></span></button></li>
@@ -188,6 +191,7 @@
       </div>
       <div class="preview-actions">
         <a id="previewViewer" class="btn ghost" href="#" hidden><svg class="ic" aria-hidden="true"><use href="#ic-pencil"/></svg><span class="lbl"> Comentar</span></a>
+        <a id="previewSp" class="btn ghost" href="#" target="_blank" rel="noopener" title="Abrir en el visor de SharePoint" hidden><svg class="ic" aria-hidden="true"><use href="#ic-external"/></svg><span class="lbl"> Abrir en SharePoint</span></a>
         <button id="previewPropsBtn" class="btn ghost" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#ic-info"/></svg><span class="lbl"> Propiedades</span></button>
         <button id="previewVersionsBtn" class="btn ghost" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#ic-history"/></svg><span class="lbl"> Versiones</span></button>
         <button id="previewNewVer" class="btn ghost" title="Subir nueva versión de este archivo" hidden><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg><span class="lbl"> Nueva versión</span></button>
@@ -199,6 +203,7 @@
       <div class="preview-main">
         <div id="previewMsg" class="empty"></div>
         <iframe id="previewFrame" title="Vista previa" hidden></iframe>
+        <div id="previewCad" hidden></div>
       </div>
       <aside id="propsPanel" class="versions props" hidden>
         <div id="propsHead" class="props-head"></div>
@@ -277,6 +282,8 @@
         <label>Nombre<input name="nombre" required placeholder="Tovaku"></label>
         <label>Código<input name="codigo" required placeholder="TOVAKU" maxlength="20"></label>
         <label>Cliente<select name="cliente" required></select></label>
+        <label>Plantilla de carpetas ISO<select name="plantilla"></select>
+          <span class="muted" id="projTplDesc"></span></label>
         <div id="projNewClient" class="proj-newclient" hidden>
           <label>Nombre del cliente nuevo<input name="clienteNuevo" placeholder="Minera Escondida"></label>
           <label>Iniciales (2 letras)<input name="iniciales" placeholder="ME" maxlength="2" pattern="[A-Za-z]{2}" autocapitalize="characters"></label>
@@ -365,8 +372,16 @@
     <div class="proj-body">
       <section class="iso-sec">
         <div class="versions-head">1. Estructura estándar de carpetas</div>
-        <p class="muted">Cada proyecto tiene las mismas carpetas (se definen en <code>/config/iso.js</code>). Se crean las que falten; nunca se borra ni se mueve nada.</p>
+        <p class="muted">Cada proyecto usa una plantilla de carpetas. Se crean las que falten; nunca se borra, renombra ni mueve nada de lo que ya existe.</p>
+        <div class="iso-tpl">
+          <label>Plantilla de este proyecto<select id="isoTplSel"></select></label>
+          <button id="isoTplEdit" class="btn ghost" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-settings"/></svg> Editar plantillas</button>
+        </div>
+        <p id="isoTplDesc" class="muted small"></p>
+        <div id="isoTplOpt" class="iso-opt"></div>
+        <div class="row-actions" id="isoTplSaveRow" hidden><button id="isoTplSave" class="btn primary" type="button">Guardar plantilla del proyecto</button><span id="isoTplMsg" class="muted"></span></div>
         <ul id="isoTree" class="proj-list iso-tree"></ul>
+        <p id="isoExtra" class="muted small" hidden></p>
         <div class="row-actions"><button id="isoCreate" class="btn primary" type="button" hidden>Crear carpetas que faltan</button><span id="isoCreateMsg" class="muted"></span></div>
       </section>
       <section class="iso-sec">
@@ -385,6 +400,39 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=27"></script>
+  <dialog id="tplDlg" class="projects tpl-dlg" aria-labelledby="tplTitle">
+    <div class="preview-head">
+      <div class="preview-title" id="tplTitle">Plantillas de carpetas</div>
+      <button id="tplClose" class="btn" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
+    </div>
+    <div class="proj-body">
+      <p class="muted small">Cada proyecto elige una plantilla. Cambiar una plantilla no toca las carpetas que ya existen en SharePoint: sólo cambia lo que se crea con «Crear carpetas que faltan». Las carpetas marcadas <b>opcional</b> se activan por proyecto.</p>
+      <div class="tpl-pick">
+        <label>Plantilla<select id="tplSel"></select></label>
+        <button id="tplNew" class="btn ghost" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Nueva (copia de esta)</button>
+      </div>
+      <form id="tplForm" class="props-form tpl-form" autocomplete="off">
+        <div class="tpl-meta">
+          <label>Código<input name="codigo" required maxlength="20" placeholder="AEI"></label>
+          <label class="grow">Nombre<input name="nombre" required placeholder="Automatización, electricidad e instrumentación"></label>
+        </div>
+        <label>Descripción<input name="descripcion" placeholder="Para qué tipo de proyectos sirve"></label>
+        <label class="chk"><input type="checkbox" name="porDefecto"> Proponerla al crear un proyecto nuevo</label>
+        <div class="tpl-legend muted small">Acceso: <b>Todos</b> según su rol · <b>Restringida</b> sólo jefe de proyecto y administrador · <b>Sólo lectura</b> para ingenieros y visitas. Disciplina: código que deben llevar los documentos de esa carpeta (AT, EL, IN…).</div>
+        <ul id="tplTree" class="tpl-tree"></ul>
+        <datalist id="tplDisc"></datalist>
+        <button id="tplAddRoot" class="btn ghost" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Carpeta principal</button>
+        <ul id="tplErrs" class="iso-issues" hidden></ul>
+        <div class="row-actions">
+          <button class="btn primary" type="submit">Guardar plantilla</button>
+          <button id="tplReset" class="btn ghost" type="button" hidden>Volver a la de fábrica</button>
+          <button id="tplDel" class="btn ghost danger" type="button" hidden>Eliminar</button>
+          <span id="tplMsg" class="muted"></span>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js?v=31"></script>
 </body>
 </html>

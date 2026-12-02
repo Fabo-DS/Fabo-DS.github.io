@@ -7,6 +7,9 @@
 //   actividad    lista "ActividadDocumentos"   (/sharepoint/actividad.js, ActivityLog; la escribe Gestión documental)
 //   cotizaciones lista "CotizacionesEquipo" del sitio Cotizaciones (/cotizaciones/datos.js, CotStore):
 //                quién puede cotizar, sus clientes asignados y su teléfono para la oferta.
+// Las listas de usuarios, proyectos, solicitudes y actividad viven en el sitio de ADMINISTRACIÓN
+// (/config/sitio-admin.js). El panel "Sitio de administración" las crea, copia los datos del sitio
+// anterior (Tovaku) y las protege con permisos propios (/sharepoint/sitio-admin.js, AdminSite).
 // Modo demo: ?demo=1 (datos simulados).
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary, MockLibrary } from "/sharepoint/graph.js";
@@ -15,6 +18,7 @@ import { ROLES, ROLE_LIST, ROLE_INFO, RoleRegistry, MockRoleRegistry, DEMO_USERS
 import { ActivityLog, MockActivity, PERIODOS, desdePeriodo, resumirActividad, totales } from "/sharepoint/actividad.js";
 import { CotStore, MockCotStore, cotConfig, ROLES_COTIZAN, ACCESO_INFO } from "/cotizaciones/datos.js";
 import { datosDemo } from "/cotizaciones/demo.js";
+import { AdminSite, MockAdminSite } from "/sharepoint/sitio-admin.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -29,7 +33,7 @@ const DEMO_PROJECTS = [
 ];
 
 const state = {
-  auth: null, roles: null, registry: null, activity: null,
+  auth: null, roles: null, registry: null, activity: null, admin: null, sitio: null,
   me: null, users: [], projects: [], events: [], actStatus: "unknown",
   periodo: "semana", sort: { key: "nombre", desc: false },
   // Cotizaciones: status "cargando" | "ok" | "missing" | "error"
@@ -127,17 +131,83 @@ function render() {
 function renderSetup() {
   const reg = state.roles, partes = [];
   const faltan = [reg.users, reg.requests].filter((l) => l.status === "missing").map((l) => `<b>${esc(l.name)}</b>`);
-  if (faltan.length) partes.push(`<div class="setup-row"><div><b>Faltan las listas de usuarios.</b> Crea ${faltan.join(" y ")} en ${esc(reg.location)} (hace falta ser propietario del sitio).</div>
+  if (hayDatosViejos()) partes.push(`<div class="setup-row"><div><b>Las listas de la plataforma se mudan al sitio de administración.</b> Copia los datos del sitio anterior en el panel <b>Sitio de administración</b>, más abajo.</div></div>`);
+  else if (faltan.length) partes.push(`<div class="setup-row"><div><b>Faltan las listas de usuarios.</b> Crea ${faltan.join(" y ")} en ${esc(reg.location)} (hace falta ser propietario del sitio).</div>
     <button class="btn primary" type="button" data-setup="listas">Crear listas</button></div>`);
   else if (reg.users.status === "error") partes.push(`<div class="setup-row err">No se pudo leer la lista de usuarios: ${esc(reg.users.error || "error desconocido")}</div>`);
   if (state.me.provisional && reg.ready) partes.push(`<div class="setup-row"><div>Todavía no hay administradores registrados; entras como administrador provisional.</div>
     <button class="btn primary" type="button" data-setup="yo">Registrarme como administrador</button></div>`);
-  if (state.actStatus === "missing") partes.push(`<div class="setup-row"><div><b>Las métricas de actividad aún no están activas.</b> Desde que actives el registro, Gestión documental anotará cada documento subido, modificado o abierto en la lista <b>${esc(state.activity.name)}</b>.</div>
+  if (state.actStatus === "missing" && !hayDatosViejos()) partes.push(`<div class="setup-row"><div><b>Las métricas de actividad aún no están activas.</b> Desde que actives el registro, Gestión documental anotará cada documento subido, modificado o abierto en la lista <b>${esc(state.activity.name)}</b>.</div>
     <button class="btn primary" type="button" data-setup="actividad">Activar registro</button></div>`);
   else if (state.actStatus === "error") partes.push(`<div class="setup-row err">No se pudo leer el registro de actividad.</div>`);
   $("setup").innerHTML = partes.join(""); $("setup").hidden = !partes.length;
   $("actNote").hidden = state.actStatus === "ok";
   $("actNote").textContent = "Las cifras aparecerán cuando el registro de actividad esté activo.";
+}
+
+// ---------- sitio de administración ----------
+const hayDatosViejos = () => !!state.sitio?.some((r) => r.nueva !== "ok" && r.anterior === "ok" && r.filasAnterior > 0);
+
+async function cargarSitio() {
+  try { state.sitio = await state.admin.estado(); }
+  catch (e) { state.sitio = null; $("sitioMsg").className = "note err"; $("sitioMsg").textContent = "No se pudo revisar el sitio de administración: " + e.message; }
+  renderSitio(); renderSetup();
+}
+
+function renderSitio() {
+  const box = $("sitio"), est = state.sitio || [];
+  box.hidden = false;
+  const cfg = state.admin.cfg;
+  $("sitioUrl").textContent = state.admin.location;
+  $("sitioViejoTh").textContent = cfg.sitioAnterior ? `Sitio anterior (${cfg.sitioAnterior})` : "Sitio anterior";
+  const celda = (st, extra = "") => st === "ok" ? `<span class="ok">✓ Lista creada${extra}</span>` : st === "missing" ? '<span class="falta">No existe</span>'
+    : st === "error" ? '<span class="err">Sin acceso o error</span>' : '<span class="falta">—</span>';
+  $("sitioRows").innerHTML = est.map((r) => `<tr><td><b>${esc(r.nombre)}</b><div class="muted">${esc(r.texto)}</div></td>
+    <td>${celda(r.nueva)}${r.error ? `<div class="muted">${esc(r.error)}</div>` : ""}</td>
+    <td>${r.anterior === "ok" ? `${num.format(r.filasAnterior)} fila${r.filasAnterior === 1 ? "" : "s"}` : celda(r.anterior)}</td></tr>`).join("");
+  const faltan = est.filter((r) => r.nueva === "missing").length;
+  const conDatos = est.some((r) => r.anterior === "ok" && r.filasAnterior > 0);
+  const todas = est.length && est.every((r) => r.nueva === "ok");
+  $("sitioResumen").textContent = todas ? "· listas creadas" : faltan ? `· faltan ${faltan} lista${faltan === 1 ? "" : "s"}` : "";
+  const b = [];
+  if (conDatos) b.push(`<button class="btn${todas ? "" : " primary"}" type="button" data-sitio="migrar">Copiar datos desde ${esc(cfg.sitioAnterior || "el sitio anterior")}</button>`);
+  if (faltan) b.push(`<button class="btn${conDatos ? "" : " primary"}" type="button" data-sitio="crear">Crear listas vacías</button>`);
+  if (todas) b.push(`<button class="btn primary" type="button" data-sitio="proteger">Proteger listas</button>`);
+  b.push(`<p class="note ayuda">${[
+    conDatos ? "Copiar crea las listas que falten y agrega las filas que aún no estén; se puede repetir sin duplicar. No borra nada del sitio anterior: cuando revises que todo está bien, borra allá las listas antiguas a mano." : "",
+    todas ? `Proteger deja a cada lista con permisos propios: todos los usuarios registrados (grupo «${esc(cfg.grupos.usuarios)}») leen usuarios y proyectos y crean solicitudes; en la actividad cada uno sólo ve lo suyo; sólo los administradores (grupo «${esc(cfg.grupos.administradores)}») y los propietarios del sitio editan. Hace falta ser propietario del sitio. Los grupos se actualizan solos al guardar usuarios.` : "",
+  ].filter(Boolean).join(" ")}</p>`);
+  $("sitioAcciones").innerHTML = b.join("");
+  box.open = box.open || !todas || conDatos;
+}
+
+async function sitioClick(e) {
+  const b = e.target.closest("[data-sitio]");
+  if (!b) return;
+  const msg = $("sitioMsg"), accion = b.dataset.sitio;
+  $("sitioAcciones").querySelectorAll("button").forEach((x) => { x.disabled = true; });
+  msg.className = "note";
+  try {
+    if (accion === "crear") { msg.textContent = "Creando listas…"; await state.admin.crearListas(); msg.textContent = "Listas creadas en el sitio de administración."; }
+    if (accion === "migrar") {
+      msg.textContent = "Copiando…";
+      const r = await state.admin.migrar(({ lista, hechas, total }) => { msg.textContent = `Copiando ${lista}: ${hechas} de ${total}…`; });
+      const tot = Object.values(r).reduce((a, x) => a + x.copiadas, 0), ya = Object.values(r).reduce((a, x) => a + x.yaEstaban, 0);
+      msg.textContent = `Listo: ${num.format(tot)} fila${tot === 1 ? "" : "s"} copiada${tot === 1 ? "" : "s"}${ya ? ` (${num.format(ya)} ya estaban)` : ""}. Ahora pulsa «Proteger listas».`;
+    }
+    if (accion === "proteger") {
+      msg.textContent = "Aplicando permisos…";
+      const r = await state.admin.proteger(state.users);
+      const n = Object.values(r.grupos)[0]?.added?.length || 0;
+      msg.textContent = `Listas protegidas: ${r.listas.join(", ")}. ${n ? `${n} usuario${n === 1 ? "" : "s"} agregado${n === 1 ? "" : "s"} a los grupos.` : "Los grupos ya estaban al día."}`;
+    }
+    await Promise.all([reloadUsers(), state.registry.load().then((p) => { state.projects = p; }).catch(() => {})]);
+    await loadActivity();
+    await cargarSitio();
+  } catch (err) {
+    msg.className = "note err"; msg.textContent = err.message;
+    $("sitioAcciones").querySelectorAll("button").forEach((x) => { x.disabled = false; });
+  }
 }
 
 // ---------- formulario ----------
@@ -212,6 +282,7 @@ async function save(e) {
     marcarCambio();
     if (cot) await guardarCot(cot, data);
     await reloadUsers();
+    state.admin.sincronizarSiProtegido(state.users);
     $("userDlg").close();
     toast(`Guardado: ${u.nombre} (${u.rol})`);
   } catch (err) { msg.className = "note err"; msg.textContent = err.message; }
@@ -256,6 +327,7 @@ async function remove() {
     const fc = state.cot.status === "ok" && filaCot(u.correo);
     if (fc) { await state.cot.store.quitarMiembro(fc.id); await cargarCot(); }
     await reloadUsers();
+    state.admin.sincronizarSiProtegido(state.users);
     $("userDlg").close();
     toast(`${u.nombre} quedó fuera de la plataforma.`);
   } catch (err) { $("formMsg").className = "note err"; $("formMsg").textContent = err.message; }
@@ -314,6 +386,7 @@ function wire() {
   $("btnCancel").addEventListener("click", () => $("userDlg").close());
   $("dlgClose").addEventListener("click", () => $("userDlg").close());
   $("setup").addEventListener("click", setupClick);
+  $("sitio").addEventListener("click", sitioClick);
 }
 
 async function main() {
@@ -328,6 +401,7 @@ async function main() {
     state.roles = new MockRoleRegistry(DEMO_USERS);
     state.activity = new MockActivity(DEMO_USERS);
     state.cot.store = new MockCotStore(datosDemo());
+    state.admin = new MockAdminSite();
     state.account = { email: DEMO_USERS[0].correo, name: DEMO_USERS[0].nombre };
     banner("Modo demostración: datos simulados, nada se guarda en SharePoint.");
     $("toDocs").href += "?demo=1";
@@ -338,6 +412,7 @@ async function main() {
     state.roles = new RoleRegistry(api);
     state.activity = new ActivityLog(api);
     state.cot.store = new CotStore(api, cotConfig());
+    state.admin = new AdminSite(api, state.auth);
     state.account = { email: acc.username, name: acc.name };
   }
   $("userName").textContent = state.account.name || state.account.email;
@@ -357,6 +432,7 @@ async function main() {
   $("btnAdd").hidden = false; $("panel").hidden = false;
   renderSetup(); render();
   loadActivity();
+  cargarSitio();
   cargarCot().then(() => { render(); if ($("userDlg").open) renderCot(); });
 }
 

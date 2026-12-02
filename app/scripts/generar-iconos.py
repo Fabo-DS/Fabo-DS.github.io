@@ -1,46 +1,45 @@
-"""Genera los íconos PNG de la app instalable (PWA) a partir del logo "A".
-Uso: python3 scripts/generar-iconos.py   (requiere Pillow)
-SUPUESTO: no hay logo oficial de Absolute; se usa la "A" blanca sobre el azul de la marca.
+"""Genera los íconos de la app instalable (PWA) y el favicon a partir del logo
+oficial de Absolute Control (/config/logo.svg, isotipo de abscontrol.cl).
+Uso: python3 scripts/generar-iconos.py   (requiere: pip install cairosvg pillow)
 """
+import io
 from pathlib import Path
+
+import cairosvg
 from PIL import Image, ImageDraw
 
-AZUL = (15, 76, 129, 255)
-BLANCO = (255, 255, 255, 255)
+RAIZ = Path(__file__).resolve().parents[2]
+LOGO = RAIZ / "config" / "logo.svg"
 OUT = Path(__file__).resolve().parent.parent / "public" / "icons"
+BLANCO = (255, 255, 255, 255)
 
 
-def dibujar(size, maskable=False, radio=0.22):
+def logo_png(lado):
+    datos = cairosvg.svg2png(url=str(LOGO), output_width=lado, output_height=lado)
+    return Image.open(io.BytesIO(datos)).convert("RGBA")
+
+
+def icono(size, fondo="redondeado", escala=0.78, radio=0.22):
+    """fondo: "redondeado" (blanco con esquinas), "cuadrado" (blanco completo) o None (transparente)."""
     s = size * 4  # supermuestreo para bordes suaves
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    if maskable:
-        d.rectangle([0, 0, s, s], fill=AZUL)
-        escala = 0.62  # zona segura del 80 %
-    else:
-        d.rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * radio), fill=AZUL)
-        escala = 0.78
-    # "A" geométrica: dos patas y travesaño
-    c = s / 2
-    h = s * 0.56 * escala / 0.78
-    w = h * 0.86
-    top = c - h / 2
-    base = c + h / 2
-    grosor = h * 0.2
-    d.polygon([
-        (c - w / 2, base), (c - w / 2 + grosor * 1.1, base),
-        (c, top + grosor * 1.25), (c + w / 2 - grosor * 1.1, base),
-        (c + w / 2, base), (c + grosor * 0.55, top), (c - grosor * 0.55, top),
-    ], fill=BLANCO)
-    y = top + h * 0.6
-    d.rectangle([c - w * 0.27, y, c + w * 0.27, y + grosor * 0.8], fill=BLANCO)
+    if fondo == "redondeado":
+        d.rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * radio), fill=BLANCO)
+    elif fondo == "cuadrado":
+        d.rectangle([0, 0, s, s], fill=BLANCO)
+    lado = int(s * escala)
+    logo = logo_png(lado)
+    off = (s - lado) // 2
+    img.alpha_composite(logo, (off, off))
     return img.resize((size, size), Image.LANCZOS)
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-dibujar(192).save(OUT / "icon-192.png")
-dibujar(512).save(OUT / "icon-512.png")
-dibujar(512, maskable=True).save(OUT / "icon-maskable-512.png")
-dibujar(180, maskable=True).convert("RGB").save(OUT / "apple-touch-icon.png")
-dibujar(32).save(OUT / "favicon-32.png")
+icono(192).save(OUT / "icon-192.png", optimize=True)
+icono(512).save(OUT / "icon-512.png", optimize=True)
+icono(512, fondo="cuadrado", escala=0.62).save(OUT / "icon-maskable-512.png", optimize=True)  # zona segura 80 %
+icono(180, fondo="cuadrado", escala=0.76).convert("RGB").save(OUT / "apple-touch-icon.png", optimize=True)
+icono(32, fondo=None, escala=1.0).save(OUT / "favicon-32.png", optimize=True)
+(OUT / "favicon.svg").write_text(LOGO.read_text(encoding="utf-8"), encoding="utf-8")
 print("Íconos generados en", OUT)

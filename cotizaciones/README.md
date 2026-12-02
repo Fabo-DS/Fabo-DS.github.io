@@ -11,11 +11,37 @@ App de la plataforma para crear ofertas técnico-económicas y hacerles seguimie
 | `PlantillasCotizacion` | Bases: secciones obligatorias u opcionales, ítems de precio (Servicios, Materiales o Equipos, opcionales), hitos, moneda, validez, IVA. |
 | `Cotizaciones` | Número, revisión, cliente, estado, moneda, total neto, responsable, fechas; el resto en `Datos` (JSON). |
 | `CotizacionesEquipo` | Quién puede cotizar, sus clientes asignados (ids separados por `;`) y su teléfono para el Word. Se edita en **Gestión de usuarios**. |
+| `CentrosCosto` | **En el sitio de administración** (`/sites/Administracion`, regla de CLAUDE.md). Centro de costo de cada oferta ganada (`CC-7026VP`): monto adjudicado, OC del cliente, jefe de proyecto, fecha de inicio, presupuesto por categoría y el proyecto creado en Control documental. |
 
 Cada Word que se descarga también se guarda en la biblioteca de documentos del sitio, en
 `Ofertas/<Cliente>/<N° RevX - Proyecto>/`, y la cotización guarda el enlace.
 
 Las listas se crean con el botón **Crear listas** la primera vez que entra un administrador de la plataforma.
+Si una lista ya existía (creada a mano o con una versión anterior), al entrar la app le agrega las columnas que
+le falten; sin permiso para crearlas, avisa cuáles faltan y guarda igual el resto (todo va también en `Datos`).
+
+## Número de oferta
+
+Correlativo del año (dos dígitos o más) + dos dígitos del año de emisión + letras del tipo de proyecto, pegado:
+**7026VP** es la oferta 70 del 2026, de venta de suministro (V) y programación (P). Tipos: V venta de suministro,
+P programación, M montaje y electricidad, E ingeniería y asesoría (uno o varios, siempre en ese orden).
+El correlativo vuelve a 1 cada año; `numeracion.inicial` en `/config/cotizaciones.js` fija desde dónde parte un año
+(2026 parte en 70, porque la N°6926 fue la 69). El correlativo se toma al guardar, leyendo la lista de nuevo.
+Una nueva revisión mantiene el número. Las ofertas antiguas con otro formato conservan su número.
+
+## Registro y centro de costo
+
+La pestaña **Registro** muestra una fila por oferta (su última revisión) con emisión, vencimiento, vigencia
+(verde, amarillo a 7 días o menos, rojo vencida), monto neto, estado y centro de costo, con totales por moneda,
+filtros por año, tipo, estado y cliente, y **Exportar a Excel**.
+
+Al marcar una oferta como **Ganada** se ofrece crear su centro de costo `CC-<N°>` con el presupuesto inicial por
+categoría (desde los ítems) y, si se marca, el proyecto en Control documental: carpeta
+`Proyectos/<CC-N° - Proyecto>` en la biblioteca del sitio Cotizaciones (`proyectos.carpeta`), registrada en la lista
+Proyectos de la plataforma con el código `<N°>` (ej. `7026VP`) y las iniciales del cliente.
+
+Los gastos y la utilidad de cada centro se llevan en la app **Centros de costo** (`/centros-costo/`, ver su README);
+el código del centro en el registro y en la cotización lleva a su ficha.
 
 ## Acceso
 
@@ -34,14 +60,23 @@ Las cotizaciones que crea un jefe o un administrador nacen **privadas**: sólo l
 índice, tablas "Detalle de servicios" y "Vista general de pago", recepción de OC). `word.js` la rellena
 en el navegador. Se puede editar en Word mientras se mantengan los marcadores:
 
-- Portada y encabezado: `{{NUMERO}}` `{{REV}}` `{{FECHA}}` `{{PROYECTO}}` `{{ATENCION}}` `{{PREPARADA}}` `{{APROBADA}}` `{{LOGO_CLIENTE}}`
+- Portada y encabezado (título centrado): `{{NUMERO}}` `{{REV}}` `{{FECHA}}` `{{PROYECTO}}` `{{ATENCION}}` `{{PREPARADA}}` `{{APROBADA}}` `{{LOGO_CLIENTE}}`
 - Secciones: bloque `{{#SECCIONES}}` … `{{/SECCIONES}}` con los párrafos muestra `{{S.TITULO}}` `{{S.TEXTO}}` `{{S.VINETA}}` `{{S.SUBTITULO}}`
-- Hitos: bloque `{{#HITOS}}` … `{{/HITOS}}` (se quita si no hay hitos), fila `{{H.N}}` `{{H.NOMBRE}}` `{{H.INICIO}}` `{{H.DURACION}}` `{{H.PAGO}}`
+- Hitos: bloque `{{#HITOS}}` … `{{/HITOS}}` (se quita si no hay hitos; tabla con el mismo formato que el detalle de servicios y fila de plazo total `{{DURACION}}`), fila `{{H.N}}` `{{H.NOMBRE}}` `{{H.INICIO}}` `{{H.DURACION}}` `{{H.PAGO}}`
 - Detalle de servicios: fila `{{I.N}}` `{{I.DESC}}` `{{I.PU}}` `{{I.CANT}}` `{{I.TOTAL}}`, `{{TOTAL_NETO}}`, `{{OBSERVACIONES}}`
 - Vista general: `{{V.SERV}}` `{{V.MAT}}` `{{V.EQ}}` `{{V.TOTAL}}` `{{VALIDEZ}}` `{{DURACION}}` `{{CONDICIONES}}` `{{PAGO}}` `{{IVA_TXT}}`
 - Recepción de OC: `{{EMP_RAZON}}` `{{EMP_RUT}}` `{{EMP_DIR}}` `{{EMP_GIRO}}` `{{TELEFONOS}}` `{{CORREOS}}`
 
 En el texto de las secciones: línea en blanco = párrafo nuevo, `- ` = viñeta, `## ` = subtítulo,
 `{cliente}` y `{proyecto}` se reemplazan.
+
+## Vista preliminar
+
+Los editores de cotización y de plantilla muestran a la derecha cómo queda el Word (`vista-previa.js`).
+Genera el mismo .docx que se descarga y lo dibuja con [docx-preview](https://github.com/VolodymyrBaydalka/docxjs)
+(jsDelivr, versión fija), así que sigue los cambios de `plantilla-absolute.docx`. Se actualiza poco después
+de cada cambio; en una plantilla usa un cliente y proyecto de ejemplo. El botón **Vista previa** la oculta o
+muestra (se recuerda en el navegador); en pantallas angostas se abre a pantalla completa. Los saltos de página
+son aproximados: el índice y la paginación exacta se ven en Word.
 
 Pruebas: `node --test cotizaciones/tests/*.mjs`

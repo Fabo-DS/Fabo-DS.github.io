@@ -10,8 +10,9 @@
 // se muestra el texto "ABS".
 window.ABSOLUTE_MARCA = {
   nombre: "Absolute Control",
-  // [SUPUESTO] isotipo tomado del sitio público abscontrol.cl
-  logo: "https://abscontrol.cl/var/assets/svg/media/original/de97b468c0ac935f11fad14702359c3c/ISOTIPO-ABS.svg",
+  // Isotipo oficial (copia local del de abscontrol.cl, funciona sin conexión).
+  // También es la fuente de los íconos de la app: app/scripts/generar-iconos.py
+  logo: "/config/logo.svg",
   inicio: "/plataforma/",
 };
 
