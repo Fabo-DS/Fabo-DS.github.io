@@ -65,8 +65,9 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=31",
-  "/compartido/visor-dxf.js?v=1",
+  "/sharepoint/app.js?v=32",
+  "/compartido/visor-dxf.js?v=2",
+  "/compartido/visor-dwg.js?v=1",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
   "/sharepoint/graph.js",
