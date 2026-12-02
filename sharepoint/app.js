@@ -692,7 +692,12 @@ async function preview(id) {
   }
   $("previewSp").hidden = !(CAD_RE.test(it.name) && it.webUrl && it.webUrl !== "#");
   $("previewSp").href = it.webUrl || "#";
-  if (DXF_RE.test(it.name)) return previewDxf(it);
+  if (CAD_RE.test(it.name)) return previewCad(it);
+  return previewSharePoint(it);
+}
+
+async function previewSharePoint(it) {
+  const id = it.id;
   if (!navigator.onLine) return previewOffline(it);
   try {
     const url = await state.lib.previewUrl(id);
@@ -705,36 +710,50 @@ async function preview(id) {
 }
 
 // ---------- planos AutoCAD ----------
-// DWG: vista previa de SharePoint (zoom y desplazamiento los da su propio visor).
-// DXF: visor propio en el navegador (/compartido/visor-dxf.js), también sin señal.
-const DWG_RE = /\.dwg$/i, DXF_RE = /\.dxf$/i, CAD_RE = /\.(dwg|dxf)$/i;
-const DXF_MAX = 60 * 1024 * 1024;
+// DXF y DWG se dibujan con el visor propio (/compartido/visor-dxf.js): pellizco y arrastre sobre
+// el plano, capas, y sin señal con la copia del equipo. El DWG antes se convierte a DXF en el
+// navegador con LibreDWG (/compartido/visor-dwg.js). Si eso falla, queda la vista de SharePoint.
+const DWG_RE = /\.dwg$/i, CAD_RE = /\.(dwg|dxf)$/i;
+const CAD_MAX = 60 * 1024 * 1024;
 let visorCad = null;
 function cerrarCad() {
   if (visorCad) { visorCad.destruir(); visorCad = null; }
   $("previewCad").hidden = true;
 }
-async function previewDxf(it) {
-  const id = it.id;
+async function previewCad(it) {
+  const id = it.id, dwg = DWG_RE.test(it.name);
+  const vigente = () => state.previewId === id && $("preview").open;
+  let texto;
   try {
-    if (it.size > DXF_MAX) throw new Error(`el archivo pesa ${fmtSize(it.size)}, demasiado para verlo aquí`);
+    if (it.size > CAD_MAX) throw new Error(`el archivo pesa ${fmtSize(it.size)}, demasiado para verlo aquí`);
     $("previewMsg").textContent = "Cargando plano…";
-    const [blob, mod] = await Promise.all([
+    const [blob, visor, conv] = await Promise.all([
       navigator.onLine ? state.lib.fileBlob(id) : off.abrirGuardado(driveId(), id).catch(() => null),
-      import("/compartido/visor-dxf.js?v=1"),
+      import("/compartido/visor-dxf.js?v=2"),
+      dwg ? import("/compartido/visor-dwg.js?v=1") : null,
     ]);
     if (!blob) {
       $("previewMsg").textContent = "Sin conexión: este plano no está guardado en el equipo. Con señal, usa «Disponible sin conexión» para tenerlo en obra.";
       return;
     }
-    const texto = await blob.text();
-    if (state.previewId !== id || !$("preview").open) return;
+    if (!vigente()) return;
+    if (dwg) {
+      $("previewMsg").textContent = "Preparando el plano DWG… (la primera vez tarda unos segundos)";
+      texto = await conv.dwgADxf(await blob.arrayBuffer());
+    } else {
+      texto = (await import("/compartido/visor-dwg.js?v=1")).decodificarDxf(new Uint8Array(await blob.arrayBuffer()));
+    }
+    if (!vigente()) return;
     $("previewCad").hidden = false;
-    visorCad = mod.montarVisorDxf($("previewCad"), texto);
+    visorCad = visor.montarVisorDxf($("previewCad"), texto);
     $("previewMsg").hidden = true;
   } catch (e) {
     cerrarCad();
+    if (!vigente()) return;
     $("previewMsg").hidden = false;
+    console.warn("Visor de planos:", e);
+    // DWG que no se pudo dibujar: se intenta la vista previa de SharePoint.
+    if (dwg && navigator.onLine && !DEMO) return previewSharePoint(it);
     $("previewMsg").textContent = "No se pudo mostrar el plano: " + e.message + ". Puedes descargarlo" + (it.webUrl && it.webUrl !== "#" ? " o abrirlo en SharePoint." : ".");
   }
 }
