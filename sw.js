@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v42";
+const VERSION = "v43";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -94,8 +94,10 @@ const OPCIONALES = [
   "/cotizaciones/plantilla-absolute.docx",
   "/config/cotizaciones.js",
   "/centros-costo/",
-  "/centros-costo/app.js?v=3",
-  "/centros-costo/styles.css?v=1",
+  "/centros-costo/app.js?v=4",
+  "/centros-costo/styles.css?v=2",
+  "/centros-costo/lector.js?v=1",
+  "/centros-costo/lector-archivos.js?v=1",
   "/centros-costo/datos.js",
   "/centros-costo/tipo-cambio.js",
   "/centros-costo/demo.js",

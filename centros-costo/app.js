@@ -15,6 +15,7 @@ import {
   nivelMargen, rutaRespaldo, carpetaProyecto, fmt, fmtCLP, fmtPct, hoyISO, redondear,
 } from "./datos.js";
 import { TipoCambio, TipoCambioDemo } from "./tipo-cambio.js";
+import { adivinarCategoria, montoGasto, etiquetaMonto, textoDocumento, documentoRepetido, gastosDeDocumento, normalizarRut } from "./lector.js?v=1";
 import { datosDemo, VALORES_DEMO } from "./demo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -221,41 +222,58 @@ function vistaFicha(id) {
 }
 async function exportarGastos(cc) {
   const gastos = state.gastos.filter((g) => g.centroId === cc.id).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
-  const filas = [["Fecha", "Categoría", "Descripción", "Proveedor", "Documento", "Moneda", "Monto", "Valor de la moneda ($)", "Pesos", `Monto en ${cc.moneda}`, "Registrado por", "Respaldo"],
-    ...gastos.map((g) => [fechaNum(g.fecha), g.categoria, g.descripcion, g.proveedor || "", g.documento || "", g.moneda, g.monto, g.valorMoneda, g.montoCLP, g.montoCentro,
+  const filas = [["Fecha", "Categoría", "Descripción", "Proveedor", "RUT proveedor", "Documento", "Moneda", "Monto", "Valor de la moneda ($)", "Pesos", `Monto en ${cc.moneda}`, "Registrado por", "Respaldo"],
+    ...gastos.map((g) => [fechaNum(g.fecha), g.categoria, g.descripcion, g.proveedor || "", g.rutProveedor || g.documentoTributario?.rut || "", g.documento || "", g.moneda, g.monto, g.valorMoneda, g.montoCLP, g.montoCentro,
       g.registradoNombre || g.registradoPor || "", g.respaldo?.url || ""])];
   try { descargar(await libroExcel(filas, "Gastos"), `Gastos_${cc.codigo}.xlsx`); }
   catch (e) { banner("No se pudo exportar: " + e.message, true); }
 }
 
 // ---------- gasto ----------
+// Al agregar un gasto se puede sacar una foto o subir el PDF/XML de la boleta o factura: se leen sus datos
+// (lector.js) y sus ítems, que se pueden guardar como un gasto por ítem. Todo se revisa antes de guardar.
 let gastoEditando = null;
+const fmtNum = (n, dec = 0) => new Intl.NumberFormat("es-CL", { maximumFractionDigits: dec }).format(Number(n) || 0);
 function abrirGasto(cc, g = null) {
-  gastoEditando = { cc, g };
-  const d = g || { fecha: state.hoy, categoria: "Materiales", moneda: "CLP", monto: "", descripcion: "", proveedor: "", documento: "" };
+  gastoEditando = { cc, g, doc: null, archivo: null, items: [], respaldoSubido: null };
+  const d = g || { fecha: state.hoy, categoria: "Materiales", moneda: "CLP", monto: "", descripcion: "", proveedor: "", documento: "", rutProveedor: "" };
   $("dlgGastoT").textContent = g ? "Corregir gasto" : `Agregar gasto a ${cc.codigo}`;
   $("btnQuitarGasto").hidden = !g;
   const montoTxt = d.monto === "" ? "" : new Intl.NumberFormat("es-CL", { maximumFractionDigits: 4 }).format(d.monto);
   $("gastoBody").innerHTML = `
+    ${g ? (g.itemDocumento ? `<p class="note">Ítem ${esc(g.itemDocumento)} de ${esc(g.documento || "un documento")}. Los demás ítems se corrigen por separado.</p>` : "") : `
+    <div class="lector" id="lector">
+      <div class="lector-acts">
+        <label class="btn primary"><input type="file" accept="image/*" capture="environment" data-leer hidden>${ic("camera")} Sacar foto</label>
+        <label class="btn"><input type="file" accept=".pdf,application/pdf,image/*,.xml,text/xml,application/xml" data-leer hidden>${ic("upload")} Subir PDF, foto o XML</label>
+      </div>
+      <p class="note" id="lectorMsg">¿Tienes la boleta o factura? Se leen sus datos y sus ítems para que sólo los revises. El XML de la factura electrónica es lo más exacto; una foto puede tener errores.</p>
+      <div id="lectorRes" hidden></div>
+    </div>`}
     <div class="g3">
       <label>Fecha del gasto<input type="date" name="fecha" value="${esc(d.fecha)}" max="${esc(state.hoy)}" required></label>
-      <label>Categoría<select name="categoria">${opciones(CATEGORIAS_GASTO, d.categoria)}</select></label>
+      <label id="lblCategoria">Categoría<select name="categoria">${opciones(CATEGORIAS_GASTO, d.categoria)}</select></label>
       <label>Documento<input name="documento" value="${esc(d.documento)}" placeholder="Factura 18233, boleta, OC…"></label>
-      <label class="span2">Descripción<input name="descripcion" value="${esc(d.descripcion)}" placeholder="Qué se compró o pagó" required></label>
+      <label class="span2" id="lblDescripcion">Descripción<input name="descripcion" value="${esc(d.descripcion)}" placeholder="Qué se compró o pagó" required></label>
       <label>Proveedor<input name="proveedor" value="${esc(d.proveedor)}" placeholder="Interno, si es mano de obra propia"></label>
+      <label>RUT del proveedor<input name="rutProveedor" value="${esc(d.rutProveedor || "")}" placeholder="76.123.456-7" autocomplete="off"></label>
       <label>Moneda<select name="moneda">${opciones(MONEDAS_GASTO.map((x) => [x, cfg.monedas.find((y) => y.codigo === x)?.nombre || x]), d.moneda)}</select></label>
-      <label>Monto neto<input name="monto" value="${esc(montoTxt)}" inputmode="decimal" placeholder="0" required></label>
+      <label id="lblMonto">Monto neto<input name="monto" value="${esc(montoTxt)}" inputmode="decimal" placeholder="0" required></label>
       <label id="lblValor">Valor del día ($)<input name="valorMoneda" inputmode="decimal" value="${esc(d.moneda !== "CLP" && d.valorMoneda ? d.valorMoneda : "")}"></label>
       <label id="lblValorCentro" hidden>Valor ${esc(nombreMoneda(cc.moneda))} del día ($)<input name="valorCentro" inputmode="decimal" value="${esc(d.valorCentro && cc.moneda !== "CLP" ? d.valorCentro : "")}"></label>
     </div>
+    <div id="itemsDoc" class="items-doc" hidden></div>
     <p class="equiv" id="equiv" aria-live="polite"></p>
-    <label>Respaldo (factura, boleta o foto, opcional)<input type="file" name="respaldo" accept=".pdf,image/*,.xlsx,.docx"></label>
+    <label id="lblRespaldo">Respaldo (factura, boleta o foto, opcional)<input type="file" name="respaldo" accept=".pdf,image/*,.xlsx,.docx,.xml"></label>
+    <p class="note" id="notaRespaldo" hidden></p>
     ${g?.respaldo?.url ? `<p class="note">Respaldo actual: <a href="${esc(g.respaldo.url)}" target="_blank" rel="noopener">${esc(g.respaldo.nombre || "ver")}</a>. Si eliges otro archivo, se reemplaza.</p>` : ""}
-    <p class="note">Se sube a ${esc(carpetaProyecto(cc, cfg))}/${esc(cfg.centrosCosto.carpetaRespaldos)}/ del sitio Cotizaciones.</p>
+    <p class="note">Se sube a ${esc(carpetaProyecto(cc, cfg))}/${esc(cfg.centrosCosto.carpetaRespaldos)}/ del sitio de administración.</p>
     <p class="note err" id="gastoMsg" role="status"></p>`;
   const f = $("formGasto");
+  const separando = () => gastoEditando.items.length > 0 && gastoEditando.separar;
   const actualizar = () => {
     const mon = f.elements.moneda.value;
+    if (separando()) f.elements.monto.value = fmtNum(sumaItems(), 4);
     $("lblValor").hidden = mon === "CLP";
     $("lblValor").firstChild.textContent = `Valor ${nombreMoneda(mon)} del ${fechaNum(f.elements.fecha.value)} ($)`;
     $("lblValorCentro").hidden = cc.moneda === "CLP" || cc.moneda === mon;
@@ -265,7 +283,9 @@ function abrirGasto(cc, g = null) {
     if (mon !== "CLP") partes.push(x.valorMoneda ? `= ${fmtCLP(x.montoCLP, cfg)}` : "falta el valor del día");
     if (cc.moneda !== "CLP" && cc.moneda !== mon) partes.push(x.valorCentro ? `= ${fmt(x.montoCentro, cc.moneda, cfg)} para ${cc.codigo}` : `falta el valor ${nombreMoneda(cc.moneda)}`);
     $("equiv").textContent = x.monto ? partes.join(" · ") : "";
+    if (gastoEditando.items.length) pintarSuma();
   };
+  gastoEditando.actualizar = actualizar;
   // Trae el valor del Banco Central del día del gasto (se puede corregir a mano).
   const traerValores = async () => {
     const fecha = f.elements.fecha.value || state.hoy, mon = f.elements.moneda.value, msg = $("gastoMsg");
@@ -281,38 +301,170 @@ function abrirGasto(cc, g = null) {
     await Promise.all([pedir(mon, f.elements.valorMoneda), cc.moneda !== mon ? pedir(cc.moneda, f.elements.valorCentro) : null]);
     actualizar();
   };
-  f.oninput = (e) => { if (e.target.name === "valorMoneda" || e.target.name === "valorCentro") e.target.dataset.fuente = "manual"; actualizar(); };
-  f.onchange = (e) => { if (e.target.name === "fecha" || e.target.name === "moneda") traerValores(); };
+  gastoEditando.traerValores = traerValores;
+  f.oninput = (e) => {
+    if (e.target.name === "valorMoneda" || e.target.name === "valorCentro") e.target.dataset.fuente = "manual";
+    const fila = e.target.closest("tr[data-item]");
+    if (fila) { const it = gastoEditando.items[Number(fila.dataset.item)]; if (it) it[e.target.dataset.campo] = e.target.dataset.campo === "monto" ? num(e.target.value) : e.target.value; }
+    actualizar();
+  };
+  f.onchange = (e) => {
+    if (e.target.matches("[data-leer]")) { const file = e.target.files[0]; e.target.value = ""; if (file) leerDocumento(file); return; }
+    if (e.target.name === "fecha" || e.target.name === "moneda") traerValores();
+    if (e.target.id === "separar") { gastoEditando.separar = e.target.checked; pintarItems(); }
+    if (e.target.name === "respaldo" && e.target.files[0] && gastoEditando.archivo) { gastoEditando.archivo = null; $("notaRespaldo").hidden = true; }
+  };
+  f.onclick = (e) => {
+    const t = e.target;
+    const quitar = t.closest("[data-quitar-item]");
+    if (quitar) { gastoEditando.items.splice(Number(quitar.dataset.quitarItem), 1); pintarItems(); return; }
+    if (t.closest("#btnAddItem")) { gastoEditando.separar = true; gastoEditando.items.push({ descripcion: "", categoria: f.elements.categoria.value, monto: 0 }); pintarItems(); $("itemsDoc").querySelector("tbody tr:last-child input")?.focus(); return; }
+    if (t.closest("#btnAjuste")) { const dif = Number(t.closest("#btnAjuste").dataset.dif); gastoEditando.items.push({ descripcion: dif < 0 ? "Descuento" : "Ajuste (diferencia con el documento)", categoria: f.elements.categoria.value, monto: dif }); pintarItems(); }
+  };
   f.onsubmit = (ev) => { ev.preventDefault(); guardarGasto(); };
   if (!g) traerValores(); else actualizar();
   $("dlgGasto").showModal();
-  f.elements.descripcion.focus();
+  if (g) f.elements.descripcion.focus();
 }
+
+const sumaItems = () => gastoEditando.items.reduce((s, it) => s + (Number(it.monto) || 0), 0);
+
+// Lee la foto, PDF o XML y prellena el formulario con lo encontrado.
+async function leerDocumento(file) {
+  const f = $("formGasto"), msg = $("lectorMsg"), res = $("lectorRes"), cc = gastoEditando.cc;
+  const botones = f.querySelectorAll("[data-leer]");
+  botones.forEach((b) => { b.disabled = true; b.parentElement.classList.add("disabled"); });
+  msg.className = "note"; res.hidden = true;
+  const progreso = (t) => { msg.innerHTML = `<span class="girando">${ic("spinner")}</span> ${esc(t)}`; };
+  progreso("Leyendo…");
+  try {
+    const { leerArchivo } = await import("./lector-archivos.js?v=1");
+    const doc = await leerArchivo(file, { rutPropio: cfg.empresa?.rut || "", progreso });
+    gastoEditando.doc = doc;
+    gastoEditando.archivo = file;
+    // Formulario
+    if (doc.fecha && doc.fecha <= state.hoy) f.elements.fecha.value = doc.fecha;
+    const documento = textoDocumento(doc); if (documento) f.elements.documento.value = documento;
+    if (doc.proveedor) f.elements.proveedor.value = doc.proveedor;
+    if (doc.rut) f.elements.rutProveedor.value = doc.rut;
+    f.elements.moneda.value = "CLP";
+    const porDefecto = f.elements.categoria.value;
+    gastoEditando.items = doc.items.map((it) => ({ descripcion: it.descripcion, categoria: adivinarCategoria(it.descripcion, porDefecto), monto: Math.round(it.monto * 100) / 100, cantidad: it.cantidad, precio: it.precio }));
+    // Categoría general: la más repetida entre los ítems.
+    const cuenta = {}; gastoEditando.items.forEach((it) => { cuenta[it.categoria] = (cuenta[it.categoria] || 0) + Math.abs(it.monto); });
+    const masUsada = Object.entries(cuenta).sort((a, b) => b[1] - a[1])[0]?.[0]; if (masUsada) f.elements.categoria.value = masUsada;
+    gastoEditando.separar = gastoEditando.items.length > 1;
+    const monto = montoGasto(doc);
+    f.elements.monto.value = monto ? fmtNum(monto, 2) : "";
+    f.elements.descripcion.value = gastoEditando.items.map((it) => it.descripcion).join(", ").slice(0, 250) || [documento, doc.proveedor].filter(Boolean).join(" · ");
+    // Resumen de lo leído
+    const repetido = documentoRepetido(doc, state.gastos);
+    const ccRep = repetido ? state.centros.find((c) => c.id === repetido.centroId) : null;
+    const fuente = { xml: "del XML (datos exactos)", pdf: "del texto del PDF", ocr: "de la foto (revisa los números)" }[doc.fuente] || "";
+    const dato = (t, v) => (v ? `<span><span class="muted">${esc(t)}</span> ${esc(v)}</span>` : "");
+    res.innerHTML = `
+      <div class="leido">
+        <b>${esc(documento || "Documento")} ${doc.proveedor ? `· ${esc(doc.proveedor)}` : ""}</b>
+        <div class="leido-datos">${dato("RUT", doc.rut + (doc.rut && !doc.rutValido ? " (revisar)" : ""))}${dato("Fecha", doc.fecha ? fechaNum(doc.fecha) : "")}${dato("Neto", doc.neto ? fmtCLP(doc.neto, cfg) : "")}${dato("Exento", doc.exento ? fmtCLP(doc.exento, cfg) : "")}${dato("IVA", doc.iva ? fmtCLP(doc.iva, cfg) : "")}${dato("Total", doc.total ? fmtCLP(doc.total, cfg) : "")}</div>
+        <p class="note">Leído ${esc(fuente)}. Se registra el monto ${esc(etiquetaMonto(doc))}. El archivo queda como respaldo.</p>
+        ${repetido ? `<p class="note err">Ojo: ${esc(documento)} de este proveedor ya está registrado${ccRep ? ` en ${esc(ccRep.codigo)}` : ""} (${esc(fechaNum(repetido.fecha))}, “${esc(repetido.descripcion)}”).</p>` : ""}
+        ${doc.avisos.length ? `<ul class="avisos">${doc.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+      </div>`;
+    res.hidden = false;
+    msg.innerHTML = `${ic("check")} Listo. Revisa los datos${gastoEditando.items.length ? " y los ítems" : ""} y guarda.`;
+    $("notaRespaldo").hidden = false; $("notaRespaldo").textContent = `Respaldo: ${file.name} (se sube al guardar).`;
+    pintarItems();
+    if (doc.fecha && doc.fecha <= state.hoy) await gastoEditando.traerValores(); else gastoEditando.actualizar();
+    if (doc.fecha > state.hoy) { $("gastoMsg").className = "note err"; $("gastoMsg").textContent = `La fecha leída (${fechaNum(doc.fecha)}) es futura; revisa la fecha.`; }
+  } catch (e) {
+    console.error(e);
+    msg.className = "note err";
+    msg.textContent = `No pude leer el documento: ${e.message}. Puedes llenar los datos a mano; el archivo igual se puede adjuntar abajo.`;
+  } finally { botones.forEach((b) => { b.disabled = false; b.parentElement.classList.remove("disabled"); }); }
+}
+
+// Tabla de ítems: cada fila será un gasto (descripción, categoría y monto editables).
+function pintarItems() {
+  const box = $("itemsDoc"), f = $("formGasto"), items = gastoEditando.items;
+  const sep = items.length > 0 && gastoEditando.separar;
+  if (!items.length && !gastoEditando.doc) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="items-head"><h3>Ítems del documento <span class="muted">(${items.length})</span></h3><span class="grow"></span>
+      <label class="check"><input type="checkbox" id="separar"${sep ? " checked" : ""}> Un gasto por ítem</label></div>
+    ${sep ? `<div class="items-tabla">
+      <table class="items"><thead><tr><th>Descripción</th><th>Categoría</th><th class="num">Monto</th><th><span class="sr">Quitar</span></th></tr></thead>
+      <tbody>${items.map((it, i) => `<tr data-item="${i}">
+        <td data-label="Descripción"><input data-campo="descripcion" value="${esc(it.descripcion)}" aria-label="Descripción del ítem ${i + 1}">${it.cantidad && it.cantidad !== 1 ? `<span class="muted cant">${esc(fmtNum(it.cantidad, 3))} × ${esc(fmtNum(it.precio, 2))}</span>` : ""}</td>
+        <td data-label="Categoría"><select data-campo="categoria" aria-label="Categoría del ítem ${i + 1}">${opciones(CATEGORIAS_GASTO, it.categoria)}</select></td>
+        <td data-label="Monto" class="num"><input data-campo="monto" inputmode="decimal" value="${esc(fmtNum(it.monto, 2))}" aria-label="Monto del ítem ${i + 1}"></td>
+        <td><button type="button" class="icon-btn" data-quitar-item="${i}" aria-label="Quitar ítem ${i + 1}" title="Quitar">${ic("trash")}</button></td></tr>`).join("")}</tbody>
+      </table></div>
+      <div class="items-pie"><button type="button" class="btn sm" id="btnAddItem">${ic("plus")} Agregar ítem</button><span id="itemsSuma" class="items-suma"></span></div>`
+    : `<p class="note">${items.length ? "Se guarda un solo gasto por el monto del documento." : "No encontré ítems en el documento: se guarda un solo gasto."} ${items.length ? "" : '<button type="button" class="btn sm" id="btnAddItem">Separar a mano</button>'}</p>`}`;
+  // Con ítems separados, la descripción y la categoría las pone cada ítem y el monto es su suma.
+  $("lblDescripcion").hidden = sep; f.elements.descripcion.required = !sep;
+  $("lblCategoria").hidden = sep;
+  f.elements.monto.readOnly = sep;
+  $("lblMonto").firstChild.textContent = sep ? "Monto total (suma de ítems)" : "Monto neto";
+  f.querySelector("[type=submit]").textContent = sep && items.length > 1 ? `Guardar ${items.length} gastos` : "Guardar gasto";
+  if (!sep && gastoEditando.doc) { const m0 = montoGasto(gastoEditando.doc); if (m0 && !f.elements.monto.value) f.elements.monto.value = fmtNum(m0, 2); }
+  gastoEditando.actualizar();
+}
+function pintarSuma() {
+  const el = $("itemsSuma"); if (!el) return;
+  const doc = gastoEditando.doc, suma = sumaItems(), esperado = doc ? montoGasto(doc) : 0;
+  const dif = Math.round((esperado - suma) * 100) / 100;
+  el.innerHTML = `Suma ${esc(fmtCLP(suma, cfg))}` + (esperado ? (Math.abs(dif) < 1 ? ` · ${ic("check")} cuadra con el documento`
+    : ` · <span class="err">diferencia ${esc(fmtCLP(dif, cfg))} con el documento (${esc(fmtCLP(esperado, cfg))})</span> <button type="button" class="btn sm" id="btnAjuste" data-dif="${dif}">Agregar la diferencia</button>`) : "");
+}
+
 async function guardarGasto() {
   const { cc, g } = gastoEditando, f = $("formGasto"), msg = $("gastoMsg"), btn = f.querySelector("[type=submit]");
   msg.textContent = "";
   try {
     const mon = f.elements.moneda.value;
     const fuente = [mon !== "CLP" ? f.elements.valorMoneda.dataset.fuente : "", cc.moneda !== "CLP" && cc.moneda !== mon ? f.elements.valorCentro.dataset.fuente : ""].filter(Boolean)[0] || g?.fuenteCambio || "";
-    let datos = convertirGasto({ ...(g || {}), centroId: cc.id, centro: cc.codigo, fecha: f.elements.fecha.value, categoria: f.elements.categoria.value,
-      descripcion: f.elements.descripcion.value, proveedor: f.elements.proveedor.value, documento: f.elements.documento.value,
-      moneda: mon, monto: num(f.elements.monto.value), valorMoneda: num(f.elements.valorMoneda.value), fuenteCambio: fuente }, cc, num(f.elements.valorCentro.value), cfg);
-    datos = validarGasto(datos);
-    if (!g) Object.assign(datos, { registradoPor: state.me.email, registradoNombre: state.me.name });
-    else Object.assign(datos, { modificadoPor: state.me.email, modificado: new Date().toISOString() });
+    const doc = gastoEditando.doc;
+    const comun = { centroId: cc.id, centro: cc.codigo, fecha: f.elements.fecha.value, proveedor: f.elements.proveedor.value.trim(), documento: f.elements.documento.value.trim(),
+      rutProveedor: normalizarRut(f.elements.rutProveedor.value) || f.elements.rutProveedor.value.trim(), moneda: mon, valorMoneda: num(f.elements.valorMoneda.value), fuenteCambio: fuente };
+    if (doc) comun.documentoTributario = { tipo: doc.tipo, codigoTipo: doc.codigoTipo, folio: doc.folio, rut: comun.rutProveedor || doc.rut, fecha: doc.fecha,
+      neto: doc.neto, exento: doc.exento, iva: doc.iva, total: doc.total, leidoDe: doc.fuente };
+    const separar = !g && gastoEditando.items.length > 0 && gastoEditando.separar;
+    const grupo = separar ? `doc-${Date.now().toString(36)}` : "";
+    const brutos = separar
+      ? gastosDeDocumento(comun, gastoEditando.items, { separar: true, grupo })
+      : [{ ...(g || {}), ...comun, descripcion: f.elements.descripcion.value, categoria: f.elements.categoria.value, monto: num(f.elements.monto.value) }];
+    if (!brutos.length) throw new Error("No hay ítems con descripción y monto.");
+    const lista = brutos.map((x) => validarGasto(convertirGasto(x, cc, num(f.elements.valorCentro.value), cfg)));
+    const marca = !g ? { registradoPor: state.me.email, registradoNombre: state.me.name } : { modificadoPor: state.me.email, modificado: new Date().toISOString() };
     btn.disabled = true;
-    const archivo = f.elements.respaldo.files[0];
-    if (archivo) {
+    // Respaldo: se sube una vez y lo comparten todos los ítems.
+    const archivo = f.elements.respaldo.files[0] || gastoEditando.archivo;
+    if (archivo && !gastoEditando.respaldoSubido) {
       if (archivo.size > 50 * 1024 * 1024) throw new Error("El respaldo pesa más de 50 MB.");
       msg.className = "note"; msg.textContent = "Subiendo el respaldo…";
-      const sub = await state.store.subirArchivo(rutaRespaldo(cc, datos.fecha, archivo.name, cfg), archivo);
-      datos.respaldo = { nombre: archivo.name, url: sub.webUrl };
+      const sub = await state.store.subirArchivo(rutaRespaldo(cc, lista[0].fecha, archivo.name, cfg), archivo);
+      gastoEditando.respaldoSubido = { nombre: archivo.name, url: sub.webUrl };
     }
-    msg.className = "note"; msg.textContent = "Guardando…";
-    const guardado = await state.store.guardarGasto(datos);
-    state.gastos = state.gastos.filter((x) => x.id !== guardado.id).concat(guardado);
+    let n = 0;
+    for (const datos of lista) {
+      if (gastoEditando.respaldoSubido) datos.respaldo = gastoEditando.respaldoSubido;
+      Object.assign(datos, marca);
+      msg.className = "note"; msg.textContent = lista.length > 1 ? `Guardando ${n + 1} de ${lista.length}…` : "Guardando…";
+      try {
+        const guardado = await state.store.guardarGasto(datos);
+        state.gastos = state.gastos.filter((x) => x.id !== guardado.id).concat(guardado);
+        n++;
+        // Si algo falla a mitad, los ítems ya guardados no se repiten al reintentar.
+        if (separar) { const i = gastoEditando.items.findIndex((it) => String(it.descripcion).trim() === datos.descripcion && Number(it.monto) === datos.monto); if (i >= 0) gastoEditando.items.splice(i, 1); }
+      } catch (e) {
+        if (n) { pintarItems(); render(); throw new Error(`Se guardaron ${n} de ${lista.length} gastos; los que quedan en la lista no: ${e.message}`); }
+        throw e;
+      }
+    }
     $("dlgGasto").close(); render();
-    toast(g ? "Gasto corregido." : `Gasto agregado a ${cc.codigo}.`);
+    toast(g ? "Gasto corregido." : n > 1 ? `${n} gastos agregados a ${cc.codigo}.` : `Gasto agregado a ${cc.codigo}.`);
   } catch (e) { msg.className = "note err"; msg.textContent = e.message; }
   finally { btn.disabled = false; }
 }
