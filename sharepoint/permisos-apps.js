@@ -216,7 +216,8 @@ export class AccesoSharePoint {
       } else {
         const url = `${await this._biblioteca(app)}/${o.nombre}`;
         if ((await c.carpetaUnica(url)) === null) { faltan.push(o.nombre); continue; }
-        await c.applyFolder(url, o.asignaciones);
+        try { await c.applyFolder(url, o.asignaciones); }
+        catch (e) { if (e.status === 404 || /no se encuentra|not found|does not exist|no existe/i.test(e.message)) { faltan.push(o.nombre); continue; } throw e; }
       }
       aplicadas.push(o.nombre);
     }
