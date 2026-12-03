@@ -4,7 +4,7 @@
 // v2: respuestas en hilo, resaltado de áreas, comentarios por versión del
 // documento y copia en caché para abrir sin conexión (app móvil).
 import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
-import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "../compartido/pdf-comentarios.js";
+import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios, trazoSuave } from "../compartido/pdf-comentarios.js";
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
 
@@ -467,6 +467,7 @@ function renderPendingBadge() {
 
 // ---------- Estado ----------
 const state = {
+  savingInks: [],   // trazos de lápiz o destacador que se están guardando (se siguen viendo)
   cfg: null, store: null, pdf: null,
   // doc = { id, name, meta, version, latest, versions, drive, item, cached }
   doc: null,
@@ -781,7 +782,7 @@ function drawShape(svg, aspect, c, color) {
   if ((kind === "highlight" || kind === "ink") && c.points?.length) {
     // Rayado: el grosor escala con la página (sin non-scaling-stroke). Destacador amarillo
     // translúcido y ancho; lápiz fino del color de su autor.
-    const d = c.points.map(([px, py], i) => `${i ? "L" : "M"}${X(px).toFixed(1)},${Y(py).toFixed(1)}`).join(" ");
+    const d = trazoSuave(c.points, ([px, py]) => [X(px), Y(py)]);
     const hl = kind === "highlight";
     g.appendChild(svgEl("path", { d, class: hl ? "hl" : "ink", stroke: c.color || (hl ? "#ffd43b" : color), "stroke-width": c.width || (hl ? 18 : 2.6), "stroke-opacity": hl ? 0.5 : 1 }));
     g.appendChild(svgEl("path", { d, class: "hit", "stroke-width": Math.max(12, c.width || (hl ? 18 : 0)) }));
@@ -808,7 +809,7 @@ function drawShape(svg, aspect, c, color) {
       add(svgEl("polyline", { points: `${pt(0.45)} ${a.x2},${a.y2} ${pt(-0.45)}` }));
     }
   } else if (kind === "pen" && c.points?.length) {
-    const d = c.points.map(([px, py], i) => `${i ? "L" : "M"}${X(px).toFixed(1)},${Y(py).toFixed(1)}`).join(" ");
+    const d = trazoSuave(c.points, ([px, py]) => [X(px), Y(py)]);
     add(svgEl("path", { d })); hit(svgEl("path", { d }));
   }
   svg.appendChild(g);
@@ -830,11 +831,16 @@ async function saveInk(p) {
     text: p.text || (p.shape === "highlight" ? "Destacado" : "Lápiz"), fontSize: p.fontSize || null,
     docId: state.doc.id, docName: state.doc.name, version: state.doc.version || null,
   };
+  // Mientras se guarda, el trazo se sigue viendo igual (sin desaparecer y reaparecer).
+  const tmp = { ...draft, id: "guardando-" + Date.now() + Math.random(), author: auth.account?.name || "Yo" };
+  state.savingInks.push(tmp);
+  drawMarks();
   try {
     const saved = await state.store.add(draft);
     state.comments.push(saved);
-    renderList(); drawMarks(); live.notify();
-  } catch (e) { failSave(e); drawMarks(); }
+  } catch (e) { failSave(e); }
+  state.savingInks = state.savingInks.filter((x) => x !== tmp);
+  renderList(); drawMarks(); live.notify();
 }
 // Goma: borra (sin preguntar) los trazos de destacador o lápiz por los que pasa.
 function distToPolyline(px, py, pts) {
@@ -1048,6 +1054,12 @@ function anchorOf(c) {
 function drawMarks() {
   document.querySelectorAll(".pin,.who,.area,.tbox").forEach((p) => p.remove());
   document.querySelectorAll(".page svg.shapes").forEach((svg) => { svg.innerHTML = ""; });
+  for (const c of state.savingInks) {
+    if (state.doc && c.docId !== state.doc.id) continue;
+    const div = document.querySelector(`.page[data-page="${c.page}"]`);
+    if (!div || c.shape === "text") continue;
+    drawShape(div.querySelector("svg.shapes"), +div.dataset.aspect || 1.414, c, authorColor(c.author)).setAttribute("class", "shape saving");
+  }
   for (const c of inks()) {
     const div = document.querySelector(`.page[data-page="${c.page}"]`);
     if (!div) continue;
@@ -1283,31 +1295,40 @@ function onPagePointerDown(ev) {
   const redraw = () => {
     preview?.remove();
     preview = drawShape(svg, aspect, geom(), authorColor(me));
-    preview.setAttribute("class", "shape drawing");
+    preview.setAttribute("class", inkTool ? "shape saving" : "shape drawing");
   };
+  let frame = 0;
   const move = (e) => {
     x1 = fx(e.clientX); y1 = fy(e.clientY);
     if (tool === "pen" || tool === "highlight" || tool === "ink") {
-      const [lx, ly] = pts[pts.length - 1];
-      if (Math.hypot((x1 - lx) * r.width, (y1 - ly) * r.height) < 3) return;
-      pts.push([+x1.toFixed(4), +y1.toFixed(4)]);
+      // Todos los puntos que el lápiz o el dedo entregó entre dos cuadros (más fieles a la mano).
+      const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+      let added = false;
+      for (const ce of evs.length ? evs : [e]) {
+        const cx = fx(ce.clientX), cy = fy(ce.clientY);
+        const [lx, ly] = pts[pts.length - 1];
+        if (Math.hypot((cx - lx) * r.width, (cy - ly) * r.height) < 1.5) continue;
+        pts.push([+cx.toFixed(4), +cy.toFixed(4)]); added = true;
+      }
+      if (!added) return;
     }
-    redraw();
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (state.drawing) redraw(); });
   };
   const up = () => {
     state.drawing = false; state.cancelDraw = null;
     div.removeEventListener("pointermove", move);
     div.removeEventListener("pointerup", up);
     div.removeEventListener("pointercancel", up);
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
     const g = geom();
     const size = Math.hypot(g.w * r.width, g.h * r.height);
     if (inkTool) {
       // Destacador y lápiz: se guarda al soltar y la herramienta sigue activa.
       if (size < 4) { preview?.remove(); return; }
-      const P = straight ? g.points : simplify(g.points, 0.0015);
+      const P = straight ? g.points : simplify(g.points, 0.0004);
+      preview?.remove();   // saveInk lo dibuja de inmediato con los mismos puntos y curvas
       saveInk({ page: +div.dataset.page, shape: g.shape, color: g.color, width: g.width, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
         points: P.map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
-      preview?.remove();
       return;
     }
     if (tool === "text") {
