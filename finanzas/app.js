@@ -8,6 +8,7 @@
 // Modo demo: ?demo=1 (datos simulados, nada se guarda); ?demo=1&como=ana entra como una persona de finanzas.
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary } from "/sharepoint/graph.js";
+import { AccesoSharePoint } from "/sharepoint/permisos-apps.js";
 import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail } from "/sharepoint/roles.js";
 import { libroExcel, descargar } from "/compartido/excel.js";
 import { centrosConfig, CentrosStore, MockCentrosStore, resumenCentro, fmt } from "/centros-costo/datos.js";
@@ -469,8 +470,14 @@ async function guardarAvisos(form) {
       modificadoPor: state.me.email, modificado: new Date().toISOString() };
     if (puedeConfigurarAcceso(state.me)) c.acceso = normalizarCorreos(form.elements.acceso.value);
     btn.disabled = true;
+    const antes = (state.conf.acceso || []).join(";");
     state.conf = await state.fin.guardarConfig(c);
     render(); toast("Avisos guardados.");
+    // Si Finanzas ya está protegida en SharePoint, su grupo pasa a tener exactamente el nuevo acceso.
+    if (state.sp && puedeConfigurarAcceso(state.me) && antes !== (c.acceso || []).join(";")) {
+      state.sp.sincronizar({ users: state.users || [], accesoFin: c.acceso || [] }, ["finanzas"])
+        .then((r) => { if (r.length) toast("Acceso a Finanzas actualizado también en SharePoint."); });
+    }
   } catch (e) { msg.textContent = e.message; }
   finally { btn.disabled = false; }
 }
@@ -599,12 +606,14 @@ async function main() {
     state.roles = new RoleRegistry(api);
     state.cc = new CentrosStore(api, ccCfg);
     state.fin = new FinanzasStore(api, cfg);
+    state.sp = new AccesoSharePoint(api, auth);
     state.tc = new TipoCambio({ fuente: ccCfg.centrosCosto.tipoCambio.fuente });
   }
   $("userName").textContent = account.name || account.email;
   $("sub").textContent = "Cargando…";
   const who = await state.roles.whoAmI(account).catch(() => null);
   state.me = { email: normEmail(account.email), name: who?.user?.name || account.name || account.email, role: who?.user?.role };
+  state.users = who?.users || [];
   await cargar();
 }
 

@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v49";
+const VERSION = "v50";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -80,9 +80,10 @@ const OPCIONALES = [
   "/sharepoint/permisos.js",
   "/sharepoint/actividad.js",
   "/sharepoint/sitio-admin.js",
+  "/sharepoint/permisos-apps.js",
   "/sharepoint/plantillas.js",
   "/usuarios/",
-  "/usuarios/app.js?v=3",
+  "/usuarios/app.js?v=4",
   "/usuarios/styles.css?v=3",
   "/cotizaciones/",
   "/cotizaciones/app.js?v=7",
@@ -94,7 +95,7 @@ const OPCIONALES = [
   "/cotizaciones/plantilla-absolute.docx",
   "/config/cotizaciones.js",
   "/centros-costo/",
-  "/centros-costo/app.js?v=5",
+  "/centros-costo/app.js?v=6",
   "/centros-costo/styles.css?v=2",
   "/centros-costo/lector.js?v=1",
   "/centros-costo/lector-archivos.js?v=1",
@@ -102,7 +103,7 @@ const OPCIONALES = [
   "/centros-costo/tipo-cambio.js",
   "/centros-costo/demo.js",
   "/finanzas/",
-  "/finanzas/app.js?v=1",
+  "/finanzas/app.js?v=2",
   "/finanzas/styles.css?v=1",
   "/finanzas/datos.js",
   "/finanzas/demo.js",

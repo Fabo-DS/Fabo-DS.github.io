@@ -90,6 +90,24 @@ La página es estática y usa la sesión de cada persona con Microsoft Graph, as
 
 Así, aunque un ingeniero intente borrar fuera de la plataforma, SharePoint se lo impide, y el borrado sólo ocurre cuando el jefe de proyecto aprueba la solicitud. Mantener los grupos al día a mano con lo que dice 👥 Usuarios es el paso pendiente; se puede automatizar con Power Automate (al cambiar un elemento de `UsuariosPlataforma`, agregar o quitar a la persona del grupo correspondiente).
 
+### Acceso en SharePoint por proyecto y por aplicación
+
+Pedido de Fabian (2026-12-03): nadie necesita ser miembro de un sitio completo. En Gestión de usuarios (`/usuarios/`), panel **Acceso en SharePoint** (lógica en `sharepoint/permisos-apps.js`, pruebas `node --test sharepoint/tests/permisos-apps.test.mjs`):
+
+| Aplicación | Sitio | Listas y carpetas con permisos propios | Grupo (quiénes) |
+|---|---|---|---|
+| Gestión documental | `/sites/Tovaku` | `ComentariosPDF`, `HistorialDocumental` | *Plataforma Usuarios* (todos los registrados) |
+| Cotizaciones | `/sites/Cotizaciones` | `Clientes`, `PlantillasCotizacion`, `Cotizaciones`, `CotizacionesEquipo` (Leer), carpeta `Ofertas` | *Cotizaciones Usuarios* (equipo de Cotizaciones) |
+| Centros de costo | `/sites/Administracion` | `CentrosCosto`, `GastosCC`, carpeta `Centros de costo` | *Plataforma Usuarios* |
+| Finanzas | `/sites/Administracion` | `FacturasCC`, `PagosCC`, `ConfigFinanzas`, y `Centros de costo/<CC>/Facturas emitidas` y `/Pagos` | *Finanzas Usuarios* (acceso de ConfigFinanzas) |
+
+- **Proteger** corta la herencia de esas listas y carpetas y deja el grupo de la aplicación (Colaborar), *Plataforma Administradores* (Editar) y los propietarios del sitio (Control total). Quien no está en el grupo deja de verlas en SharePoint. SharePoint le da a cada miembro "acceso limitado" al sitio, que sólo sirve para llegar a lo suyo.
+- Los **proyectos** se protegen como antes, en Gestión documental › ✓ ISO › *Permisos reales* (grupos `<COD> Visitas/Ingenieros/Jefes/Administradores`). El panel muestra cuáles faltan.
+- Al **guardar o quitar un usuario** (o cambiar una casilla de la **matriz de acceso** usuarios × proyectos), se ponen al día los grupos de las aplicaciones ya protegidas y de los proyectos que cambian. Al guardar el acceso en Finanzas, el grupo *Finanzas Usuarios* también.
+- El panel avisa quién sigue siendo **miembro o visitante de un sitio completo** (esas personas ven todo lo que no está protegido) y enlaza a los permisos del sitio para sacarlas a mano.
+- Límite: las carpetas de facturas y pagos de un centro de costo nuevo heredan las del centro hasta que se vuelva a pulsar *Volver a aplicar* en Finanzas.
+- La persona igual puede abrir en SharePoint lo que tiene asignado (la plataforma usa sus propios permisos). Para que no pudiera, haría falta un servidor intermedio; se descartó por ahora.
+
 ## ISO 9001: carpetas estándar, código de documentos y permisos reales
 
 Cubre la cláusula 7.5 (control de la información documentada). Todo se configura en **`/config/iso.js`** (`window.ABSOLUTE_ISO`); la lógica pura está en `sharepoint/iso.js` y `sharepoint/permisos.js` (pruebas: `node --test sharepoint/tests/iso.test.mjs sharepoint/tests/permisos.test.mjs`).
