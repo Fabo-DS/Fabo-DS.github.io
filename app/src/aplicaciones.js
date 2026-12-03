@@ -8,7 +8,8 @@
  *   href         dirección de la aplicación en el sitio (o https://... externa)
  *   icono        nombre de un icono de ICONOS_APP (mismo trazo que /compartido/iconos.js)
  *   soloAdmin    true = sólo la ven los administradores (rol de /sharepoint/roles.js)
- *   requiere     acceso que hace falta para verla ("cotizaciones" = asignado en Gestión de usuarios;
+ *   requiere     acceso que hace falta para verla ("centros" = jefe de proyecto o administrador;
+ *                "cotizaciones" = asignado en Gestión de usuarios;
  *                "finanzas" = administrador o en el acceso de Finanzas, lista ConfigFinanzas)
  *   etiqueta     texto pequeño opcional junto al título (p. ej. "Administración")
  *
@@ -32,12 +33,13 @@ export const APLICACIONES = [
     requiere: "cotizaciones",
   },
   {
-    // Por ahora la ven todos los usuarios (pedido de Ignacio, 2026-12-01).
+    // Sólo jefes de proyecto y administradores (pedido de Fabian, 2026-12-03).
     id: "centros-costo",
     titulo: "Centros de costo",
     descripcion: "Proyectos ganados: gastos, utilidad y carpetas de cada proyecto.",
     href: "/centros-costo/",
     icono: "centros",
+    requiere: "centros",
   },
   {
     // Sólo administradores y las personas con acceso a finanzas (pedido de Ignacio, 2026-12-02).

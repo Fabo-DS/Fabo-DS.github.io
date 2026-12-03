@@ -220,7 +220,9 @@ class SharePointStore {
     const name = this.cfg.commentsListName.replace(/'/g, "''");
     const r = await graph(`/sites/${siteId}/lists?$filter=displayName eq '${name}'&$select=id,displayName`, { interactive: false });
     if (!r.value?.length) {
-      const err = new Error(`No existe la lista "${this.cfg.commentsListName}" en el sitio.`);
+      // Graph sólo lista lo que el usuario puede ver: sin permiso en la lista, parece que no existiera.
+      const err = new Error(`No se encontró la lista "${this.cfg.commentsListName}" o no tienes permiso para verla. ` +
+        `Si eres administrador, créala; si no, pide al administrador que proteja "Gestión documental" en Gestión de usuarios › Acceso en SharePoint.`);
       err.code = "noList"; throw err;
     }
     this.listId = r.value[0].id;
@@ -1239,8 +1241,11 @@ async function sendReply(parent, text) {
   } catch (e) { failSave(e); }
 }
 
+const SIN_PERMISO_COMENTAR = "No tienes permiso para comentar (lista de comentarios en SharePoint). " +
+  "Pide al administrador que proteja \"Gestión documental\" en Gestión de usuarios › Acceso en SharePoint: así todos los usuarios registrados pueden comentar.";
 function failSave(e) {
   if (e.code === "missingColumns") return loadComments();
+  if (e.status === 403) return setStatus(SIN_PERMISO_COMENTAR, "err");
   setStatus((e.offline || e.noToken ? "Sin conexión o sesión caducada: " : "No se pudo guardar: ") + e.message, "err");
 }
 
