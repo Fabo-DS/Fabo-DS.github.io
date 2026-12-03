@@ -221,3 +221,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 #textDialog select{display:block;margin-top:6px;font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);min-height:36px}
 #textDialog textarea{border-width:2px;line-height:1.2;font-family:Helvetica,Arial,sans-serif;background:#fff}
 .btn.danger{color:#c92a2a;border-color:color-mix(in srgb,#c92a2a 40%,var(--line))}
+
+/* Deshacer / Rehacer */
+#histBtns .btn:disabled{opacity:.35;cursor:default;pointer-events:none}
+#histBtns .btn{-webkit-touch-callout:none;user-select:none}

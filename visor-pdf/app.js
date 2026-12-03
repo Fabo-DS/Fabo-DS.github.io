@@ -495,6 +495,7 @@ async function openPdf(data, doc) {
   state.pdf = await pdfjsLib.getDocument({ data }).promise;
   state.doc = doc;
   state.selected = null; state.replyTo = null;
+  if (hist.docId !== doc.id) histReset();
   $("emptyState").hidden = true;
   $("docName").innerHTML = `<span class="dn">${esc(doc.name)}</span>${doc.version ? `<span class="dv">v${esc(doc.version)}</span>` : ""}`;
   $("docName").title = doc.name + (doc.version ? ` · v${doc.version}` : "");
@@ -710,6 +711,7 @@ async function loadComments() {
   }
   sortComments(); renderList(); drawMarks();
   $("liveBadge").hidden = !state.doc || state.readOnly || !navigator.onLine;
+  paintUndo();
 }
 
 function offlineNotice(when) {
@@ -821,6 +823,7 @@ async function eraseInk(c) {
   try {
     await state.store.remove(c.id);
     state.comments = state.comments.filter((x) => x.id !== c.id);
+    histRemove(c.shape === "highlight" ? "borrar destacado" : "borrar trazo", [c]);
     renderList(); drawMarks(); live.notify();
   } catch (e) { failSave(e); }
 }
@@ -838,6 +841,7 @@ async function saveInk(p) {
   try {
     const saved = await state.store.add(draft);
     state.comments.push(saved);
+    histAdd(draft.shape === "text" ? "cuadro de texto" : draft.shape === "highlight" ? "destacado" : "trazo de lápiz", [saved]);
   } catch (e) { failSave(e); }
   state.savingInks = state.savingInks.filter((x) => x !== tmp);
   renderList(); drawMarks(); live.notify();
@@ -863,10 +867,13 @@ function inkHit(c, x, y, rect) {
 }
 async function eraseMany(ids) {
   if (!ids.size) return;
+  const done = [];
   for (const id of ids) {
-    try { await state.store.remove(id); state.comments = state.comments.filter((x) => x.id !== id); }
+    const c = state.comments.find((x) => x.id === id);
+    try { await state.store.remove(id); state.comments = state.comments.filter((x) => x.id !== id); if (c) done.push(c); }
     catch (e) { failSave(e); break; }
   }
+  histRemove(done.length === 1 ? "borrar con la goma" : `borrar ${done.length} marcas con la goma`, done);
   renderList(); drawMarks(); live.notify();
 }
 
@@ -1030,11 +1037,13 @@ $("textDialog").addEventListener("close", async () => {
     if (t.c && (v === "delete" || (v === "ok" && !text.trim()))) {
       await state.store.remove(t.c.id);
       state.comments = state.comments.filter((x) => x.id !== t.c.id);
+      histRemove("borrar cuadro de texto", [t.c]);
     } else if (v !== "ok" || !text.trim()) {
       return;
     } else if (t.c) {
       const patch = { text, color: t.color, fontSize };
       await state.store.update(t.c.id, patch);
+      histUpdate("editar cuadro de texto", t.c, patch);
       Object.assign(t.c, patch);
     } else {
       setAdding(false);
@@ -1177,6 +1186,7 @@ async function sendReply(parent, text) {
       version: state.doc.version || null, page: parent.page, status: "Abierto",
     });
     state.comments.push(saved);
+    histAdd("respuesta", [saved]);
     state.replyTo = null;
     renderList();
     live.notify();
@@ -1188,6 +1198,115 @@ function failSave(e) {
   setStatus((e.offline || e.noToken ? "Sin conexión o sesión caducada: " : "No se pudo guardar: ") + e.message, "err");
 }
 
+// ---------- Deshacer / Rehacer ----------
+// Guarda las últimas acciones sobre los comentarios y el rayado de este documento (trazos,
+// formas, cuadros de texto, borrados con la goma, ediciones y cambios de estado). Deshacer
+// aplica lo contrario en el mismo almacén (SharePoint, o la cola sin señal), así que lo que
+// queda guardado coincide con lo que se ve. Un borrado se deshace creando de nuevo el elemento
+// (en SharePoint recibe un id nuevo; las acciones siguientes se enlazan con ese id).
+const HIST_MAX = 30;
+const hist = { undo: [], redo: [], busy: false, docId: null, recs: new Map() };
+// Referencia compartida a un elemento: si se vuelve a crear con otro id, todas las acciones lo siguen.
+function histRec(id) {
+  let r = hist.recs.get(id);
+  if (!r) for (const x of hist.recs.values()) if (histId(x) === id || histId({ id }) === x.id) { r = x; break; }
+  if (!r) { r = { id }; hist.recs.set(id, r); }
+  return r;
+}
+function histSetId(r, id) { hist.recs.delete(r.id); r.id = id; hist.recs.set(id, r); }
+// id local de la cola sin señal que ya se envió: se usa el id real de SharePoint.
+const histId = (r) => (isLocalId(r.id) && outbox.ids()[r.id]) || r.id;
+const histItem = (c) => {
+  const { id, author, created, modified, pending, ...data } = c;
+  return { r: histRec(id), parent: c.parentId ? histRec(c.parentId) : null, data: JSON.parse(JSON.stringify(data)) };
+};
+function histReset() {
+  hist.undo = []; hist.redo = []; hist.recs = new Map(); hist.docId = state.doc?.id || null;
+  paintUndo();
+}
+// Registra una acción ya hecha. e = { kind: "add"|"remove", label, items } o { kind: "update", label, r, before, after }.
+function histPush(e) {
+  if (!state.doc) return;
+  if (hist.docId !== state.doc.id) histReset();
+  hist.undo.push(e);
+  if (hist.undo.length > HIST_MAX) hist.undo.shift();
+  hist.redo = [];
+  paintUndo();
+}
+const histAdd = (label, list) => histPush({ kind: "add", label, items: list.map(histItem) });
+const histRemove = (label, list) => list.length && histPush({ kind: "remove", label, items: list.map(histItem) });
+function histUpdate(label, c, after) {
+  const before = {};
+  for (const k of Object.keys(after)) before[k] = c[k] ?? null;
+  histPush({ kind: "update", label, r: histRec(c.id), before, after: { ...after } });
+}
+const gone404 = (e) => e?.status === 404;
+async function histCreate(items) {
+  for (const it of items) {   // en orden: el comentario original antes que sus respuestas
+    const data = { ...it.data, text: it.data.text ?? "", parentId: it.parent ? histId(it.parent) : null };
+    const saved = await state.store.add(data);
+    if (data.status && data.status !== "Abierto" && data.status !== saved.status) {
+      await state.store.update(saved.id, { status: data.status }); saved.status = data.status;
+    }
+    histSetId(it.r, saved.id);
+    state.comments.push(saved);
+  }
+}
+async function histDelete(items) {
+  for (const it of [...items].reverse()) {   // primero las respuestas
+    const id = histId(it.r);
+    try { await state.store.remove(id); } catch (e) { if (!gone404(e)) throw e; }
+    state.comments = state.comments.filter((x) => x.id !== id && x.id !== it.r.id);
+  }
+}
+async function histPatch(r, patch) {
+  const id = histId(r);
+  const c = state.comments.find((x) => x.id === id || x.id === r.id);
+  // El trazo guarda color y tamaño juntos: se envían ambos para no perder uno.
+  const full = "color" in patch || "fontSize" in patch ? { color: c?.color ?? null, fontSize: c?.fontSize ?? null, ...patch } : patch;
+  await state.store.update(id, full);
+  if (c) Object.assign(c, patch);
+}
+async function histRun(back) {
+  if (hist.busy || state.drawing || state.savingInks.length || state.readOnly) return;
+  if (hist.docId !== state.doc?.id) histReset();
+  const from = back ? hist.undo : hist.redo, to = back ? hist.redo : hist.undo;
+  const e = from.pop(); if (!e) return;
+  hist.busy = true; paintUndo();
+  try {
+    if (e.kind === "update") await histPatch(e.r, back ? e.before : e.after);
+    else if ((e.kind === "add") === back) await histDelete(e.items);
+    else await histCreate(e.items);
+    to.push(e);
+    setStatus(`${back ? "Deshecho" : "Rehecho"}: ${e.label}.`);
+    setTimeout(() => { if ($("status").textContent.startsWith(back ? "Deshecho" : "Rehecho")) setStatus(""); }, 2500);
+  } catch (err) {
+    if (gone404(err)) setStatus(`No se pudo ${back ? "deshacer" : "rehacer"} “${e.label}”: otra persona ya lo borró.`, "info");
+    else { from.push(e); failSave(err); }
+  } finally {
+    hist.busy = false;
+    sortComments(); renderList(); drawMarks(); live.notify(); paintUndo();
+  }
+}
+function paintUndo() {
+  const u = $("undoBtn"), r = $("redoBtn"); if (!u) return;
+  const same = hist.docId === state.doc?.id;
+  const last = same && hist.undo[hist.undo.length - 1], next = same && hist.redo[hist.redo.length - 1];
+  u.disabled = !last || hist.busy || state.readOnly;
+  r.disabled = !next || hist.busy || state.readOnly;
+  u.title = last ? `Deshacer: ${last.label} (Ctrl+Z)` : "Deshacer (Ctrl+Z)";
+  r.title = next ? `Rehacer: ${next.label} (Ctrl+Y)` : "Rehacer (Ctrl+Y)";
+}
+$("undoBtn").onclick = () => histRun(true);
+$("redoBtn").onclick = () => histRun(false);
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.target.closest?.("input,textarea,select,[contenteditable]") || document.querySelector("dialog[open]")) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && !e.shiftKey) { e.preventDefault(); histRun(true); }
+  else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); histRun(false); }
+});
+
 async function onAction(act, c) {
   if (!c) return;
   try {
@@ -1195,16 +1314,19 @@ async function onAction(act, c) {
     if (act === "cancel-reply") { state.replyTo = null; renderList(); return; }
     if (act === "toggle") {
       const status = c.status === "Resuelto" ? "Abierto" : "Resuelto";
-      await state.store.update(c.id, { status }); c.status = status;
+      await state.store.update(c.id, { status }); histUpdate(status === "Resuelto" ? "marcar resuelto" : "reabrir comentario", c, { status }); c.status = status;
     } else if (act === "edit") {
       const text = prompt("Editar comentario", c.text);
       if (text == null || !text.trim()) return;
-      await state.store.update(c.id, { text: text.trim() }); c.text = text.trim();
+      await state.store.update(c.id, { text: text.trim() }); histUpdate("editar comentario", c, { text: text.trim() }); c.text = text.trim();
     } else if (act === "del") {
       const replies = c.parentId ? [] : repliesOf(c);
       if (!confirm(replies.length ? `¿Eliminar este comentario y ${replies.length === 1 ? "su respuesta" : `sus ${replies.length} respuestas`}?` : "¿Eliminar este comentario?")) return;
-      for (const r of replies) await state.store.remove(r.id);
-      await state.store.remove(c.id);
+      const removed = [];
+      try {
+        for (const r of replies) { await state.store.remove(r.id); removed.push(r); }
+        await state.store.remove(c.id); removed.unshift(c);
+      } finally { histRemove("eliminar comentario", removed); }
       const gone = new Set([c.id, ...replies.map((r) => r.id)]);
       state.comments = state.comments.filter((x) => !gone.has(x.id));
     }
@@ -1399,6 +1521,7 @@ $("commentDialog").addEventListener("close", async () => {
   try {
     const saved = await state.store.add(draft);
     state.comments.push(saved);
+    histAdd(draft.shape && draft.shape !== "pin" ? SHAPES[draft.shape] : "comentario", [saved]);
     sortComments();
     select(saved.id, false);
     live.notify();
