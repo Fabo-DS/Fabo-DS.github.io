@@ -43,7 +43,7 @@ const state = {
   // Cotizaciones: status "cargando" | "ok" | "missing" | "error"
   cot: { store: null, status: "cargando", error: "", equipo: [], clientes: [] },
   // Acceso en SharePoint: estado de cada aplicación y proyecto, y correos con acceso a Finanzas.
-  acc: { sp: null, fin: null, accesoFin: [], apps: {}, proys: {}, sitios: null },
+  acc: { sp: null, fin: null, accesoFin: [], apps: {}, proys: {}, sitios: null, msgs: {}, confirmar: null, ocupado: null },
 };
 
 function toast(msg) {
@@ -280,6 +280,8 @@ async function cargarAcceso() {
     ...state.projects.map(async (p) => { a.proys[p.codigo] = await a.sp.proyectoProtegido(p); }),
   ]);
   renderAcceso();
+  const pendiente = leerPendiente();
+  if (pendiente && a.apps[pendiente] && !a.apps[pendiente].error) await protegerApp(pendiente);
   const proySitios = [];
   for (const p of state.projects) {
     try { const url = await a.sp.urlProyecto?.(p); if (url && !proySitios.some((s) => s.url === url)) proySitios.push({ url, sitio: new URL(url).pathname, apps: ["Proyectos"] }); } catch {}
@@ -299,8 +301,16 @@ function renderAcceso() {
       : !e.sinProteger.length ? `<span class="ok">✓ Protegida</span>${e.faltan.length ? `<div class="muted">Aún no existen: ${esc(e.faltan.join(", "))}</div>` : ""}`
       : e.protegidas ? `<span class="pend">Falta proteger: ${esc(e.sinProteger.join(", "))}</span>`
       : `<span class="pend">Sin proteger: hoy la ve todo el sitio</span>`;
-    const btn = e && !e.error && e.existen ? `<button class="btn sm${e.sinProteger.length ? " primary" : ""}" type="button" data-proteger="${esc(app.id)}">${e.sinProteger.length ? "Proteger" : "Volver a aplicar"}</button>` : "";
-    return `<tr><td><b>${esc(app.nombre)}</b><div class="muted">${esc(app.texto)} <span class="nowrap">(${esc(app.sitio)})</span></div></td>
+    // Dos toques (sin confirm(), que algunos celulares bloquean): el primero explica, el segundo aplica.
+    const conf = a.confirmar === app.id, ocup = a.ocupado === app.id;
+    const txtBtn = ocup ? "Aplicando…" : conf ? "Confirmar" : e?.sinProteger.length ? "Proteger" : "Volver a aplicar";
+    const btn = e && !e.error && e.existen ? `<button class="btn sm${e.sinProteger.length || conf ? " primary" : ""}" type="button" data-proteger="${esc(app.id)}"${ocup ? " disabled" : ""}>${txtBtn}</button>` +
+      (conf ? ` <button class="btn sm" type="button" data-cancelar="${esc(app.id)}">Cancelar</button>` : "") : "";
+    const quienes = app.miembros === "todos" ? "todos los usuarios registrados" : `${plural(m.usuarios.length, "persona")} con acceso a ${app.nombre}`;
+    const aviso = conf ? `<div class="note">Sus listas y carpetas dejan de heredar los permisos del sitio. Quedan: ${esc(quienes)}, los administradores (Editar) y los propietarios del sitio. Quien no esté deja de verlas en SharePoint. Pulsa <b>Confirmar</b>.</div>` : "";
+    const ms = a.msgs[app.id];
+    const msg = ms ? `<div class="note${ms.err ? " err" : ""}" role="status">${esc(ms.txt)}</div>` : "";
+    return `<tr><td><b>${esc(app.nombre)}</b><div class="muted">${esc(app.texto)} <span class="nowrap">(${esc(app.sitio)})</span></div>${aviso}${msg}</td>
       <td>${esc(n)}</td><td>${est}</td><td class="acc-btn">${btn}</td></tr>`;
   }).join("");
   $("accProys").innerHTML = state.projects.length ? state.projects.map((p) => {
@@ -327,21 +337,41 @@ function renderAcceso() {
   $("accesoResumen").textContent = apps.length < a.sp.apps.length ? "" : pend ? `· ${plural(pend, "pendiente")}` : "· todo protegido";
 }
 
+// Si SharePoint pide volver a iniciar sesión (redirección), al volver se termina lo que se estaba protegiendo.
+const CLAVE_PROTEGER = "usuarios.protegerPendiente";
+const guardarPendiente = (id) => { try { id ? sessionStorage.setItem(CLAVE_PROTEGER, id) : sessionStorage.removeItem(CLAVE_PROTEGER); } catch {} };
+const leerPendiente = () => { try { return sessionStorage.getItem(CLAVE_PROTEGER); } catch { return null; } };
+
 async function accesoClick(e) {
+  const c = e.target.closest("[data-cancelar]");
+  if (c) { state.acc.confirmar = null; renderAcceso(); return; }
   const b = e.target.closest("[data-proteger]");
   if (!b) return;
-  const app = state.acc.sp.apps.find((x) => x.id === b.dataset.proteger), msg = $("accMsg");
-  const m = miembrosApp(app, datosAcceso());
-  const quienes = app.miembros === "todos" ? "todos los usuarios registrados" : `${plural(m.usuarios.length, "persona")} con acceso a ${app.nombre}`;
-  if (!confirm(`¿Proteger ${app.nombre} en SharePoint (${app.sitio})?\n\n• Sus listas y carpetas dejan de heredar los permisos del sitio.\n• Quedan: ${quienes}, los administradores (Editar) y los propietarios del sitio (Control total).\n• Quien no esté aquí deja de verlas en SharePoint.\n\nSe puede deshacer en SharePoint (Configuración de la lista › Permisos › Eliminar permisos únicos).`)) return;
-  b.disabled = true; msg.className = "note"; msg.textContent = `Protegiendo ${app.nombre}…`;
+  const id = b.dataset.proteger;
+  if (state.acc.confirmar !== id) { state.acc.confirmar = id; delete state.acc.msgs[id]; renderAcceso(); return; }
+  state.acc.confirmar = null;
+  await protegerApp(id);
+}
+
+async function protegerApp(id) {
+  const a = state.acc, app = a.sp.apps.find((x) => x.id === id);
+  if (!app) return;
+  a.ocupado = id; a.msgs[id] = { txt: `Protegiendo ${app.nombre}… (puede tardar un minuto)` };
+  renderAcceso();
+  guardarPendiente(id);
   try {
     if (app.miembros === "finanzas") await cargarAccesoFin();
-    const r = await state.acc.sp.proteger(app, datosAcceso());
-    msg.textContent = `✓ ${app.nombre} protegida: ${r.aplicadas.join(", ") || "nada que aplicar"}.${r.faltan.length ? ` Aún no existen: ${r.faltan.join(", ")} (vuelve a pulsar cuando se creen).` : ""}`;
-    state.acc.apps[app.id] = await state.acc.sp.estado(app);
+    const r = await a.sp.proteger(app, datosAcceso());
+    a.msgs[id] = { txt: `✓ ${app.nombre} protegida: ${r.aplicadas.join(", ") || "nada que aplicar"}.${r.faltan.length ? ` Aún no existen: ${r.faltan.join(", ")} (vuelve a pulsar cuando se creen).` : ""}` };
+    a.apps[id] = await a.sp.estado(app);
+  } catch (err) {
+    console.error(err);
+    a.msgs[id] = { txt: `No se pudo proteger: ${err.message}`, err: true };
+  } finally {
+    guardarPendiente(null);
+    a.ocupado = null;
     renderAcceso();
-  } catch (err) { msg.className = "note err"; msg.textContent = err.message; b.disabled = false; }
+  }
 }
 
 // Tras guardar o quitar un usuario: grupos de las aplicaciones protegidas y de los proyectos que cambian.

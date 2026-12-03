@@ -164,13 +164,15 @@ export class AccesoSharePoint {
     const s = app.subcarpetasCentros;
     if (!s) return [];
     const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
+    // Graph no acepta dos rutas con ":" seguidas (/sites/host:/sitio:/drive/root:/carpeta:), por eso primero el id del sitio.
+    const { id: sitioId } = await this.graph(`/sites/${app.host}:${app.sitio}?$select=id`);
     let centros;
-    try { centros = await this.graph(`/sites/${app.host}:${app.sitio}:/drive/root:/${enc(s.base)}:/children?$select=name,folder&$top=999`); }
+    try { centros = await this.graph(`/sites/${sitioId}/drive/root:/${enc(s.base)}:/children?$select=name,folder&$top=999`); }
     catch (e) { if (e.status === 404) return []; throw e; }
     const out = [];
     for (const cc of (centros.value || []).filter((x) => x.folder)) {
       let hijos;
-      try { hijos = await this.graph(`/sites/${app.host}:${app.sitio}:/drive/root:/${enc(`${s.base}/${cc.name}`)}:/children?$select=name,folder&$top=999`); }
+      try { hijos = await this.graph(`/sites/${sitioId}/drive/root:/${enc(`${s.base}/${cc.name}`)}:/children?$select=name,folder&$top=999`); }
       catch (e) { if (e.status === 404) continue; throw e; }
       for (const h of (hijos.value || []).filter((x) => x.folder && s.nombres.some((n) => n.toLowerCase() === x.name.toLowerCase()))) {
         out.push({ tipo: "carpeta", nombre: `${s.base}/${cc.name}/${h.name}`,
