@@ -593,7 +593,7 @@ function setZoom(s, anchor) {
 
 // Pellizco (tablet/celular) y Ctrl+rueda o pellizco del trackpad (PC) sobre el documento:
 // zoom del PDF, no de la página. Fuera del visor (barra, cabecera) el navegador hace su zoom.
-// Dos dedos = zoom y desplazamiento; un dedo o el lápiz siguen dibujando.
+// Dos dedos = zoom y desplazamiento (con o sin herramienta); un dedo o el lápiz dibujan si hay herramienta.
 (function setupPinchZoom() {
   const viewer = $("viewer"), host = $("pages");
   let wheelK = 1, wheelAt = null, wheelRaf = 0;
@@ -615,22 +615,57 @@ function setZoom(s, anchor) {
     if (touchIds.size >= 2) { state.cancelDraw?.(); e.stopPropagation(); }
   }, true);
   for (const t of ["pointerup", "pointercancel"]) viewer.addEventListener(t, (e) => touchIds.delete(e.pointerId), true);
-  // Dos dedos: pellizco = zoom y arrastrar = desplazar, a la vez. El punto del documento que quedó
-  // bajo los dedos al empezar los sigue (escala con transform y desplazamiento real del visor).
-  let pinch = null;
+  // El visor maneja todos los toques sobre el documento (touch-action: none en styles.css):
+  // si el navegador empezara su propio desplazamiento con el primer dedo, el gesto de dos dedos
+  // ya no se podría tomar y no haría nada.
+  // - Un dedo sin herramienta: desplaza, con inercia al soltar. Con herramienta: dibuja.
+  // - Dos dedos: pellizco = zoom y arrastrar = desplazar, a la vez. El punto del documento que
+  //   quedó bajo los dedos al empezar los sigue (escala con transform y desplazamiento real).
+  let pinch = null, pan = null, fling = 0;
   const mid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
   const gap = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+  const stopFling = () => { if (fling) { cancelAnimationFrame(fling); fling = 0; } };
+  const startPan = (p) => { pan = { last: p, t: performance.now(), vx: 0, vy: 0 }; };
+  const movePan = (p) => {
+    const dx = p.x - pan.last.x, dy = p.y - pan.last.y, now = performance.now(), dt = Math.max(1, now - pan.t);
+    viewer.scrollLeft -= dx; viewer.scrollTop -= dy;
+    // velocidad suavizada en px/ms para la inercia
+    pan.vx = 0.8 * (dx / dt) + 0.2 * pan.vx; pan.vy = 0.8 * (dy / dt) + 0.2 * pan.vy;
+    pan.last = p; pan.t = now;
+  };
+  const endPan = () => {
+    if (!pan) return;
+    let { vx, vy } = pan; const quieto = performance.now() - pan.t > 80; pan = null;
+    if (quieto || Math.hypot(vx, vy) < 0.15) return;
+    let prev = performance.now();
+    const step = (now) => {
+      const dt = Math.min(32, now - prev); prev = now;
+      viewer.scrollLeft -= vx * dt; viewer.scrollTop -= vy * dt;
+      const f = Math.pow(0.995, dt); vx *= f; vy *= f;
+      fling = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+    };
+    fling = requestAnimationFrame(step);
+  };
+  const pt = (t) => ({ x: t.clientX, y: t.clientY });
   viewer.addEventListener("touchstart", (e) => {
-    if (e.touches.length !== 2 || !state.pdf) return;
+    stopFling();
+    if (!state.pdf) return;
+    if (e.touches.length === 1) {
+      if (!state.adding && !pinch) startPan(pt(e.touches[0]));
+      return;
+    }
+    if (e.touches.length !== 2) return;
+    pan = null;
     state.cancelDraw?.();        // el primer dedo pudo empezar un trazo: se descarta
     const m = mid(e.touches), hr = host.getBoundingClientRect();
     pinch = { d0: gap(e.touches), last: m, k: 1, ox: m.x - hr.left, oy: m.y - hr.top };
     host.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
   }, { passive: false });
   viewer.addEventListener("touchmove", (e) => {
+    if (pan && e.touches.length === 1) { if (e.cancelable) e.preventDefault(); movePan(pt(e.touches[0])); return; }
     if (!pinch || e.touches.length !== 2) return;
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     const m = mid(e.touches);
     viewer.scrollLeft -= m.x - pinch.last.x;
     viewer.scrollTop -= m.y - pinch.last.y;
@@ -638,16 +673,20 @@ function setZoom(s, anchor) {
     const lim = Math.min(4, Math.max(0.3, state.scale * gap(e.touches) / pinch.d0)) / state.scale;
     if (Math.abs(lim - pinch.k) > 0.002) { pinch.k = lim; host.style.transform = `scale(${lim})`; }
   }, { passive: false });
-  const endPinch = (e) => {
+  const endTouch = (e) => {
+    if (pan && e.touches.length === 0) { endPan(); return; }
     if (!pinch || e.touches.length >= 2) return;
     const { k, ox, oy } = pinch; pinch = null;
     host.style.transform = ""; host.style.transformOrigin = "";
     // Ancla: donde quedó en pantalla el punto del documento que estaba bajo los dedos.
     const hr = host.getBoundingClientRect();
     if (Math.abs(k - 1) > 0.002) setZoom(state.scale * k, { x: hr.left + ox, y: hr.top + oy });
+    // Queda un dedo y no hay herramienta: sigue desplazando con ese dedo.
+    if (e.touches.length === 1 && !state.adding) startPan(pt(e.touches[0]));
   };
-  viewer.addEventListener("touchend", endPinch);
-  viewer.addEventListener("touchcancel", endPinch);
+  viewer.addEventListener("touchend", endTouch);
+  viewer.addEventListener("touchcancel", endTouch);
+  viewer.addEventListener("wheel", stopFling, { passive: true });
   // Safari (iPad/Mac): evita su zoom de página sobre el documento.
   for (const t of ["gesturestart", "gesturechange"]) viewer.addEventListener(t, (e) => e.preventDefault());
 })();
