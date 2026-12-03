@@ -593,7 +593,7 @@ function setZoom(s, anchor) {
 
 // Pellizco (tablet/celular) y Ctrl+rueda o pellizco del trackpad (PC) sobre el documento:
 // zoom del PDF, no de la página. Fuera del visor (barra, cabecera) el navegador hace su zoom.
-// Dos dedos = zoom; un dedo o el lápiz siguen dibujando.
+// Dos dedos = zoom y desplazamiento; un dedo o el lápiz siguen dibujando.
 (function setupPinchZoom() {
   const viewer = $("viewer"), host = $("pages");
   let wheelK = 1, wheelAt = null, wheelRaf = 0;
@@ -615,6 +615,8 @@ function setZoom(s, anchor) {
     if (touchIds.size >= 2) { state.cancelDraw?.(); e.stopPropagation(); }
   }, true);
   for (const t of ["pointerup", "pointercancel"]) viewer.addEventListener(t, (e) => touchIds.delete(e.pointerId), true);
+  // Dos dedos: pellizco = zoom y arrastrar = desplazar, a la vez. El punto del documento que quedó
+  // bajo los dedos al empezar los sigue (escala con transform y desplazamiento real del visor).
   let pinch = null;
   const mid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
   const gap = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
@@ -622,22 +624,27 @@ function setZoom(s, anchor) {
     if (e.touches.length !== 2 || !state.pdf) return;
     state.cancelDraw?.();        // el primer dedo pudo empezar un trazo: se descarta
     const m = mid(e.touches), hr = host.getBoundingClientRect();
-    pinch = { d0: gap(e.touches), m, k: 1 };
-    host.style.transformOrigin = `${m.x - hr.left}px ${m.y - hr.top}px`;
+    pinch = { d0: gap(e.touches), last: m, k: 1, ox: m.x - hr.left, oy: m.y - hr.top };
+    host.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
     e.preventDefault();
   }, { passive: false });
   viewer.addEventListener("touchmove", (e) => {
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
+    const m = mid(e.touches);
+    viewer.scrollLeft -= m.x - pinch.last.x;
+    viewer.scrollTop -= m.y - pinch.last.y;
+    pinch.last = m;
     const lim = Math.min(4, Math.max(0.3, state.scale * gap(e.touches) / pinch.d0)) / state.scale;
-    pinch.k = lim; pinch.m = mid(e.touches);
-    host.style.transform = `scale(${lim})`;
+    if (Math.abs(lim - pinch.k) > 0.002) { pinch.k = lim; host.style.transform = `scale(${lim})`; }
   }, { passive: false });
   const endPinch = (e) => {
     if (!pinch || e.touches.length >= 2) return;
-    const { k, m } = pinch; pinch = null;
+    const { k, ox, oy } = pinch; pinch = null;
     host.style.transform = ""; host.style.transformOrigin = "";
-    setZoom(state.scale * k, m);
+    // Ancla: donde quedó en pantalla el punto del documento que estaba bajo los dedos.
+    const hr = host.getBoundingClientRect();
+    if (Math.abs(k - 1) > 0.002) setZoom(state.scale * k, { x: hr.left + ox, y: hr.top + oy });
   };
   viewer.addEventListener("touchend", endPinch);
   viewer.addEventListener("touchcancel", endPinch);
@@ -1379,7 +1386,7 @@ function onPagePointerDown(ev) {
       }
     };
     const end = () => {
-      state.drawing = false;
+      state.drawing = false; state.cancelDraw = null;
       state.erasedAt = Date.now();   // evita que el clic al soltar abra "¿Borrar este trazo?"
       div.removeEventListener("pointermove", rub); div.removeEventListener("pointerup", end); div.removeEventListener("pointercancel", end);
       eraseMany(gone);
@@ -1387,6 +1394,13 @@ function onPagePointerDown(ev) {
     rub(ev);
     safe(() => div.setPointerCapture(ev.pointerId));
     div.addEventListener("pointermove", rub); div.addEventListener("pointerup", end); div.addEventListener("pointercancel", end);
+    // Un segundo dedo (zoom o desplazamiento) anula lo que el primero iba a borrar.
+    if (!penEraser) state.cancelDraw = () => {
+      state.cancelDraw = null; state.drawing = false;
+      div.removeEventListener("pointermove", rub); div.removeEventListener("pointerup", end); div.removeEventListener("pointercancel", end);
+      for (const id of gone) div.querySelector(`.inkmark[data-id="${CSS.escape(id)}"]`)?.classList.remove("erasing");
+      gone.clear();
+    };
     return;
   }
   const x0 = fx(ev.clientX), y0 = fy(ev.clientY);
