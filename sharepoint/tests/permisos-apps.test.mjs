@@ -78,6 +78,9 @@ test("proteger Finanzas: listas existentes, y facturas/pagos de cada centro de c
   ]), grupos: new Map(), aplicado: [] };
   const graph = async (url) => {
     if (url.endsWith("/drive?$select=webUrl")) return { webUrl: "https://h.sharepoint.com/sites/Administracion/Shared%20Documents" };
+    if (url === "/sites/h.sharepoint.com:/sites/Administracion?$select=id") return { id: "sitio-adm" };
+    // Nunca dos rutas con ":" seguidas: Graph responde "Resource not found for the segment 'root:'".
+    assert.ok(!/:\/drive\/root:/.test(url.replace("/sites/sitio-adm/", "")), url);
     if (url.includes("Centros%20de%20costo%2FCC-1") || url.includes("Centros%20de%20costo/CC-1")) return { value: [{ name: "Facturas emitidas", folder: {} }, { name: "Pagos", folder: {} }, { name: "Gastos", folder: {} }] };
     if (url.includes("Centros%20de%20costo:")) return { value: [{ name: "CC-1 - Uno", folder: {} }, { name: "suelto.pdf" }] };
     throw Object.assign(new Error("no"), { status: 404 });
