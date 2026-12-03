@@ -30,9 +30,16 @@ test("miembrosApp: cotizaciones = equipo con rol que cotiza; administradores apa
 test("miembrosApp: finanzas = acceso de ConfigFinanzas; todos = registrados", () => {
   const f = miembrosApp(app("finanzas"), { users: USERS, accesoFin: ["Conta@x.cl", "ana@x.cl"], adminsCfg: [] });
   assert.deepEqual(f.usuarios, ["conta@x.cl"]);
-  const t = miembrosApp(app("centros"), { users: USERS, adminsCfg: ["fijo@x.cl"] });
+  const t = miembrosApp(app("documental"), { users: USERS, adminsCfg: ["fijo@x.cl"] });
   assert.deepEqual(t.usuarios, ["ana@x.cl", "fijo@x.cl", "ing@x.cl", "jefe@x.cl", "vis@x.cl"]);
   assert.deepEqual(t.administradores, ["ana@x.cl", "fijo@x.cl"]);
+});
+
+test("miembrosApp: centros de costo = sólo jefes de proyecto (+ administradores en su grupo)", () => {
+  assert.equal(app("centros").grupos.usuarios, "Centros Usuarios");
+  const c = miembrosApp(app("centros"), { users: USERS, adminsCfg: ["fijo@x.cl"] });
+  assert.deepEqual(c.usuarios, ["jefe@x.cl"]); // el ingeniero y la visita no entran
+  assert.deepEqual(c.administradores, ["ana@x.cl", "fijo@x.cl"]);
 });
 
 test("planApp: grupo de la app con su nivel y administradores con Editar", () => {

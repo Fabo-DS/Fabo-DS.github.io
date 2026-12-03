@@ -65,10 +65,11 @@ export function definirApps({
       carpetas: [{ ruta: cot.carpetaDocumentos || "Ofertas", nivel: "Colaborar" }],
     },
     {
-      id: "centros", nombre: "Centros de costo", miembros: "todos",
-      texto: "Proyectos ganados, gastos y sus respaldos.",
+      // Sólo jefes de proyecto (+ administradores), pedido de Fabian 2026-12-03: grupo propio, no "Plataforma Usuarios".
+      id: "centros", nombre: "Centros de costo", miembros: "jefes",
+      texto: "Proyectos ganados, gastos y sus respaldos. Sólo jefes de proyecto y administradores.",
       host, sitio: admin.sitio,
-      grupos: { usuarios: g.usuarios, administradores: g.administradores },
+      grupos: { usuarios: "Centros Usuarios", administradores: g.administradores },
       listas: [
         { nombre: cl.centros || "CentrosCosto", nivel: "Colaborar" },
         { nombre: cl.gastos || "GastosCC", nivel: "Colaborar" },
@@ -103,6 +104,8 @@ export function miembrosApp(app, { users = [], equipoCot = [], accesoFin = [], a
   if (app.miembros === "cotizaciones") {
     const equipo = new Set(equipoCot.map((e) => normEmail(e.correo)).filter(Boolean));
     usuarios = users.filter((u) => ROLES_COTIZAN.includes(normalizeRole(u.rol)) && equipo.has(normEmail(u.correo))).map((u) => normEmail(u.correo));
+  } else if (app.miembros === "jefes") {
+    usuarios = users.filter((u) => normalizeRole(u.rol) === ROLES.JEFE).map((u) => normEmail(u.correo)).filter(Boolean);
   } else if (app.miembros === "finanzas") {
     usuarios = (accesoFin || []).map(normEmail).filter(Boolean);
   } else usuarios = base.usuarios;

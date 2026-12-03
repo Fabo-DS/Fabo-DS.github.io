@@ -8,7 +8,7 @@
 // Modo demo: ?demo=1 (datos simulados, nada se guarda).
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary } from "/sharepoint/graph.js";
-import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail } from "/sharepoint/roles.js";
+import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail, puedeCentrosCosto } from "/sharepoint/roles.js";
 import { libroExcel, descargar } from "/compartido/excel.js";
 import {
   centrosConfig, CentrosStore, MockCentrosStore, ESTADOS_CC, CATEGORIAS_GASTO, convertirGasto, validarGasto, resumenCentro, tablero,
@@ -650,10 +650,17 @@ async function main() {
   const [who, estado] = await Promise.all([state.roles.whoAmI(state.account).catch(() => null), state.store.estado()]);
   state.me = { email: state.account.email, name: who?.user?.name || state.account.name || state.account.email, role: who?.user?.role };
   state.usuarios = (who?.users || []).map((u) => ({ correo: normEmail(u.correo), nombre: u.nombre || u.correo }));
+  // Sólo jefes de proyecto y administradores (pedido de Fabian, 2026-12-03). Sin rol leído, no se muestra nada.
+  if (!puedeCentrosCosto(state.me)) {
+    $("sub").textContent = "Sin acceso";
+    $("view").innerHTML = `<div class="empty">Centros de costo es sólo para jefes de proyecto y administradores.
+      ${who ? "" : "No se pudo leer tu rol; revisa la conexión y vuelve a intentar. "}<a href="/plataforma/">Volver al portal</a></div>`;
+    return;
+  }
   // Sólo un administrador ve (y puede usar) el aviso para copiar los datos del sitio anterior.
   if (state.me.role === "Administrador") state.migracion = await state.store.pendientesMigracion();
   renderSetup(estado);
-  // Por ahora (pedido de Ignacio, 2026-12-01) todos los usuarios de la plataforma ven la utilidad y registran gastos.
+  // Jefes de proyecto y administradores ven la utilidad y registran gastos.
   try {
     const [centros, cots, gastos] = await Promise.all([
       estado.centros === "ok" ? state.store.centros() : [],
