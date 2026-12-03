@@ -556,7 +556,8 @@ function renderSetup(estado) {
   if (estado.gastos === "missing" && !migrando) partes.push(`<div class="setup-row"><div><b>Primera vez: falta la lista de gastos.</b> Se crea <b>${esc(cfg.listas.gastos)}</b> en ${esc(state.store.location)} (hace falta ser propietario del sitio).</div>
       <button class="btn primary" type="button" data-setup="gastos">Crear lista</button></div>`);
   for (const x of state.store.columnasFaltan()) partes.push(`<div class="setup-row err">A la lista <b>${esc(x.lista)}</b> le faltan columnas (${x.columnas.map(esc).join(", ")}) y no pude crearlas. Un propietario del sitio debe entrar a esta página para que se creen solas.</div>`);
-  for (const k of ["centros", "gastos", "cotizaciones"]) if (estado[k] === "error" && !(migrando && k !== "cotizaciones")) partes.push(`<div class="setup-row err">No se pudo leer la lista ${esc(cfg.listas[k])}: ${esc(state.store.error(k))}</div>`);
+  // Cotizaciones sólo da el enlace a la oferta: quien no tiene acceso a Cotizaciones (lista protegida) no ve un error.
+  for (const k of ["centros", "gastos", "cotizaciones"]) if (estado[k] === "error" && !(migrando && k !== "cotizaciones") && !(k === "cotizaciones" && state.me?.role !== "Administrador")) partes.push(`<div class="setup-row err">No se pudo leer la lista ${esc(cfg.listas[k])}: ${esc(state.store.error(k))}</div>`);
   if (state.migracion) {
     const m = state.migracion;
     partes.push(`<div class="setup-row"><div><b>Los centros de costo ahora se guardan en el sitio de administración</b> (${esc(state.store.location)}), que es más privado.

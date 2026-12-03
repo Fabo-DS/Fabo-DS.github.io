@@ -248,6 +248,34 @@ export class SharePointPermissions {
     return done;
   }
 
+  // ¿La lista existe y tiene permisos propios? null = no existe.
+  async listaUnica(title) {
+    try {
+      const r = await this._fetch(`web/lists/getbytitle('${encodeURIComponent(title.replace(/'/g, "''"))}')?$select=HasUniqueRoleAssignments`);
+      return !!r.HasUniqueRoleAssignments;
+    } catch (e) { if (e.status === 404 || /no existe|does not exist|not found/i.test(e.message)) return null; throw e; }
+  }
+
+  // Lo mismo para una carpeta (ruta relativa al servidor). null = no existe.
+  async carpetaUnica(serverRelUrl) {
+    try {
+      const r = await this._fetch(`${this._item(serverRelUrl)}?$select=HasUniqueRoleAssignments`);
+      return !!r.HasUniqueRoleAssignments;
+    } catch (e) { if (e.status === 404 || /no existe|does not exist|not found|no se encuentra/i.test(e.message)) return null; throw e; }
+  }
+
+  // Personas que son miembros o visitantes del sitio completo (ven todo lo que no tiene permisos propios).
+  async miembrosDelSitio() {
+    const out = [];
+    for (const g of ["AssociatedMemberGroup", "AssociatedVisitorGroup"]) {
+      try {
+        const grp = await this._fetch(`web/${g}?$select=Id,Title`);
+        if (grp?.Id) out.push(...(await this.groupMembers(grp.Id)).filter((u) => u.email).map((u) => ({ ...u, grupo: grp.Title })));
+      } catch (e) { if (e.status !== 404) throw e; }
+    }
+    return out;
+  }
+
   async _applyOn(base, assignments) {
     const owner = await this.ownerGroup();
     const it = await this._fetch(`${base}?$select=HasUniqueRoleAssignments`);

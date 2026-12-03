@@ -10,6 +10,8 @@
 // Las listas de usuarios, proyectos, solicitudes y actividad viven en el sitio de ADMINISTRACIÓN
 // (/config/sitio-admin.js). El panel "Sitio de administración" las crea, copia los datos del sitio
 // anterior (Tovaku) y las protege con permisos propios (/sharepoint/sitio-admin.js, AdminSite).
+// El panel "Acceso en SharePoint" deja a cada persona con acceso sólo a sus proyectos y a las listas de sus
+// aplicaciones (/sharepoint/permisos-apps.js); al guardar un usuario se ponen al día los grupos.
 // Modo demo: ?demo=1 (datos simulados).
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary, MockLibrary } from "/sharepoint/graph.js";
@@ -19,6 +21,8 @@ import { ActivityLog, MockActivity, PERIODOS, desdePeriodo, resumirActividad, to
 import { CotStore, MockCotStore, cotConfig, ROLES_COTIZAN, ACCESO_INFO } from "/cotizaciones/datos.js";
 import { datosDemo } from "/cotizaciones/demo.js";
 import { AdminSite, MockAdminSite } from "/sharepoint/sitio-admin.js";
+import { AccesoSharePoint, MockAccesoSharePoint, miembrosApp, proyectosAfectados } from "/sharepoint/permisos-apps.js";
+import { FinanzasStore, MockFinanzasStore, finConfig } from "/finanzas/datos.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -38,6 +42,8 @@ const state = {
   periodo: "semana", sort: { key: "nombre", desc: false },
   // Cotizaciones: status "cargando" | "ok" | "missing" | "error"
   cot: { store: null, status: "cargando", error: "", equipo: [], clientes: [] },
+  // Acceso en SharePoint: estado de cada aplicación y proyecto, y correos con acceso a Finanzas.
+  acc: { sp: null, fin: null, accesoFin: [], apps: {}, proys: {}, sitios: null },
 };
 
 function toast(msg) {
@@ -122,10 +128,53 @@ function render() {
     </tr>`;
   }).join("");
   $("empty").hidden = !!list.length;
+  renderMatriz(list);
   document.querySelectorAll(".users th[data-sort]").forEach((th) => {
     th.setAttribute("aria-sort", th.dataset.sort === state.sort.key ? (state.sort.desc ? "descending" : "ascending") : "none");
   });
   document.querySelectorAll(".seg [data-periodo]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.periodo === state.periodo)));
+}
+
+// ---------- matriz de acceso (usuarios × proyectos y aplicaciones) ----------
+function renderMatriz(list = filas().list) {
+  const t = $("matriz"), a = state.acc, d = datosAcceso();
+  const cot = a.sp?.apps.find((x) => x.id === "cotizaciones"), fin = a.sp?.apps.find((x) => x.id === "finanzas");
+  const mCot = cot ? new Set(miembrosApp(cot, d).usuarios) : new Set(), mFin = fin ? new Set(miembrosApp(fin, d).usuarios) : new Set();
+  const sp = (c) => a.proys[c] === true ? '<span class="m-sp ok" title="Protegido en SharePoint: sólo sus asignados">✓ SP</span>'
+    : a.proys[c] === false ? '<span class="m-sp pend" title="Sin permisos propios en SharePoint">sin SP</span>' : '<span class="m-sp">&nbsp;</span>';
+  const head = `<thead><tr><th class="m-user">Usuario</th>${state.projects.map((p, i) => `<th class="m-proy${i === 0 ? "" : ""}" title="${esc(p.nombre)}"><span class="m-cod">${esc(p.codigo)}</span>${sp(p.codigo)}</th>`).join("")}
+    <th class="m-proy m-sep" title="Acceso a la aplicación Cotizaciones">Cotiza&shy;ciones</th><th class="m-proy" title="Acceso a la aplicación Finanzas">Finanzas</th></tr></thead>`;
+  const celdaApp = (on, admin, txt) => `<td class="${txt === "Cotizaciones" ? "m-sep" : ""}"><span class="mat-c ro${on || admin ? " on" : ""}${admin ? " todos" : ""}" role="img" aria-label="${on || admin ? "Con" : "Sin"} acceso a ${txt}" title="${admin ? "Administrador: siempre" : on ? "Con acceso" : "Sin acceso"} · se edita en Editar"></span></td>`;
+  const body = list.map((u) => {
+    const admin = u.rol === ROLES.ADMIN, mail = String(u.correo).toLowerCase();
+    return `<tr><td class="m-user"><b>${esc(u.nombre)}</b><span class="muted">${esc(u.rol)}</span></td>${state.projects.map((p) => {
+      const on = admin || u.proyectos.some((c) => sameCode(c, p.codigo));
+      return admin ? `<td><span class="mat-c on todos ro" role="img" aria-label="${esc(u.nombre)} ve ${esc(p.codigo)} por ser administrador" title="Administrador: ve todos los proyectos"></span></td>`
+        : `<td><button type="button" class="mat-c${on ? " on" : ""}" data-mat="${esc(u.id)}" data-proy="${esc(p.codigo)}" aria-pressed="${on}" aria-label="${esc(u.nombre)} en ${esc(p.codigo)}" title="${on ? "Quitar" : "Dar"} acceso a ${esc(p.codigo)} · ${esc(p.nombre)}"></button></td>`;
+    }).join("")}${celdaApp(mCot.has(mail), admin, "Cotizaciones")}${celdaApp(mFin.has(mail), admin, "Finanzas")}</tr>`;
+  }).join("");
+  t.innerHTML = head + `<tbody>${body || `<tr><td class="m-user muted" colspan="${state.projects.length + 3}">No hay usuarios que coincidan con el filtro.</td></tr>`}</tbody>`;
+}
+
+async function matrizClick(e) {
+  const b = e.target.closest("[data-mat]");
+  if (!b || b.getAttribute("aria-busy") === "true") return;
+  const u = state.users.find((x) => x.id === b.dataset.mat), cod = b.dataset.proy;
+  if (!u) return;
+  const on = u.proyectos.some((c) => sameCode(c, cod));
+  const proyectos = on ? u.proyectos.filter((c) => !sameCode(c, cod)) : [...u.proyectos, cod];
+  b.setAttribute("aria-busy", "true"); b.classList.toggle("on", !on);
+  try {
+    await state.roles.saveUser({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol, proyectos }, state.users);
+    marcarCambio();
+    await reloadUsers();
+    state.admin.sincronizarSiProtegido(state.users);
+    sincronizarAcceso(u, { ...u, proyectos });
+    toast(`${u.nombre}: ${on ? "sin acceso a" : "con acceso a"} ${cod}.`);
+  } catch (err) {
+    b.classList.toggle("on", on); b.removeAttribute("aria-busy");
+    toast("No se pudo guardar: " + err.message);
+  }
 }
 
 function renderSetup() {
@@ -210,6 +259,107 @@ async function sitioClick(e) {
   }
 }
 
+// ---------- acceso en SharePoint ----------
+const datosAcceso = () => ({ users: state.users, equipoCot: state.cot.status === "ok" ? state.cot.equipo : [], accesoFin: state.acc.accesoFin });
+const plural = (n, s, p = s + "s") => `${n} ${n === 1 ? s : p}`;
+
+async function cargarAccesoFin() {
+  try {
+    const st = await state.acc.fin.estado();
+    state.acc.accesoFin = st.config === "ok" ? (await state.acc.fin.config()).acceso || [] : [];
+  } catch (e) { state.acc.accesoFin = []; console.warn(e); }
+}
+
+async function cargarAcceso() {
+  const a = state.acc;
+  $("acceso").hidden = false;
+  renderAcceso();
+  await cargarAccesoFin();
+  await Promise.all([
+    ...a.sp.apps.map(async (app) => { a.apps[app.id] = await a.sp.estado(app); }),
+    ...state.projects.map(async (p) => { a.proys[p.codigo] = await a.sp.proyectoProtegido(p); }),
+  ]);
+  renderAcceso();
+  const proySitios = [];
+  for (const p of state.projects) {
+    try { const url = await a.sp.urlProyecto?.(p); if (url && !proySitios.some((s) => s.url === url)) proySitios.push({ url, sitio: new URL(url).pathname, apps: ["Proyectos"] }); } catch {}
+  }
+  a.sitios = await a.sp.miembrosDeSitios(proySitios).catch(() => null);
+  renderAcceso();
+}
+
+function renderAcceso() {
+  const a = state.acc, d = datosAcceso();
+  $("accApps").innerHTML = a.sp.apps.map((app) => {
+    const m = miembrosApp(app, d), e = a.apps[app.id];
+    const n = app.miembros === "todos" ? "Todos los registrados" : `${plural(m.usuarios.length, "persona")} + administradores`;
+    const est = !e ? '<span class="falta">Revisando…</span>'
+      : e.error ? `<span class="err">${esc(e.error)}</span>`
+      : !e.existen ? '<span class="falta">Sus listas aún no existen</span>'
+      : !e.sinProteger.length ? `<span class="ok">✓ Protegida</span>${e.faltan.length ? `<div class="muted">Aún no existen: ${esc(e.faltan.join(", "))}</div>` : ""}`
+      : e.protegidas ? `<span class="pend">Falta proteger: ${esc(e.sinProteger.join(", "))}</span>`
+      : `<span class="pend">Sin proteger: hoy la ve todo el sitio</span>`;
+    const btn = e && !e.error && e.existen ? `<button class="btn sm${e.sinProteger.length ? " primary" : ""}" type="button" data-proteger="${esc(app.id)}">${e.sinProteger.length ? "Proteger" : "Volver a aplicar"}</button>` : "";
+    return `<tr><td><b>${esc(app.nombre)}</b><div class="muted">${esc(app.texto)} <span class="nowrap">(${esc(app.sitio)})</span></div></td>
+      <td>${esc(n)}</td><td>${est}</td><td class="acc-btn">${btn}</td></tr>`;
+  }).join("");
+  $("accProys").innerHTML = state.projects.length ? state.projects.map((p) => {
+    const n = state.users.filter((u) => u.rol !== ROLES.ADMIN && u.proyectos.some((c) => sameCode(c, p.codigo))).length;
+    const e = a.proys[p.codigo];
+    const est = e === undefined ? '<span class="falta">Revisando…</span>'
+      : e === null ? '<span class="err">No se pudo revisar</span>'
+      : e ? '<span class="ok">✓ Sólo sus asignados</span>'
+      : `<span class="pend">Sin permisos propios.</span> <a href="/sharepoint/explorador.html?proyecto=${encodeURIComponent(p.codigo)}">Aplicar en Gestión documental</a> <span class="muted">(botón ✓ ISO › Permisos reales)</span>`;
+    return `<tr><td><b>${esc(p.codigo)}</b> <span class="muted">${esc(p.nombre)}</span></td><td>${esc(plural(n, "persona"))} + administradores</td><td>${est}</td></tr>`;
+  }).join("") : '<tr><td colspan="3" class="muted">No hay proyectos.</td></tr>';
+  // Personas que siguen siendo miembros de un sitio completo: ven todo lo que no está protegido.
+  const admins = new Set(miembrosApp(a.sp.apps[0], d).administradores);
+  $("accSitios").innerHTML = (a.sitios || []).map((s) => {
+    const extra = (s.personas || []).filter((p) => !admins.has(p.email));
+    if (!extra.length) return "";
+    return `<div class="acc-sitio"><b>${esc(plural(extra.length, "persona sigue", "personas siguen"))} como miembro o visitante de todo el sitio ${esc(s.sitio)}</b>
+      <span class="muted">(${esc(s.apps.join(", "))})</span>. Ven todo lo que no está protegido. Si sólo deben ver lo asignado aquí, sácalas del sitio en SharePoint:
+      <a href="${esc(s.url)}/_layouts/15/user.aspx" target="_blank" rel="noopener">Permisos del sitio</a>.
+      <ul>${extra.map((p) => `<li>${esc(p.name || p.email)} <span class="muted">${esc(p.email)} · ${esc(p.grupo)}</span></li>`).join("")}</ul></div>`;
+  }).join("");
+  const apps = Object.values(a.apps), pend = apps.filter((e) => e.existen && e.sinProteger.length).length + Object.values(a.proys).filter((x) => x === false).length;
+  renderMatriz();
+  $("accesoResumen").textContent = apps.length < a.sp.apps.length ? "" : pend ? `· ${plural(pend, "pendiente")}` : "· todo protegido";
+}
+
+async function accesoClick(e) {
+  const b = e.target.closest("[data-proteger]");
+  if (!b) return;
+  const app = state.acc.sp.apps.find((x) => x.id === b.dataset.proteger), msg = $("accMsg");
+  const m = miembrosApp(app, datosAcceso());
+  const quienes = app.miembros === "todos" ? "todos los usuarios registrados" : `${plural(m.usuarios.length, "persona")} con acceso a ${app.nombre}`;
+  if (!confirm(`¿Proteger ${app.nombre} en SharePoint (${app.sitio})?\n\n• Sus listas y carpetas dejan de heredar los permisos del sitio.\n• Quedan: ${quienes}, los administradores (Editar) y los propietarios del sitio (Control total).\n• Quien no esté aquí deja de verlas en SharePoint.\n\nSe puede deshacer en SharePoint (Configuración de la lista › Permisos › Eliminar permisos únicos).`)) return;
+  b.disabled = true; msg.className = "note"; msg.textContent = `Protegiendo ${app.nombre}…`;
+  try {
+    if (app.miembros === "finanzas") await cargarAccesoFin();
+    const r = await state.acc.sp.proteger(app, datosAcceso());
+    msg.textContent = `✓ ${app.nombre} protegida: ${r.aplicadas.join(", ") || "nada que aplicar"}.${r.faltan.length ? ` Aún no existen: ${r.faltan.join(", ")} (vuelve a pulsar cuando se creen).` : ""}`;
+    state.acc.apps[app.id] = await state.acc.sp.estado(app);
+    renderAcceso();
+  } catch (err) { msg.className = "note err"; msg.textContent = err.message; b.disabled = false; }
+}
+
+// Tras guardar o quitar un usuario: grupos de las aplicaciones protegidas y de los proyectos que cambian.
+async function sincronizarAcceso(antes, despues) {
+  const sp = state.acc.sp;
+  if (!sp) return;
+  try {
+    const cods = proyectosAfectados(antes, despues, state.projects);
+    const [apps, proys] = await Promise.all([
+      sp.sincronizar(datosAcceso()),
+      sp.sincronizarProyectos(state.projects.filter((p) => cods.includes(p.codigo)), state.users),
+    ]);
+    const n = apps.length + proys.length;
+    if (n) toast(`Acceso en SharePoint actualizado (${[...apps.map((x) => sp.apps.find((a) => a.id === x.id)?.nombre), ...proys.map((x) => x.codigo)].join(", ")}).`);
+    renderAcceso();
+  } catch (e) { toast("No se pudo actualizar el acceso en SharePoint: " + e.message); }
+}
+
 // ---------- formulario ----------
 function renderProjChecks(sel = []) {
   const f = $("userForm"), rol = f.elements.rol.value;
@@ -278,11 +428,13 @@ async function save(e) {
   if (cot?.error) { msg.className = "note err"; msg.textContent = cot.error; return; }
   msg.className = "note"; msg.textContent = "Guardando…";
   try {
+    const antes = data.id ? state.users.find((x) => x.id === data.id) : null;
     const u = await state.roles.saveUser(data, state.users);
     marcarCambio();
     if (cot) await guardarCot(cot, data);
     await reloadUsers();
     state.admin.sincronizarSiProtegido(state.users);
+    sincronizarAcceso(antes, { ...data, proyectos: data.proyectos.join("; ") });
     $("userDlg").close();
     toast(`Guardado: ${u.nombre} (${u.rol})`);
   } catch (err) { msg.className = "note err"; msg.textContent = err.message; }
@@ -328,6 +480,7 @@ async function remove() {
     if (fc) { await state.cot.store.quitarMiembro(fc.id); await cargarCot(); }
     await reloadUsers();
     state.admin.sincronizarSiProtegido(state.users);
+    sincronizarAcceso(u, null);
     $("userDlg").close();
     toast(`${u.nombre} quedó fuera de la plataforma.`);
   } catch (err) { $("formMsg").className = "note err"; $("formMsg").textContent = err.message; }
@@ -387,6 +540,8 @@ function wire() {
   $("dlgClose").addEventListener("click", () => $("userDlg").close());
   $("setup").addEventListener("click", setupClick);
   $("sitio").addEventListener("click", sitioClick);
+  $("acceso").addEventListener("click", accesoClick);
+  $("matriz").addEventListener("click", matrizClick);
 }
 
 async function main() {
@@ -402,6 +557,8 @@ async function main() {
     state.activity = new MockActivity(DEMO_USERS);
     state.cot.store = new MockCotStore(datosDemo());
     state.admin = new MockAdminSite();
+    state.acc.sp = new MockAccesoSharePoint();
+    state.acc.fin = new MockFinanzasStore({ config: { acceso: ["finanzas@absolute.example"] } });
     state.account = { email: DEMO_USERS[0].correo, name: DEMO_USERS[0].nombre };
     banner("Modo demostración: datos simulados, nada se guarda en SharePoint.");
     $("toDocs").href += "?demo=1";
@@ -413,6 +570,8 @@ async function main() {
     state.activity = new ActivityLog(api);
     state.cot.store = new CotStore(api, cotConfig());
     state.admin = new AdminSite(api, state.auth);
+    state.acc.sp = new AccesoSharePoint(api, state.auth);
+    state.acc.fin = new FinanzasStore(api, finConfig());
     state.account = { email: acc.username, name: acc.name };
   }
   $("userName").textContent = state.account.name || state.account.email;
@@ -433,7 +592,8 @@ async function main() {
   renderSetup(); render();
   loadActivity();
   cargarSitio();
-  cargarCot().then(() => { render(); if ($("userDlg").open) renderCot(); });
+  cargarCot().then(() => { render(); if ($("userDlg").open) renderCot(); renderAcceso(); });
+  cargarAcceso().catch((e) => { $("accMsg").className = "note err"; $("accMsg").textContent = "No se pudo revisar el acceso en SharePoint: " + e.message; });
 }
 
 main().catch((e) => banner("Error: " + e.message, true));
