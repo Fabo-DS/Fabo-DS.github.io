@@ -51,6 +51,7 @@ main{display:flex;flex:1;min-height:0}
 .shape rect,.shape ellipse{pointer-events:visiblePainted}
 .shape.sel{filter:drop-shadow(0 0 3px rgba(0,0,0,.45))}
 .shape.drawing{opacity:.8}
+.shape.saving,.shape.saving *{pointer-events:none}
 .viewer.adding .shape,.viewer.adding .shape *,.viewer.adding .who,.viewer.adding .pin{pointer-events:none}
 .pin{background:var(--c,var(--pin))}
 .pin b{font-weight:700}
