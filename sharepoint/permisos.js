@@ -107,6 +107,8 @@ export class SharePointPermissions {
     try {
       res = await fetch(this.siteUrl + "/_api/" + path.replace(/^\/+/, ""), {
         method,
+        // Sin caché del navegador: tras proteger hay que leer el estado nuevo, no la respuesta anterior.
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json;odata=nometadata",
           ...(body ? { "Content-Type": "application/json;odata=nometadata" } : {}),
           ...(merge ? { "X-HTTP-Method": "MERGE", "IF-MATCH": "*" } : {}) },
@@ -253,13 +255,15 @@ export class SharePointPermissions {
     try {
       const r = await this._fetch(`web/lists/getbytitle('${encodeURIComponent(title.replace(/'/g, "''"))}')?$select=HasUniqueRoleAssignments`);
       return !!r.HasUniqueRoleAssignments;
-    } catch (e) { if (e.status === 404 || /no existe|does not exist|not found/i.test(e.message)) return null; throw e; }
+    } catch (e) { if (e.status === 404 || /no existe|does not exist|not found|no se encuentra/i.test(e.message)) return null; throw e; }
   }
 
   // Lo mismo para una carpeta (ruta relativa al servidor). null = no existe.
   async carpetaUnica(serverRelUrl) {
     try {
-      const r = await this._fetch(`${this._item(serverRelUrl)}?$select=HasUniqueRoleAssignments`);
+      // Una carpeta que no existe puede responder 200 sin elemento (sin Id): eso también es "no existe".
+      const r = await this._fetch(`${this._item(serverRelUrl)}?$select=HasUniqueRoleAssignments,Id`);
+      if (!r || r.Id == null) return null;
       return !!r.HasUniqueRoleAssignments;
     } catch (e) { if (e.status === 404 || /no existe|does not exist|not found|no se encuentra/i.test(e.message)) return null; throw e; }
   }

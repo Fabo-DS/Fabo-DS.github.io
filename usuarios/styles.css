@@ -216,8 +216,9 @@ button.mat-c[aria-busy="true"] { opacity: .5; cursor: progress; }
 @media (max-width: 720px) { .matriz .m-user { min-width: 120px; max-width: 150px; } .matriz .m-proy { min-width: 48px; } }
 
 /* Acceso en SharePoint en el celular: cada fila como tarjeta, para que el botón Proteger quede dentro de la pantalla
-   (antes la tabla se salía del recuadro y el toque no llegaba al botón). */
-@media (max-width: 720px) {
+   (antes la tabla se salía del recuadro y el toque no llegaba al botón). Hasta 1000 px: algunos celulares muestran
+   la página en "vista de escritorio" (~980 px) y la tabla tampoco cabía. */
+@media (max-width: 1000px) {
   #acceso .sitio-tabla thead { display: none; }
   #acceso .sitio-tabla, #acceso .sitio-tabla tbody, #acceso .sitio-tabla tr, #acceso .sitio-tabla td { display: block; width: auto; }
   #acceso .sitio-tabla tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
