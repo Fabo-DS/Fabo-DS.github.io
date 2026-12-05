@@ -1,0 +1,105 @@
+# Compila la app nativa (Capacitor) de /app-nativa/.
+#  - Android: APK listo para instalar (artefacto "absolute-android"). Si existen los secretos
+#    ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS y ANDROID_KEY_PASSWORD
+#    sale firmado como "release" (se puede actualizar encima); si no, sale en modo "debug".
+#  - iOS: comprueba que el proyecto de Xcode compila (sin firmar; la firma se hace en un Mac).
+# La app carga https://documentos.abscontrol.cl: los cambios del sitio NO necesitan recompilarla.
+name: App nativa (Android / iOS)
+
+on:
+  push:
+    paths: ["app-nativa/**", ".github/workflows/app-nativa.yml"]
+  pull_request:
+    paths: ["app-nativa/**", ".github/workflows/app-nativa.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app-nativa
+    env:
+      ABS_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app-nativa/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar Capacitor y sincronizar Android
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Preparar firma (si hay secretos)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/absolute.keystore"
+            echo "ABS_KEYSTORE_PATH=$RUNNER_TEMP/absolute.keystore" >> "$GITHUB_ENV"
+            echo "TAREA=assembleRelease" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Sin secretos de firma: se compila el APK de depuración (debug)."
+            echo "TAREA=assembleDebug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compilar APK
+        working-directory: app-nativa/android
+        env:
+          ABS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ABS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ABS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon "$TAREA"
+
+      - name: Nombrar el APK
+        run: |
+          mkdir -p salida
+          for f in $(find android/app/build/outputs/apk -name "*.apk"); do
+            cp "$f" "salida/Absolute-$(basename "$(dirname "$f")")-${ABS_VERSION_CODE}.apk"
+          done
+          ls -l salida
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: absolute-android
+          path: app-nativa/salida/*.apk
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app-nativa
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app-nativa/package-lock.json
+
+      - name: Instalar Capacitor y sincronizar iOS
+        run: |
+          npm ci
+          npx cap sync ios
+
+      - name: Compilar para el simulador (sin firmar)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 40
+          exit ${PIPESTATUS[0]}

@@ -1799,6 +1799,16 @@ async function main() {
   const version = q.get("version") || q.get("versionId");
   if (drive && item) openSharePointItem(drive, item, version);   // sin sesión intenta la caché
   else if (q.get("file")) openUrl(q.get("file"));
+  else if (q.get("compartido")) openShared(q.get("compartido"));
+}
+
+// PDF recibido en la app nativa desde otra app ("Abrir con" / Compartir): lo entrega
+// /compartido/app-nativa.js. Se abre como archivo local (comentarios en este equipo).
+async function openShared(id) {
+  if (!window.AbsoluteNativo?.enApp) return setStatus("Este enlace sólo funciona dentro de la app Absolute.", "err");
+  setStatus("Abriendo el PDF recibido…");
+  try { await openLocalFile(await window.AbsoluteNativo.leerCompartido(id)); }
+  catch (e) { setStatus("No se pudo abrir el PDF recibido: " + (e.message || e), "err"); }
 }
 
 $("fileInput").onchange = (e) => e.target.files[0] && openLocalFile(e.target.files[0]);

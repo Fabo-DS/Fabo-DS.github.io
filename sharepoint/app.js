@@ -586,7 +586,8 @@ function saveLink(a) {
 // app y suele fallar: allí se baja el contenido y se guarda desde la propia página.
 const IOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const STANDALONE = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const MOBILE_DL = () => PHONE() || STANDALONE() || matchMedia("(pointer: coarse)").matches;
+// En la app nativa (app-nativa.js) los enlaces de SharePoint saldrían al navegador: siempre por blob.
+const MOBILE_DL = () => PHONE() || STANDALONE() || matchMedia("(pointer: coarse)").matches || !!window.AbsoluteNativo?.enApp;
 
 // PDF con comentarios del visor en esa versión: pregunta "Original" o "Con comentarios".
 // Devuelve "cancel", null (descargar el original como siempre) o el File ya aplanado.

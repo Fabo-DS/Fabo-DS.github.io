@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Absolute</string>
+    <string name="title_activity_main">Absolute</string>
+    <string name="package_name">cl.abscontrol.documentos</string>
+    <string name="custom_url_scheme">cl.abscontrol.documentos</string>
+</resources>
