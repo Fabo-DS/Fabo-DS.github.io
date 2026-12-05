@@ -162,8 +162,20 @@ function AvisoActualizacion() {
   );
 }
 
+// Dentro de la app nativa (Capacitor, /app-nativa/) ya está instalada.
+const EN_APP_NATIVA = !!window.AbsoluteNativo?.enApp;
+const ANDROID = /Android/i.test(navigator.userAgent);
+
 function TarjetaInstalar({ compacta = false }) {
   const { modo, instalar } = useInstalacion();
+  if (EN_APP_NATIVA) {
+    return compacta ? null : (
+      <section className="tarjeta instalar">
+        <h2>App instalada</h2>
+        <p className="nota">Estás usando la app Absolute. Las novedades de la plataforma llegan solas.</p>
+      </section>
+    );
+  }
   if (modo === "instalada") {
     return compacta ? null : (
       <section className="tarjeta instalar">
@@ -200,6 +212,13 @@ function TarjetaInstalar({ compacta = false }) {
             Abre esta página en el celular con Chrome o Edge (Android) o Safari (iPhone) y elige{" "}
             <strong>Instalar app</strong> o <strong>Agregar a inicio</strong> en el menú del
             navegador.
+          </p>
+        )}
+        {!compacta && modo !== "ios" && (
+          <p className="nota">
+            {ANDROID ? "También puedes" : "En Android también puedes"} bajar la{" "}
+            <a href="/descargar-app/">app Absolute para Android</a>, que además abre PDF desde
+            WhatsApp, Gmail o Archivos.
           </p>
         )}
       </div>
