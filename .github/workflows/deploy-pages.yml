@@ -39,7 +39,7 @@ jobs:
       - name: Armar el sitio
         run: |
           mkdir -p _site
-          tar --exclude=./.git --exclude=./.github --exclude=./app --exclude=./_site -cf - . | tar -xf - -C _site
+          tar --exclude=./.git --exclude=./.github --exclude=./app --exclude=./app-nativa --exclude=./_site -cf - . | tar -xf - -C _site
           mkdir -p _site/plataforma
           cp -r app/dist/. _site/plataforma/
 
