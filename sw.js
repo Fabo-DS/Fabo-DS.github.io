@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v53";
+const VERSION = "v54";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -65,7 +65,7 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=31",
+  "/sharepoint/app.js?v=32",
   "/compartido/visor-dxf.js?v=1",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
@@ -115,6 +115,7 @@ const OPCIONALES = [
   "https://cdn.jsdelivr.net/npm/docx-preview@0.3.7/dist/docx-preview.min.js",
   "/compartido/iconos.js",
   "/compartido/sin-conexion.js",
+  "/compartido/app-nativa.js",
   "/compartido/pdf-comentarios.js",
   "/config/sitio-admin.js",
   "/config/proyectos.js",

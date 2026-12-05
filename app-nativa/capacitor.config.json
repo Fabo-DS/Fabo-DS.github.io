@@ -1,0 +1,29 @@
+{
+  "appId": "cl.abscontrol.documentos",
+  "appName": "Absolute",
+  "webDir": "www",
+  "server": {
+    "url": "https://documentos.abscontrol.cl/plataforma/",
+    "errorPath": "sin-conexion.html",
+    "allowNavigation": [
+      "documentos.abscontrol.cl",
+      "login.microsoftonline.com",
+      "login.microsoft.com",
+      "login.live.com",
+      "account.live.com",
+      "mysignins.microsoft.com",
+      "account.activedirectory.windowsazure.com",
+      "aka.ms"
+    ]
+  },
+  "android": {
+    "appendUserAgent": "AbsoluteApp/1.0",
+    "resolveServiceWorkerRequests": false,
+    "allowMixedContent": false
+  },
+  "ios": {
+    "appendUserAgent": "AbsoluteApp/1.0",
+    "limitsNavigationsToAppBoundDomains": true,
+    "contentInset": "never"
+  }
+}

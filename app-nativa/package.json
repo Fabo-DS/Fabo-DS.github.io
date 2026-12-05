@@ -1,0 +1,19 @@
+{
+  "name": "absolute-app-nativa",
+  "private": true,
+  "version": "1.0.0",
+  "description": "App Android/iOS (Capacitor) que abre la plataforma desde https://documentos.abscontrol.cl",
+  "scripts": {
+    "sync": "cap sync",
+    "android": "cap open android",
+    "ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
+    "@capacitor/ios": "^9.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.0"
+  }
+}
