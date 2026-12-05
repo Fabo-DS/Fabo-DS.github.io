@@ -2,6 +2,8 @@
 #  - Android: APK listo para instalar (artefacto "absolute-android"). Si existen los secretos
 #    ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS y ANDROID_KEY_PASSWORD
 #    sale firmado como "release" (se puede actualizar encima); si no, sale en modo "debug".
+#    En main, además, el APK se publica en la versión (release) "app-android" del repo, que es lo
+#    que baja la página https://documentos.abscontrol.cl/descargar-app/.
 #  - iOS: comprueba que el proyecto de Xcode compila (sin firmar; la firma se hace en un Mac).
 # La app carga https://documentos.abscontrol.cl: los cambios del sitio NO necesitan recompilarla.
 name: App nativa (Android / iOS)
@@ -77,6 +79,36 @@ jobs:
           name: absolute-android
           path: app-nativa/salida/*.apk
           if-no-files-found: error
+
+  # Deja el último APK de main en la release "app-android" como Absolute.apk (enlace fijo:
+  # /releases/download/app-android/Absolute.apk), para bajarlo desde /descargar-app/.
+  publicar-android:
+    needs: android
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: absolute-android
+          path: apk
+
+      - name: Publicar en la release app-android
+        run: |
+          f=$(ls apk/*.apk | head -n 1)
+          cp "$f" Absolute.apk
+          tipo=$(basename "$f" | cut -d- -f2)
+          notas="App Android de la plataforma Absolute. Compilación ${{ github.run_number }} ($tipo) del commit ${GITHUB_SHA::7}. Se instala desde https://documentos.abscontrol.cl/descargar-app/"
+          if ! gh release view app-android >/dev/null 2>&1; then
+            gh release create app-android --title "App Android (Absolute)" --notes "$notas" --latest=false
+          else
+            gh release edit app-android --notes "$notas"
+          fi
+          gh release upload app-android Absolute.apk --clobber
 
   ios:
     runs-on: macos-latest
