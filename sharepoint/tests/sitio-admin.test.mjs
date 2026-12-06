@@ -52,3 +52,20 @@ test("resolveUser: sin acceso al sitio no hay administrador provisional", () => 
   assert.equal(u.role, ROLES.VISITA);
   assert.ok(!u.provisional);
 });
+
+test("claveFila: usuarios se comparan sólo por correo (no se duplica al cambiar el rol)", () => {
+  const cols = ["Correo", "Rol", "Proyectos"];
+  const vieja = { Title: "Bryan", Correo: "B@x.cl", Rol: "Jefe de proyecto", Proyectos: "P1" };
+  const nueva = { Title: "Bryan", Correo: "b@x.cl ", Rol: "Administrador", Proyectos: "" };
+  assert.equal(claveFila(vieja, cols, "Correo"), claveFila(nueva, cols, "Correo"));
+  assert.notEqual(claveFila(vieja, cols), claveFila(nueva, cols));
+});
+
+test("resolveUser: correo repetido usa el rol más alto", () => {
+  const users = [
+    { id: "1", nombre: "B", correo: "b@x.cl", rol: "Jefe de proyecto", proyectos: ["P1"] },
+    { id: "2", nombre: "B", correo: "b@x.cl", rol: "Administrador", proyectos: [] },
+  ];
+  assert.equal(resolveUser({ email: "b@x.cl" }, users).role, ROLES.ADMIN);
+  assert.equal(resolveUser({ email: "b@x.cl" }, users.slice().reverse()).role, ROLES.ADMIN);
+});

@@ -118,7 +118,7 @@ function render() {
     return `<tr>
       <td class="c-user"><div class="c-user-in"><span class="avatar" aria-hidden="true">${esc(iniciales(u.nombre))}</span>
         <span class="who"><b>${esc(u.nombre)}</b><span class="muted">${esc(u.correo)}</span></span></div></td>
-      <td class="c-rol"><span class="role" data-role="${esc(u.rol)}">${esc(u.rol)}</span>${etiquetaCot(u) ? `<span class="cot-tag" title="Acceso a Cotizaciones">${ic("file")}${esc(etiquetaCot(u))}</span>` : ""}</td>
+      <td class="c-rol"><span class="role" data-role="${esc(u.rol)}">${esc(u.rol)}</span>${repetido(u) ? '<span class="dup-tag" title="Este correo está registrado más de una vez: abre Editar y usa Quitar en la entrada que sobra.">Repetido</span>' : ""}${etiquetaCot(u) ? `<span class="cot-tag" title="Acceso a Cotizaciones">${ic("file")}${esc(etiquetaCot(u))}</span>` : ""}</td>
       <td class="c-proy"><div class="chips">${proys}</div></td>
       <td class="num" data-label="Subidos">${m(u.subidos)}</td>
       <td class="num" data-label="Modificados">${m(u.modificados)}</td>
@@ -502,19 +502,26 @@ async function cargarCot() {
 
 async function remove() {
   const f = $("userForm"), u = state.users.find((x) => x.id === f.elements.id.value);
-  if (!u || !confirm(`¿Quitar a ${u.nombre} (${u.correo}) de la plataforma?\nVolverá a entrar como Visita sin proyectos.`)) return;
+  if (!u) return;
+  // Entrada repetida (mismo correo dos veces): se borra sólo esta fila y la persona sigue con la otra.
+  const otra = state.users.find((x) => x.id !== u.id && x.correo === u.correo);
+  if (!confirm(otra
+    ? `¿Borrar esta entrada repetida de ${u.nombre} (${u.rol})?\nSeguirá en la plataforma como ${otra.rol}.`
+    : `¿Quitar a ${u.nombre} (${u.correo}) de la plataforma?\nVolverá a entrar como Visita sin proyectos.`)) return;
   try {
     await state.roles.removeUser(u.id, state.users);
     marcarCambio();
-    const fc = state.cot.status === "ok" && filaCot(u.correo);
+    const fc = !otra && state.cot.status === "ok" && filaCot(u.correo);
     if (fc) { await state.cot.store.quitarMiembro(fc.id); await cargarCot(); }
     await reloadUsers();
     state.admin.sincronizarSiProtegido(state.users);
     sincronizarAcceso(u, null);
     $("userDlg").close();
-    toast(`${u.nombre} quedó fuera de la plataforma.`);
+    toast(otra ? `Entrada repetida borrada: ${u.nombre} sigue como ${otra.rol}.` : `${u.nombre} quedó fuera de la plataforma.`);
   } catch (err) { $("formMsg").className = "note err"; $("formMsg").textContent = err.message; }
 }
+
+const repetido = (u) => state.users.some((x) => x.id !== u.id && x.correo === u.correo);
 
 async function reloadUsers() {
   const { user, users } = await state.roles.whoAmI(state.account);

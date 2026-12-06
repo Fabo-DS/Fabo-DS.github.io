@@ -19,7 +19,7 @@ import { LISTA_PLANTILLAS, COLS as PLANT_COLS, MULTILINEA as PLANT_MULTI } from 
 // Las listas que viven en el sitio de administración.
 export function listasAdmin(roles = sharedRolesConfig(), proyectosLista = (typeof window !== "undefined" && window.ABSOLUTE_PROYECTOS_LISTA) || {}) {
   return [
-    { clave: "usuarios", nombre: roles.listaUsuarios, cols: USER_COLS, texto: "Usuarios, roles y proyectos asignados" },
+    { clave: "usuarios", nombre: roles.listaUsuarios, cols: USER_COLS, unico: "Correo", texto: "Usuarios, roles y proyectos asignados" },
     { clave: "proyectos", nombre: proyectosLista.lista || "Proyectos", cols: PROJ_COLS, texto: "Registro de proyectos y su carpeta" },
     { clave: "solicitudes", nombre: roles.listaSolicitudes, cols: REQ_COLS, texto: "Solicitudes de borrado" },
     { clave: "actividad", nombre: roles.listaActividad || LISTA_ACTIVIDAD, cols: ACT_COLS, texto: "Actividad de documentos (métricas)" },
@@ -56,7 +56,10 @@ export function miembrosGrupos(users, cfgAdmin = []) {
 }
 
 // Clave de una fila para no copiarla dos veces (Title + columnas de la lista, sin espacios sobrantes).
-export function claveFila(fields, cols) {
+// Con `unico` (p. ej. "Correo" en usuarios) la clave es sólo esa columna, sin mayúsculas: una persona
+// cuyo rol cambió en el sitio nuevo no se vuelve a copiar con el rol viejo (eso duplicaba usuarios).
+export function claveFila(fields, cols, unico = null) {
+  if (unico) return JSON.stringify([unico, String(fields?.[unico] ?? "").trim().toLowerCase()]);
   return JSON.stringify(["Title", ...cols].map((c) => String(fields?.[c] ?? "").trim()));
 }
 
@@ -129,11 +132,11 @@ export class AdminSite {
       if (!(await origen.list())) continue;
       await destino.create();
       await this._columnas(destino, d.cols, d.multilinea);
-      const ya = new Set((await filas(this.graph, destino)).map((f) => claveFila(f, d.cols)));
+      const ya = new Set((await filas(this.graph, destino)).map((f) => claveFila(f, d.cols, d.unico)));
       let n = 0;
       for (const f of datos) {
         n++;
-        const k = claveFila(f, d.cols);
+        const k = claveFila(f, d.cols, d.unico);
         if (ya.has(k)) { res[d.clave].yaEstaban++; continue; }
         const campos = { Title: f.Title ?? "" };
         for (const c of d.cols) if (f[c] != null && f[c] !== "") campos[c] = String(f[c]);

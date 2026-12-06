@@ -226,3 +226,5 @@ button.mat-c[aria-busy="true"] { opacity: .5; cursor: progress; }
   #acceso .sitio-tabla td.acc-btn { text-align: left; margin-top: 6px; }
   #acceso .sitio-tabla td.acc-btn:empty { display: none; }
 }
+.dup-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #8a5a00; background: #fff4d6; border: 1px solid #f0d58a; vertical-align: middle; }
+:root[data-theme="dark"] .dup-tag { color: #f5d27a; background: #3a2f12; border-color: #6b5520; }
