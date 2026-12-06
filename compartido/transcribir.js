@@ -1,7 +1,8 @@
 // Transcripción en vivo con el reconocimiento de voz del navegador (Web Speech API).
 //
-// Funciona en Chrome y Edge (PC y Android) y en Safari de iPhone/iPad. Firefox y la app nativa
-// (WebView de Android) no lo traen: soportaTranscripcion() devuelve false y la nota lo explica.
+// Funciona en Chrome y Edge (PC y Android) y en Safari de iPhone/iPad. Firefox no lo trae:
+// soportaTranscripcion() devuelve false y la nota lo explica. En la app de Android (el WebView no lo
+// trae) se usa el reconocedor de Android con el plugin nativo VozNativa (app-nativa/…/VozNativaPlugin.java).
 // Chrome envía el audio a su servicio de reconocimiento de voz para convertirlo en texto; no se
 // guarda audio en ninguna parte (guardar la grabación queda para más adelante, columna AudioUrl).
 //
@@ -12,7 +13,12 @@
 // mientras esté activo se vuelve a encender sin que la persona haga nada.
 
 const Rec = () => (typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null);
-export const soportaTranscripcion = () => !!Rec();
+// La app nativa trae el plugin VozNativa (APK desde diciembre 2026; las anteriores hay que actualizarlas).
+const vozNativa = () => {
+  const cap = typeof window !== "undefined" ? window.Capacitor : null;
+  return !!(cap?.isNativePlatform?.() && (cap.PluginHeaders || []).some((p) => p.name === "VozNativa"));
+};
+export const soportaTranscripcion = () => vozNativa() || !!Rec();
 
 const ERRORES = {
   "not-allowed": "No hay permiso para usar el micrófono. Actívalo en el candado de la barra de direcciones y vuelve a intentarlo.",
@@ -29,6 +35,7 @@ export class Transcriptor {
   }
 
   iniciar() {
+    if (vozNativa()) return this._iniciarNativo();
     const R = Rec();
     if (!R) { this.onError("Este navegador no puede transcribir. Abre la nota en Chrome o Edge (en el celular, en Chrome)."); return false; }
     if (this.activo) return true;
@@ -41,9 +48,32 @@ export class Transcriptor {
   detener() {
     if (!this.activo) return;
     this.activo = false;
+    if (this.nativo) window.Capacitor.nativePromise("VozNativa", "detener", {}).catch(() => {});
     try { this.rec?.stop(); } catch { /* ya detenido */ }
     this.onParcial("");
     this.onEstado(false);
+  }
+
+  // App de Android: el plugin reconoce frase por frase y se vuelve a encender solo hasta detener().
+  _iniciarNativo() {
+    const cap = window.Capacitor;
+    this.nativo = true; this.activo = true;
+    this.oyente ??= cap.addListener("VozNativa", "voz", (e) => {
+      if (!e) return;
+      if (e.tipo === "parcial") this.onParcial(e.texto || "");
+      else if (e.tipo === "final") {
+        const t = (e.texto || "").trim();
+        this.onParcial("");
+        if (t) this.onFinal(t.charAt(0).toUpperCase() + t.slice(1));
+      } else if (e.tipo === "error") { this.onError(e.mensaje || "La transcripción se detuvo."); this.detener(); }
+      else if (e.tipo === "estado" && !e.activo && this.activo) { this.activo = false; this.onParcial(""); this.onEstado(false); }
+    });
+    cap.nativePromise("VozNativa", "iniciar", { idioma: this.idioma }).catch((err) => {
+      this.onError(err?.message || "No se pudo iniciar el micrófono.");
+      this.detener();
+    });
+    this.onEstado(true);
+    return true;
   }
 
   // Chrome en Android no maneja bien el modo continuo (corta, repite o pierde frases): ahí se reconoce

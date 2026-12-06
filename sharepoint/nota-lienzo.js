@@ -601,7 +601,7 @@ export class NotaLienzo {
     if (!this.editable) return;
     this.el.pmsg.textContent = "";
     if (window.AbsoluteNativo?.enApp && !soportaTranscripcion()) {
-      this.el.pmsg.textContent = "La app del celular todavía no puede transcribir. Abre documentos.abscontrol.cl en Chrome para transcribir la reunión.";
+      this.el.pmsg.textContent = "Para transcribir en la app, descarga la versión nueva en documentos.abscontrol.cl/descargar-app. Mientras tanto puedes abrir documentos.abscontrol.cl en Chrome.";
       return;
     }
     this.tr ??= new Transcriptor({
