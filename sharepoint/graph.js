@@ -583,7 +583,7 @@ export class MockLibrary {
     mk("p4", "Política de calidad.pdf", { size: 210443, mimeType: "application/pdf", version: "5.0", status: "Aprobado", reviewer: "Ana Pérez" });
     const dxf = dxfDemo();
     mk(planos.id, "P-003 Planta eléctrica.dxf", { size: dxf.length, mimeType: "image/vnd.dxf", version: "1.0", status: "En revisión", reviewer: "Jorge Díaz", _blob: new Blob([dxf], { type: "image/vnd.dxf" }) });
-    mk(planos.id, "P-004 Layout sala eléctrica.dwg", { size: 1843200, mimeType: "image/vnd.dwg", version: "2.0", status: "Aprobado", reviewer: "Jorge Díaz" });
+    mk(planos.id, "P-004 Layout sala eléctrica.dwg", { size: 149218, mimeType: "image/vnd.dwg", version: "2.0", status: "Aprobado", reviewer: "Jorge Díaz", _url: "/sharepoint/demo/plano-ejemplo.dwg" });
     this._n = () => "m" + ++n;
   }
   async connect(project = null) {
@@ -760,6 +760,7 @@ export class MockLibrary {
   async fileBlob(itemId) {
     const it = this.items.find((i) => i.id === itemId);
     if (!it?._blob && /\.pdf$/i.test(it?.name || "")) return new Blob([await pdfDemo(it.name)], { type: "application/pdf" });
+    if (!it?._blob && it?._url) return (await fetch(it._url)).blob();
     return it?._blob || new Blob([`Archivo de demostración: ${it?.name}\n`], { type: "text/plain" });
   }
   async downloadUrl(itemId) { return URL.createObjectURL(await this.fileBlob(itemId)); }

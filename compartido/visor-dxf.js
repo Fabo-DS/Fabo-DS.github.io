@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Visor de planos DXF (AutoCAD) sin dependencias: lee el DXF de texto, lo pasa a líneas y
 // textos en coordenadas del dibujo y lo dibuja en un <canvas> con zoom y desplazamiento
 // (rueda, arrastre, pellizco). Sólo lectura. Funciona sin señal con la copia del equipo.
@@ -182,12 +183,13 @@ function spline(r) {
 }
 
 function limpiarMtext(s) {
-  return s.replace(/\\P/g, "\n").replace(/\\~/g, " ")
+  return unicode(s).replace(/\\P/g, "\n").replace(/\\~/g, " ")
     .replace(/\\[ACcFfHhQqTtWw][^;\\{}]*;/g, "").replace(/\\S([^;]*)[\^#/]([^;]*);/g, "$1/$2")
     .replace(/\\[LlOoKk]/g, "").replace(/\\\\/g, "\\").replace(/[{}]/g, "")
     .replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±");
 }
-const limpiarTexto = (s) => s.replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%[uUoO]/g, "");
+const unicode = (s) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const limpiarTexto = (s) => unicode(s).replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%[uUoO]/g, "");
 
 // ---------- aplanado: entidades -> primitivas en coordenadas del dibujo ----------
 // prim: { t: "l", p: [x,y,...], cerr, relleno, capa, color } | { t: "x", x, y, h, rot, s, ha, va, capa, color }
@@ -282,10 +284,10 @@ export function aplanar(dxf) {
         texto(nval(r, 10), nval(r, 20), nval(r, 40, 1), rot, limpiarMtext(s), [0, 1, 2][at % 3], [3, 2, 1][Math.floor(at / 3)] ?? 3);
         break;
       }
-      case "INSERT": case "DIMENSION": {
+      case "INSERT": case "DIMENSION": case "ACAD_TABLE": {
         const b = dxf.bloques[val(r, 2, "").trim()];
         if (b && prof < 12) {
-          const esDim = r.tipo === "DIMENSION";
+          const esDim = r.tipo !== "INSERT"; // cotas y tablas: su bloque anónimo ya va en coordenadas del dibujo
           const sx = esDim ? 1 : nval(r, 41, 1), sy = esDim ? 1 : nval(r, 42, 1);
           const rot = esDim ? 0 : nval(r, 50) * Math.PI / 180;
           const cols = esDim ? 1 : Math.max(1, nval(r, 70, 1)), filas = esDim ? 1 : Math.max(1, nval(r, 71, 1));
