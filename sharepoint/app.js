@@ -18,7 +18,8 @@ import { openUploadWizard, segmentControl } from "./carga.js";
 import { blankDocx, blankXlsx, initialsOf, stampPhoto } from "./agregar.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import { ActivityLog, MockActivity, ACCIONES } from "./actividad.js";
-import { NotesStore, MockNotes, validarNota, permisosNota, filtrarNotas, resumen as resumenNota } from "./notas.js";
+import { NotesStore, MockNotes, permisosNota, filtrarNotas, resumen as resumenNota, camposNota, notaVacia, docVacio, decodificar as decodificarNota, TIPOS as TIPOS_NOTA } from "./notas.js";
+import { NotaLienzo } from "./nota-lienzo.js";
 import * as off from "/compartido/sin-conexion.js";
 import * as cola from "./cola-subidas.js";
 import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "/compartido/pdf-comentarios.js";
@@ -2770,10 +2771,11 @@ async function syncQueue() {
 }
 
 // ---------- notas del proyecto ----------
-// Lista NotasProyecto en el sitio del proyecto abierto (ver notas.js). Visita sólo lee; Ingeniero crea y
-// edita las suyas; Jefe de proyecto y administrador editan todas. La sección "Reunión" del editor queda
-// reservada para grabar y transcribir reuniones (Tipo, Transcripcion, AudioUrl ya existen en la lista).
-const notes = { store: null, storeKey: "", list: [], cur: null, base: null, mock: null };
+// Lista NotasProyecto en el sitio del proyecto abierto (ver notas.js). La nota es una hoja libre
+// (nota-lienzo.js): texto donde se toca, lápiz, espacio en blanco y transcripción de reuniones en vivo.
+// Se guarda sola unos segundos después de cada cambio. Visita sólo lee; Ingeniero crea y edita las
+// suyas; Jefe de proyecto y administrador editan todas.
+const notes = { store: null, storeKey: "", list: [], cur: null, hoja: null, mock: null, timer: 0, guardando: null, pendiente: false, error: "" };
 
 function notesStore() {
   if (DEMO) return (notes.mock ??= new MockNotes());
@@ -2811,81 +2813,109 @@ async function loadNotes() {
 
 function renderNotes() {
   const q = $("notesSearch").value, list = filtrarNotas(notes.list, q), empty = $("notesEmpty");
-  $("notesTitle").textContent = `Notas · ${state.project?.codigo || ""}`;
   $("notesItems").innerHTML = list.map((n) => `<li><button type="button" class="note-row" data-id="${esc(n.id)}">${ic("note")}
     <span class="nr-title">${esc(n.titulo || "Sin título")}</span>
-    <span class="nr-sum">${esc(resumenNota(n.contenido)) || "&nbsp;"}</span>
-    <span class="nr-meta">${esc(n.autorNombre || n.autor)} · ${esc(noteDate(n.modificado))}</span></button></li>`).join("");
+    <span class="nr-sum">${esc(resumenNota(n.contenido)) || (n.dibujo ? "Dibujo a mano" : "&nbsp;")}</span>
+    <span class="nr-meta">${n.tipo === TIPOS_NOTA.REUNION ? `<span class="nr-tag">${ic("mic")} Reunión</span>` : ""}${esc(n.autorNombre || n.autor)} · ${esc(noteDate(n.modificado))}</span></button></li>`).join("");
   empty.hidden = !!list.length;
   empty.textContent = q.trim() ? "Ninguna nota coincide con la búsqueda."
     : notePerm().crear ? "Este proyecto todavía no tiene notas. Crea la primera con «Nueva nota»." : "Este proyecto todavía no tiene notas.";
 }
 
 function showNotesList() {
-  notes.cur = null; notes.base = null;
-  $("noteForm").hidden = true; $("notesListView").hidden = false; $("notesBack").hidden = true;
+  notes.hoja?.destruir(); notes.hoja = null; notes.cur = null;
+  const dlg = $("notesDlg");
+  dlg.classList.remove("editing");
+  $("noteView").hidden = true; $("notesListView").hidden = false;
+  $("notesBack").hidden = true; $("noteTitle").hidden = true; $("noteState").hidden = true; $("noteDelete").hidden = true;
+  $("notesTitle").hidden = false;
   $("notesTitle").textContent = `Notas · ${state.project?.codigo || ""}`;
 }
 
-// n = null → nota nueva.
-function openNote(n = null) {
-  const perm = notePerm(n), f = $("noteForm"), edit = n ? perm.editar : perm.crear;
-  notes.cur = n;
-  f.elements.titulo.value = n?.titulo || "";
-  f.elements.contenido.value = n?.contenido || "";
-  f.elements.titulo.readOnly = f.elements.contenido.readOnly = !edit;
-  notes.base = JSON.stringify([f.elements.titulo.value, f.elements.contenido.value]);
-  $("noteMeta").textContent = n
-    ? `${n.autorNombre || n.autor} · creada ${noteDate(n.fecha)}${n.modificado && n.modificado !== n.fecha ? ` · editada ${noteDate(n.modificado)}` : ""}${edit ? "" : " · sólo lectura"}`
-    : `${state.account?.name || state.account?.email || ""} · nueva`;
-  $("noteSave").hidden = !edit;
-  $("noteCancel").textContent = edit ? "Cancelar" : "Volver";
+// n = null → nota nueva (se crea en SharePoint al primer cambio).
+async function openNote(n = null) {
+  const perm = notePerm(n), editable = !!perm.editar;
+  notes.cur = n ? { ...n } : null; notes.error = ""; notes.pendiente = false;
+  const [doc, trans] = n ? await Promise.all([decodificarNota(n.dibujo, docVacio()), decodificarNota(n.transcripcion, [])]) : [docVacio(), []];
+  $("notesDlg").classList.add("editing");
+  $("notesListView").hidden = true; $("noteView").hidden = false;
+  $("notesBack").hidden = false; $("notesTitle").hidden = true;
+  const ti = $("noteTitle");
+  ti.hidden = false; ti.value = n?.titulo || ""; ti.readOnly = !editable;
   $("noteDelete").hidden = !(n && perm.borrar);
-  $("noteMsg").textContent = "";
-  // Reunión (futuro): si la nota ya trae transcripción se muestra; grabar aún no está disponible.
-  $("noteTranscript").hidden = !n?.transcripcion;
-  $("noteTranscriptText").textContent = n?.transcripcion || "";
-  $("notesListView").hidden = true; f.hidden = false; $("notesBack").hidden = false;
-  $("notesTitle").textContent = n ? "Nota" : "Nueva nota";
-  f.scrollTop = 0;
-  if (edit && !n) f.elements.titulo.focus();
+  setNoteState(editable ? (n ? "" : "Nueva nota") : "Sólo lectura");
+  notes.hoja = new NotaLienzo($("noteHost"), { editable, onCambio: scheduleNoteSave, onError: (m) => toast(m) });
+  notes.hoja.cargar(doc, trans);
+  renderNoteFoot();
 }
 
-const noteDirty = () => {
-  const f = $("noteForm");
-  return !f.hidden && notes.base !== null && notes.base !== JSON.stringify([f.elements.titulo.value, f.elements.contenido.value]);
-};
-// Vuelve a la lista; pregunta si hay cambios sin guardar.
-function leaveNote() {
-  if (noteDirty() && !confirm("Hay cambios sin guardar en la nota. ¿Descartarlos?")) return false;
+function renderNoteFoot() {
+  const n = notes.cur;
+  $("noteFoot").textContent = (n ? `${n.autorNombre || n.autor} · creada ${noteDate(n.fecha)}${n.modificado && n.modificado !== n.fecha ? ` · editada ${noteDate(n.modificado)}` : ""}`
+    : `${state.account?.name || state.account?.email || ""} · nueva`) + " · No anotes montos ni precios aquí: los datos de dinero van en Centros de costo.";
+}
+function setNoteState(txt, err = false) {
+  const el = $("noteState");
+  el.hidden = !txt; el.textContent = txt || ""; el.classList.toggle("err", err);
+}
+
+function scheduleNoteSave() {
+  if (!notes.hoja?.editable) return;
+  notes.pendiente = true;
+  setNoteState(notes.error ? "Sin guardar" : "Cambios sin guardar", !!notes.error);
+  clearTimeout(notes.timer);
+  notes.timer = setTimeout(saveNote, 1500);
+}
+
+// Guarda la nota abierta. Si ya hay un guardado en curso, espera y vuelve a guardar lo último.
+async function saveNote() {
+  clearTimeout(notes.timer);
+  if (notes.guardando) { await notes.guardando; if (!notes.pendiente) return; }
+  const hoja = notes.hoja;
+  if (!hoja?.editable || !notes.pendiente) return;
+  notes.pendiente = false;
+  const doc = hoja.doc, trans = hoja.trans, titulo = $("noteTitle").value;
+  if (!notes.cur && notaVacia(doc, trans) && !titulo.trim()) { setNoteState("Nueva nota"); return; }
+  setNoteState("Guardando…");
+  notes.guardando = (async () => {
+    const campos = await camposNota({ titulo, doc, trans });
+    if (notes.cur) {
+      Object.assign(notes.cur, await notesStore().guardar(notes.cur.id, campos, state.account?.email));
+    } else {
+      notes.cur = await notesStore().crear(campos, { proyecto: state.project.codigo, autor: state.account?.email, autorNombre: state.account?.name || "" });
+      $("noteDelete").hidden = !notePerm(notes.cur).borrar;
+    }
+    Object.assign(notes.cur, { titulo: campos.Title, contenido: campos.Contenido, dibujo: campos.Dibujo, transcripcion: campos.Transcripcion, tipo: campos.Tipo });
+    const i = notes.list.findIndex((x) => x.id === notes.cur.id);
+    if (i >= 0) notes.list[i] = { ...notes.cur }; else notes.list.unshift({ ...notes.cur });
+  })();
+  try {
+    await notes.guardando;
+    notes.error = "";
+    if (!notes.pendiente) setNoteState("Guardado");
+    renderNoteFoot();
+  } catch (e) {
+    notes.error = e.message; notes.pendiente = true;
+    setNoteState((!navigator.onLine ? "Sin conexión: no se guardó" : "No se guardó") + " · reintenta", true);
+    toast((!navigator.onLine ? "Sin conexión: la nota no se guardó. " : "No se pudo guardar la nota: ") + e.message);
+  } finally {
+    notes.guardando = null;
+  }
+  if (notes.pendiente && !notes.error) scheduleNoteSave();
+}
+
+// Vuelve a la lista guardando antes. Si no se pudo guardar, pregunta.
+async function leaveNote() {
+  if (notes.hoja?.editable) {
+    notes.hoja.tr?.detener();
+    document.activeElement?.blur?.();
+    if (notes.pendiente) { notes.error = ""; await saveNote(); }
+    if (notes.pendiente && !confirm("La nota no se pudo guardar. ¿Salir igual y perder los últimos cambios?")) return false;
+  }
+  notes.pendiente = false;
+  notes.list.sort((a, b) => new Date(b.modificado || 0) - new Date(a.modificado || 0));
   showNotesList(); renderNotes();
   return true;
-}
-
-async function saveNote(e) {
-  e.preventDefault();
-  const f = $("noteForm"), n = notes.cur, perm = notePerm(n), btn = $("noteSave");
-  if (!(n ? perm.editar : perm.crear)) return;
-  let data;
-  try { data = validarNota({ titulo: f.elements.titulo.value, contenido: f.elements.contenido.value }); }
-  catch (err) { $("noteMsg").textContent = err.message; return; }
-  btn.disabled = true; $("noteMsg").textContent = "";
-  try {
-    if (n) {
-      Object.assign(n, await notesStore().guardar(n.id, data, state.account?.email));
-    } else {
-      const nueva = await notesStore().crear({ ...data, proyecto: state.project.codigo, autor: state.account?.email, autorNombre: state.account?.name || "" });
-      notes.list.unshift(nueva);
-    }
-    notes.list.sort((a, b) => new Date(b.modificado || 0) - new Date(a.modificado || 0));
-    notes.base = null;
-    showNotesList(); renderNotes();
-    toast(n ? "✓ Nota guardada" : "✓ Nota creada");
-  } catch (err) {
-    $("noteMsg").textContent = (!navigator.onLine ? "Sin conexión: la nota no se guardó. " : "No se pudo guardar la nota: ") + err.message;
-  } finally {
-    btn.disabled = false;
-  }
 }
 
 async function deleteNote() {
@@ -2893,37 +2923,40 @@ async function deleteNote() {
   if (!n || !notePerm(n).borrar) return;
   if (!confirm(`¿Eliminar la nota «${n.titulo || "Sin título"}»?`)) return;
   try {
+    clearTimeout(notes.timer); notes.pendiente = false;
+    if (notes.guardando) await notes.guardando.catch(() => {});
     await notesStore().borrar(n.id);
     notes.list = notes.list.filter((x) => x.id !== n.id);
-    notes.base = null;
     showNotesList(); renderNotes();
     toast("Nota eliminada");
   } catch (err) {
-    $("noteMsg").textContent = "No se pudo eliminar la nota: " + err.message;
+    toast("No se pudo eliminar la nota: " + err.message);
   }
 }
 
 function wireNotes() {
   $("btnNotes").addEventListener("click", openNotes);
-  $("notesClose").addEventListener("click", () => { if (!noteDirty() || confirm("Hay cambios sin guardar en la nota. ¿Descartarlos?")) { notes.base = null; $("notesDlg").close(); } });
+  $("notesClose").addEventListener("click", async () => { if (await leaveNote()) $("notesDlg").close(); });
   $("notesBack").addEventListener("click", leaveNote);
-  $("noteCancel").addEventListener("click", leaveNote);
   $("notesNew").addEventListener("click", () => openNote(null));
   $("notesSearch").addEventListener("input", renderNotes);
   $("notesItems").addEventListener("click", (e) => {
     const b = e.target.closest(".note-row");
     if (b) openNote(notes.list.find((n) => n.id === b.dataset.id) || null);
   });
-  $("noteForm").addEventListener("submit", saveNote);
+  $("noteTitle").addEventListener("input", scheduleNoteSave);
+  $("noteTitle").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
   $("noteDelete").addEventListener("click", deleteNote);
-  // Esc / botón Atrás: desde una nota vuelve a la lista; desde la lista cierra.
+  // Esc / botón Atrás: desde una nota vuelve a la lista (guardando); desde la lista cierra.
   $("notesDlg").addEventListener("cancel", (e) => {
-    if (!$("noteForm").hidden) { e.preventDefault(); leaveNote(); }
+    if (!$("noteView").hidden) { e.preventDefault(); leaveNote(); }
   });
-  // Ctrl/Cmd + S guarda la nota abierta.
-  $("noteForm").addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); $("noteForm").requestSubmit(); }
+  // Ctrl/Cmd + S guarda ya.
+  $("notesDlg").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && notes.hoja) { e.preventDefault(); notes.pendiente = true; saveNote(); }
   });
+  // Al cerrar la pestaña con cambios sin guardar, el navegador avisa.
+  addEventListener("beforeunload", (e) => { if (notes.pendiente || notes.guardando) { saveNote(); e.preventDefault(); e.returnValue = ""; } });
 }
 
 function restorePathFromHash() {

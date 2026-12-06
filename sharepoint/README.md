@@ -243,14 +243,23 @@ En pantallas de hasta 720 px los botones de cada archivo se ocultan. Un **toque 
 
 ## Notas del proyecto
 
-Botón **Notas** en la barra del explorador (junto a Agregar). Cada proyecto tiene sus notas: título, texto,
-autor y fechas, con búsqueda. Código en `notas.js` (pruebas: `node --test sharepoint/tests/notas.test.mjs`).
+Botón **Notas** en la barra del explorador (junto a Agregar). Cada proyecto tiene sus notas, con búsqueda.
+Cada nota es una **hoja libre**, como un PDF en el visor (`nota-lienzo.js`):
 
-- **Dónde se guardan:** lista `NotasProyecto` en el sitio del proyecto abierto (hoy `/sites/Tovaku`), igual que
-  `ComentariosPDF` e `HistorialDocumental`. La columna `Proyecto` separa las notas de cada proyecto. La lista se
-  crea sola la primera vez que alguien con permiso de edición en el sitio guarda una nota.
-- **No son para dinero:** el editor recuerda que montos y precios van en Centros de costo (`/sites/Administracion`).
-- **Roles:** Visita sólo lee; Ingeniero crea y edita/borra las suyas; Jefe de proyecto y Administrador, todas.
-- **Grabar reuniones (pendiente):** la nota ya tiene la sección "Reunión" (botón desactivado) y la lista se crea
-  con las columnas `Tipo` (Nota | Reunión), `Transcripcion`, `AudioUrl` y `DuracionSeg`. El audio irá a la
-  biblioteca del proyecto y la transcripción a `Transcripcion`; si una nota ya trae transcripción, se muestra.
+- **Texto** donde se toca (el cuadro se apoya en el renglón); el asa lo mueve. Color y tamaño en el botón de color.
+- **Lápiz** y **destacador** con color y grosor; **goma** (también el botón lateral del S Pen).
+  Al usar un lápiz, el dedo sólo desplaza la hoja (la palma no raya). Sin lápiz, un dedo dibuja y dos desplazan.
+- **Espacio**: tocar y arrastrar hacia abajo abre espacio en blanco (todo lo de abajo baja); hacia arriba lo
+  cierra sin montar nada. **Más hoja** alarga la hoja. Deshacer/Rehacer (30 pasos) y zoom.
+- **Transcribir**: transcripción en vivo de la reunión con el reconocimiento de voz del navegador
+  (`/compartido/transcribir.js`, Chrome/Edge y Safari; no en Firefox ni en la app nativa). Cada frase
+  queda con su hora en el panel; "Pasar a la hoja" la copia como texto al final. No se guarda audio
+  (columnas `AudioUrl`/`DuracionSeg` reservadas para eso).
+- Se guarda sola 1,5 s después de cada cambio y al volver a la lista.
+
+Datos (`notas.js`, pruebas `node --test sharepoint/tests/notas.test.mjs`): lista `NotasProyecto` en el sitio del
+proyecto (hoy `/sites/Tovaku`), igual que `ComentariosPDF`; la columna `Proyecto` separa las notas. La hoja va en
+`Dibujo` y la transcripción en `Transcripcion`, comprimidas (deflate + base64, máx. 60.000 caracteres cada una);
+`Contenido` guarda el texto plano para buscar. La lista se crea sola con la primera nota guardada por alguien con
+permiso de edición en el sitio. No son para datos de dinero (el pie de la nota lo recuerda).
+Roles: Visita sólo lee; Ingeniero crea y edita/borra las suyas; Jefe de proyecto y Administrador, todas.

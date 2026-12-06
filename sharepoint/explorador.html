@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión documental · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=31">
+  <link rel="stylesheet" href="styles.css?v=32">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
@@ -435,12 +435,15 @@
     </div>
   </dialog>
 
-  <!-- Notas del proyecto (lista NotasProyecto en el sitio del proyecto, ver notas.js).
-       La sección "Reunión" queda lista para grabar y transcribir reuniones más adelante. -->
+  <!-- Notas del proyecto: lista y hoja libre (texto donde se toca, lápiz, espacio, transcripción en vivo).
+       Datos en notas.js (lista NotasProyecto del sitio del proyecto), hoja en nota-lienzo.js. -->
   <dialog id="notesDlg" class="projects notes-dlg" aria-labelledby="notesTitle">
-    <div class="preview-head">
+    <div class="preview-head notes-head">
       <button id="notesBack" class="btn ghost" type="button" aria-label="Volver a las notas" title="Volver a las notas" hidden><svg class="ic" aria-hidden="true"><use href="#ic-arrow-left"/></svg></button>
       <div class="preview-title" id="notesTitle">Notas</div>
+      <input id="noteTitle" class="note-title-in" type="text" maxlength="255" placeholder="Título de la nota" aria-label="Título de la nota" autocomplete="off" hidden>
+      <span id="noteState" class="note-state" role="status" aria-live="polite" hidden></span>
+      <button id="noteDelete" class="btn ghost danger" type="button" title="Eliminar la nota" aria-label="Eliminar la nota" hidden><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg></button>
       <button id="notesClose" class="btn" type="button" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
     </div>
     <div id="notesListView" class="notes-view">
@@ -452,26 +455,12 @@
       <ul id="notesItems" class="notes-items"></ul>
       <p id="notesEmpty" class="empty" hidden></p>
     </div>
-    <form id="noteForm" class="notes-view note-form" autocomplete="off" hidden>
-      <input name="titulo" class="note-title" placeholder="Título" maxlength="255" aria-label="Título">
-      <p id="noteMeta" class="note-meta"></p>
-      <textarea name="contenido" class="note-body" placeholder="Escribe la nota…" aria-label="Contenido"></textarea>
-      <section class="note-meeting" aria-labelledby="noteMeetTitle">
-        <div class="nm-head"><svg class="ic" aria-hidden="true"><use href="#ic-mic"/></svg><span id="noteMeetTitle">Reunión</span><span class="nm-soon">Próximamente</span></div>
-        <p class="nm-text">Aquí podrás grabar la reunión y la transcripción quedará guardada en esta nota.</p>
-        <button id="noteRecord" class="btn ghost" type="button" disabled><svg class="ic" aria-hidden="true"><use href="#ic-mic"/></svg> Grabar reunión</button>
-        <div id="noteTranscript" class="nm-transcript" hidden><div class="nm-sub">Transcripción</div><div id="noteTranscriptText"></div></div>
-      </section>
-      <p class="note-hint">No anotes montos ni precios aquí: los datos de dinero van en Centros de costo.</p>
-      <p id="noteMsg" class="err" role="alert"></p>
-      <div class="row-actions">
-        <button id="noteSave" class="btn primary" type="submit">Guardar</button>
-        <button id="noteCancel" class="btn ghost" type="button">Cancelar</button>
-        <button id="noteDelete" class="btn ghost danger note-del" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg> Eliminar</button>
-      </div>
-    </form>
+    <div id="noteView" class="note-view" hidden>
+      <div id="noteHost" class="note-host"></div>
+      <p id="noteFoot" class="note-foot"></p>
+    </div>
   </dialog>
 
-  <script type="module" src="app.js?v=33"></script>
+  <script type="module" src="app.js?v=34"></script>
 </body>
 </html>
