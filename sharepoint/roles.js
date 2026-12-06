@@ -82,11 +82,17 @@ export function normalizeRole(r) {
 // Si todavía no hay ningún administrador registrado (configuración inicial), quien entra es
 // administrador provisional para poder crear las listas y registrarse. Eso sólo vale para quien
 // puede entrar al sitio de administración: si la lectura falla (sin acceso), entra con el rol por defecto.
+// Si un correo quedó registrado más de una vez, manda el registro con el rol más alto.
+const RANGO = [ROLES.VISITA, ROLES.INGENIERO, ROLES.JEFE, ROLES.ADMIN];
+function registroDe(users, email) {
+  const recs = (users || []).filter((u) => normEmail(u.correo) === email);
+  return recs.sort((a, b) => RANGO.indexOf(normalizeRole(b.rol)) - RANGO.indexOf(normalizeRole(a.rol)))[0];
+}
 export function resolveUser(account, users, cfg = ROLES_DEFAULTS, listReadable = true) {
   const email = normEmail(account?.email || account?.username);
   const name = account?.name || email;
   const bootstrap = (cfg.administradores || []).map(normEmail);
-  const rec = (users || []).find((u) => normEmail(u.correo) === email);
+  const rec = registroDe(users, email);
   if (bootstrap.includes(email)) {
     return { email, name: rec?.nombre || name, role: ROLES.ADMIN, projects: rec?.proyectos || [], id: rec?.id, registered: !!rec, source: "config" };
   }
