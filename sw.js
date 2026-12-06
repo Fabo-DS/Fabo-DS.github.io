@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v55";
+const VERSION = "v57";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -65,7 +65,7 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=32",
+  "/sharepoint/app.js?v=34",
   "/compartido/visor-dxf.js?v=1",
   "/sharepoint/auth.js",
   "/sharepoint/config.js",
@@ -82,6 +82,8 @@ const OPCIONALES = [
   "/sharepoint/sitio-admin.js",
   "/sharepoint/permisos-apps.js",
   "/sharepoint/plantillas.js",
+  "/sharepoint/notas.js",
+  "/sharepoint/nota-lienzo.js",
   "/usuarios/",
   "/usuarios/app.js?v=6",
   "/usuarios/styles.css?v=6",
@@ -114,6 +116,7 @@ const OPCIONALES = [
   // Vista preliminar del Word (cotizaciones/vista-previa.js)
   "https://cdn.jsdelivr.net/npm/docx-preview@0.3.7/dist/docx-preview.min.js",
   "/compartido/iconos.js",
+  "/compartido/transcribir.js",
   "/compartido/sin-conexion.js",
   "/compartido/app-nativa.js",
   "/compartido/pdf-comentarios.js",
@@ -123,7 +126,7 @@ const OPCIONALES = [
   "/config/iso.js",
   "/config/marca.js",
   "/config/logo.svg",
-  "/sharepoint/styles.css?v=30",
+  "/sharepoint/styles.css?v=32",
   "/visor-pdf/",
   "/visor-pdf/index.html",
   "/visor-pdf/app.js",
