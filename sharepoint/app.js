@@ -164,10 +164,31 @@ async function switchProject(code, path = []) {
 }
 
 // ---------- clientes (2 iniciales del código de documentos) ----------
-// Clientes conocidos: los de /config/iso.js (segmento "proyecto") + los que se crearon con cada proyecto.
+// Clientes conocidos: los de la Cartera de clientes (/clientes/, la lista única de la plataforma) + los de
+// /config/iso.js (segmento "proyecto") + los que se crearon con cada proyecto.
 let baseClients = null;
 const BASE_CLIENTS = () => (baseClients ??= (isoSegment(iso, "proyecto")?.opciones || []).map((o) => ({ ...o, proyectos: [...(o.proyectos || [])] })));
-const knownClients = () => clientList(BASE_CLIENTS(), state.allProjects);
+const cartera = { store: null, clientes: [], cargada: false };
+const knownClients = () => clientList([...BASE_CLIENTS(), ...cartera.clientes], state.allProjects);
+
+// Lee la cartera la primera vez que se abre ⚙ Proyectos. Sin permiso en la lista, el selector sigue con lo de antes.
+async function cargarCartera() {
+  if (DEMO || cartera.cargada) return;
+  cartera.cargada = true;
+  try {
+    const { ClientesStore } = await import("/clientes/datos.js");
+    cartera.store = new ClientesStore((u, o) => state.regLib.api(u, o));
+    cartera.clientes = (await cartera.store.clientes()).filter((c) => c.iniciales).map((c) => ({ codigo: c.iniciales, nombre: c.nombre }));
+  } catch (e) { console.warn("No se pudo leer la cartera de clientes", e); }
+}
+// Un cliente nuevo creado desde un proyecto también queda en la cartera (si la persona puede escribir en ella).
+async function agregarACartera({ cliente, iniciales }) {
+  if (!cartera.store || cartera.clientes.some((c) => c.codigo === iniciales)) return;
+  try {
+    await cartera.store.guardar({ nombre: cliente, iniciales, rut: "", direccion: "", giro: "", ciudad: "", web: "", contactos: [], notas: "", logo: "" });
+    cartera.clientes.push({ codigo: iniciales, nombre: cliente });
+  } catch (e) { console.warn("No se pudo agregar el cliente a la cartera", e); }
+}
 
 // Deja el segmento "proyecto" con todos los clientes y cada proyecto ligado a sus iniciales.
 function syncClients() {
@@ -235,6 +256,15 @@ function openProjects() {
   $("projectsDlg").showModal();
   renderProjectsDlg();
   resetProjectForm();
+  if (!cartera.cargada) cargarCartera().then(() => {
+    // Rehace el selector con los clientes de la cartera sin perder lo que ya se eligió.
+    const f = $("projForm"), v = f.elements.cliente.value;
+    if (!$("projectsDlg").open || v === NEW_CLIENT) return;
+    const p = state.allProjects.find((x) => x.id && x.id === f.elements.id.value) || null;
+    fillClientSelect(p);
+    if (v) f.elements.cliente.value = v;
+    renderClientFields();
+  });
 }
 
 function renderProjectsDlg() {
@@ -288,7 +318,9 @@ async function saveProjectForm(e) {
     plantilla: f.elements.plantilla.value || undefined };
   msg.className = "muted"; msg.textContent = "Comprobando la carpeta…";
   try {
+    const nuevo = f.elements.cliente.value === NEW_CLIENT;
     const saved = await state.registry.save(data, state.allProjects.filter((p) => p.origen === "lista"), knownClients());
+    if (nuevo) await agregarACartera(data);
     await reloadProjects(saved.codigo);
     renderProjectsDlg(); resetProjectForm();
     msg.textContent = `✓ Guardado: ${saved.nombre}`;

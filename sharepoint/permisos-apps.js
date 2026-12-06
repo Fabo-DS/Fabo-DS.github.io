@@ -7,6 +7,8 @@
 //   - Aplicaciones: cada aplicación tiene sus listas y carpetas con permisos propios (sin herencia del sitio)
 //     y un grupo de SharePoint con las personas que tienen acceso a ella:
 //       Gestión documental  listas del visor y del historial en el sitio de los documentos → todos los registrados
+//       Cartera de clientes lista Clientes (sitio Cotizaciones) → jefes de proyecto (Colaborar); el equipo de
+//                           Cotizaciones la lee (Leer) para elegir el cliente de cada oferta
 //       Cotizaciones        listas y carpeta Ofertas del sitio Cotizaciones → equipo de Cotizaciones
 //       Centros de costo    CentrosCosto, GastosCC y la carpeta "Centros de costo" → todos los registrados
 //       Finanzas            FacturasCC, PagosCC, ConfigFinanzas y las carpetas de facturas y pagos de cada centro
@@ -32,6 +34,7 @@ export const ROLES_COTIZAN = [ROLES.INGENIERO, ROLES.JEFE];
 export function definirApps({
   admin = adminSiteConfig(),
   cot = win().ABSOLUTE_COTIZACIONES || {},
+  cli = win().ABSOLUTE_CLIENTES || {},
   fin = win().ABSOLUTE_FINANZAS || {},
   doc = CONFIG,
 } = {}) {
@@ -39,6 +42,9 @@ export function definirApps({
   const g = admin.grupos || { usuarios: "Plataforma Usuarios", administradores: "Plataforma Administradores" };
   const cl = cot.listas || {}, fl = fin.listas || {};
   const carpetaCentros = cot.centrosCosto?.carpetaSitio || "Centros de costo";
+  const sitioCot = cot.sitio || "/sites/Cotizaciones", hostCot = cot.hostname || host;
+  const sitioCli = cli.sitio || sitioCot, hostCli = cli.hostname || hostCot;
+  const grupoCot = "Cotizaciones Usuarios";
   return [
     {
       id: "documental", nombre: "Gestión documental", miembros: "todos",
@@ -52,12 +58,24 @@ export function definirApps({
       carpetas: [],
     },
     {
-      id: "cotizaciones", nombre: "Cotizaciones", miembros: "cotizaciones",
-      texto: "Clientes, plantillas, cotizaciones y los Word de las ofertas.",
-      host: cot.hostname || host, sitio: cot.sitio || "/sites/Cotizaciones",
-      grupos: { usuarios: "Cotizaciones Usuarios", administradores: g.administradores },
+      // Cartera de clientes (pedido de Fabian, 2026-12-06): la modifican los jefes de proyecto. La misma lista la lee el
+      // equipo de Cotizaciones (grupo de esa app, si está en el mismo sitio) para elegir el cliente de cada oferta.
+      id: "clientes", nombre: "Cartera de clientes", miembros: "jefes",
+      texto: "Clientes con sus datos y contactos, compartidos por Cotizaciones, Centros de costo y los proyectos. Jefes de proyecto la modifican; el equipo de Cotizaciones la lee.",
+      host: hostCli, sitio: sitioCli,
+      grupos: { usuarios: "Clientes Usuarios", administradores: g.administradores },
       listas: [
-        { nombre: cl.clientes || "Clientes", nivel: "Colaborar" },
+        { nombre: cli.lista || cl.clientes || "Clientes", nivel: "Colaborar",
+          otros: hostCli === hostCot && sitioCli === sitioCot ? { [grupoCot]: "Leer" } : {} },
+      ],
+      carpetas: [],
+    },
+    {
+      id: "cotizaciones", nombre: "Cotizaciones", miembros: "cotizaciones",
+      texto: "Plantillas, cotizaciones y los Word de las ofertas. Los clientes están en la Cartera de clientes.",
+      host: hostCot, sitio: sitioCot,
+      grupos: { usuarios: grupoCot, administradores: g.administradores },
+      listas: [
         { nombre: cl.plantillas || "PlantillasCotizacion", nivel: "Colaborar" },
         { nombre: cl.cotizaciones || "Cotizaciones", nivel: "Colaborar" },
         { nombre: cl.equipo || "CotizacionesEquipo", nivel: "Leer" },
@@ -118,7 +136,8 @@ export function miembrosApp(app, { users = [], equipoCot = [], accesoFin = [], a
 export function planApp(app) {
   const a = (nivel) => ({ [app.grupos.usuarios]: nivel, [app.grupos.administradores]: "Editar" });
   return [
-    ...app.listas.map((l) => ({ tipo: "lista", nombre: l.nombre, asignaciones: a(l.nivel) })),
+    // "otros": grupos de otra aplicación del mismo sitio que también necesitan la lista (p. ej. Cotizaciones lee Clientes).
+    ...app.listas.map((l) => ({ tipo: "lista", nombre: l.nombre, asignaciones: { ...(l.otros || {}), ...a(l.nivel) } })),
     ...app.carpetas.map((c) => ({ tipo: "carpeta", nombre: c.ruta, asignaciones: a(c.nivel) })),
   ];
 }
@@ -188,16 +207,20 @@ export class AccesoSharePoint {
 
   // { app, existen, protegidas, faltan: [nombres], sinProteger: [nombres], error }
   async estado(app) {
-    const r = { id: app.id, existen: 0, protegidas: 0, faltan: [], sinProteger: [], error: "" };
+    const r = { id: app.id, existen: 0, protegidas: 0, faltan: [], sinProteger: [], error: "", protegidasNombres: [] };
     try {
       const c = this.cliente(this.urlApp(app));
       for (const o of await this._objetivos(app)) {
         const unica = o.tipo === "lista" ? await c.listaUnica(o.nombre) : await c.carpetaUnica(`${await this._biblioteca(app)}/${o.nombre}`);
         if (unica === null) { r.faltan.push(o.nombre); continue; }
         r.existen++;
-        if (unica) r.protegidas++; else r.sinProteger.push(o.nombre);
+        if (unica) { r.protegidas++; r.protegidasNombres.push(o.nombre); } else r.sinProteger.push(o.nombre);
       }
+      // Una lista con permisos propios no basta: si el grupo de la aplicación aún no existe, nadie de la aplicación entra
+      // (p. ej. la lista Clientes venía protegida por Cotizaciones antes de tener su propia aplicación).
+      if (r.protegidas && !(await c.findGroup(app.grupos.usuarios))) { r.sinProteger.push(...r.protegidasNombres); r.protegidas = 0; r.sinGrupo = true; }
     } catch (e) { r.error = e.message; }
+    delete r.protegidasNombres;
     return r;
   }
 

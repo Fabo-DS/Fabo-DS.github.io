@@ -11,6 +11,9 @@
 
 import { SpList, normEmail, ROLES } from "../sharepoint/roles.js";
 import { ProjectRegistry } from "../sharepoint/proyectos.js";
+import { clientesConfig, COLS_CLIENTES, clienteDeItem, clienteACampos, validarCliente, unirClientes } from "../clientes/datos.js";
+// La cartera de clientes es una sola para toda la plataforma (/clientes/, pedido de Fabian 2026-12-06).
+export { validarCliente, unirClientes };
 
 export const CFG_DEFAULTS = {
   hostname: "abscontrolcl.sharepoint.com", sitio: "/sites/Cotizaciones",
@@ -371,26 +374,7 @@ export const puedeEditar = (perm, cot, correo = perm.correo) => puedeVer(perm, c
 export const clientesVisibles = (perm, clientes) => (perm.clientes === null ? clientes : clientes.filter((c) => c.id && perm.clientes.has(c.id)));
 
 // ---------- clientes ----------
-// Une los clientes de la lista Clientes con los conocidos por los proyectos ({ codigo, nombre }).
-// Los conocidos que no están en la lista aparecen con sus iniciales y sin datos (id vacío).
-const norm = (x) => String(x || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-export function unirClientes(lista = [], conocidos = []) {
-  const out = [...lista];
-  for (const k of conocidos) {
-    if (out.some((c) => (c.iniciales && c.iniciales === k.codigo) || norm(c.nombre) === norm(k.nombre))) continue;
-    out.push({ id: "", nombre: k.nombre, iniciales: k.codigo, rut: "", giro: "", direccion: "", ciudad: "", web: "", logo: "", contactos: [], notas: "", origen: "proyectos" });
-  }
-  return out.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-}
-export function validarCliente(c, todos = []) {
-  if (!String(c.nombre || "").trim()) throw new Error("Falta el nombre del cliente.");
-  const ini = String(c.iniciales || "").trim().toUpperCase();
-  if (ini && !/^[A-Z]{2}$/.test(ini)) throw new Error("Las iniciales deben ser 2 letras (las mismas del código de documentos, ej. TO).");
-  const otro = todos.find((x) => x.id !== c.id && x.id && ((ini && x.iniciales === ini) || norm(x.nombre) === norm(c.nombre)));
-  if (otro) throw new Error(otro.iniciales === ini && ini ? `Las iniciales ${ini} ya son de ${otro.nombre}.` : `Ya existe el cliente ${otro.nombre}.`);
-  for (const k of c.contactos || []) if (k.correo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(k.correo)) throw new Error(`Correo no válido: ${k.correo}`);
-  return { ...c, nombre: c.nombre.trim(), iniciales: ini };
-}
+// unirClientes y validarCliente vienen de la cartera de clientes (/clientes/datos.js).
 
 // Carpeta y nombre del Word en la biblioteca del sitio: Ofertas/<Cliente>/<N° Rev - Proyecto>/<archivo>.
 const limpiarRuta = (x) => String(x || "").replace(/["*:<>?/\\|#%~&{}]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 80);
@@ -454,20 +438,13 @@ export class Lista extends SpList {
 }
 
 const COLS = {
-  clientes: ["Iniciales", "Rut", "Direccion", { name: "Datos", multi: true }, { name: "Logo", multi: true }],
+  clientes: COLS_CLIENTES,
   plantillas: ["Descripcion", { name: "Datos", multi: true }],
   cotizaciones: ["Numero", "Correlativo", "Anio", "Tipo", "Revision", "Cliente", "Estado", "Moneda", "Total", "Responsable", "FechaEmision", "FechaVencimiento", "FechaSeguimiento", "CentroCosto", { name: "Datos", multi: true }],
   equipo: ["Correo", "Telefono", "Clientes"],
   centros: ["Codigo", "Cotizacion", "Numero", "Cliente", "Moneda", "Monto", "JefeProyecto", "OrdenCompra", "FechaInicio", "Estado", "Proyecto", { name: "Datos", multi: true }],
 };
 
-const clienteDeItem = (it) => {
-  const f = it.fields || {}, d = parse(f.Datos, {});
-  return { id: it.id, nombre: f.Title || "", iniciales: String(f.Iniciales || "").toUpperCase(), rut: f.Rut || "", direccion: f.Direccion || "",
-    giro: d.giro || "", ciudad: d.ciudad || "", web: d.web || "", contactos: d.contactos || [], notas: d.notas || "", logo: f.Logo || "" };
-};
-const clienteACampos = (c) => ({ Title: c.nombre, Iniciales: c.iniciales || "", Rut: c.rut || "", Direccion: c.direccion || "",
-  Datos: JSON.stringify({ giro: c.giro || "", ciudad: c.ciudad || "", web: c.web || "", contactos: c.contactos || [], notas: c.notas || "" }), Logo: c.logo || "" });
 const plantillaDeItem = (it) => { const f = it.fields || {}; return { ...parse(f.Datos, {}), id: it.id, nombre: f.Title || "", descripcion: f.Descripcion || "" }; };
 const plantillaACampos = (p) => { const { id, nombre, descripcion, ...resto } = p; return { Title: nombre, Descripcion: descripcion || "", Datos: JSON.stringify(resto) }; };
 const cotDeItem = (it) => {
@@ -495,8 +472,11 @@ export class CotStore {
   constructor(graph, cfg = cotConfig()) {
     this.cfg = cfg;
     // CentrosCosto (montos de los proyectos ganados) va en el sitio de administración; el resto, en Cotizaciones.
+    // Clientes es la cartera central de la plataforma (/config/clientes.js; hoy en el mismo sitio Cotizaciones).
+    const cart = cfg.cartera || clientesConfig();
     this.l = Object.fromEntries(Object.entries(COLS).map(([k, cols]) =>
-      [k, new Lista(graph, cfg, cfg.listas[k], cols, k === "centros" ? cfg.sitioCentros : cfg.sitio)]));
+      [k, k === "clientes" ? new Lista(graph, { ...cfg, hostname: cart.hostname }, cart.lista, cols, cart.sitio)
+        : new Lista(graph, cfg, cfg.listas[k], cols, k === "centros" ? cfg.sitioCentros : cfg.sitio)]));
     this.location = `${cfg.hostname}${cfg.sitio}`;
   }
   // { clientes: "ok" | "missing" | "error", ... }
