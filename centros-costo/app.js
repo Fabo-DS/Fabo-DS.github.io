@@ -53,6 +53,8 @@ const cotDe = (cc) => state.cots.find((c) => c.id === cc.cotId) || null;
 const nombreDe = (correo) => state.usuarios.find((u) => normEmail(u.correo) === normEmail(correo))?.nombre || correo || "";
 const jefeDe = (cc) => cc.jefeNombre || nombreDe(cc.jefe) || "—";
 const m = (n, moneda) => esc(fmt(n, moneda, cfg));
+// El cliente abre su ficha en la Cartera de clientes (datos, contactos y sus otros proyectos).
+const clienteLink = (cc) => (cc.clienteId ? `<a href="/clientes/#/cliente/${encodeURIComponent(cc.clienteId)}" title="Ver en la Cartera de clientes">${esc(cc.clienteNombre || "Cliente")}</a>` : esc(cc.clienteNombre || ""));
 // Equivalencia en pesos de un monto en la moneda del centro, al valor de hoy.
 function enPesosHoy(n, moneda) {
   if (moneda === "CLP") return null;
@@ -185,7 +187,7 @@ function vistaFicha(id) {
     <div class="ed-head cc-head">
       <a class="btn ghost sm" href="#/">${ic("arrow-left")} Centros de costo</a>
       <div class="ed-title"><h1>${esc(cc.codigo)} <span class="muted">· ${esc(cc.nombre || "")}</span></h1>
-        <p class="muted">${esc(cc.clienteNombre || "")} · Jefe: ${esc(jefeDe(cc))}${cc.oc ? ` · ${esc(cc.oc)}` : ""} · Inicio ${esc(fechaNum(cc.fechaInicio))}${cerrado ? ` · Cerrado ${esc(fechaNum(cc.fechaCierre))}` : ""}
+        <p class="muted">${clienteLink(cc)} · Jefe: ${esc(jefeDe(cc))}${cc.oc ? ` · ${esc(cc.oc)}` : ""} · Inicio ${esc(fechaNum(cc.fechaInicio))}${cerrado ? ` · Cerrado ${esc(fechaNum(cc.fechaCierre))}` : ""}
           <span class="estado" data-estado="${cerrado ? "Desistida" : "Ganada"}">${cerrado ? "Cerrado" : "En curso"}</span></p></div>
       <div class="cc-acts">
         <button type="button" class="btn" id="btnEditarCentro">${ic("pencil")}<span class="lbl"> Editar datos</span></button>

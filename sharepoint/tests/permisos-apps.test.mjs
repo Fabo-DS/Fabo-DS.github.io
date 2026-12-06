@@ -99,3 +99,16 @@ test("proteger Finanzas: listas existentes, y facturas/pagos de cada centro de c
   assert.deepEqual(s, [{ id: "finanzas", cambios: 1 }]);
   assert.equal(store.grupos.has("Cotizaciones Usuarios"), false);
 });
+
+test("cartera de clientes: jefes modifican, el equipo de Cotizaciones lee; Clientes ya no es de Cotizaciones", () => {
+  const cli = app("clientes");
+  assert.equal(cli.sitio, "/sites/Cotizaciones");
+  assert.equal(cli.grupos.usuarios, "Clientes Usuarios");
+  assert.ok(!app("cotizaciones").listas.some((l) => l.nombre === "Clientes"));
+  assert.deepEqual(planApp(cli), [{ tipo: "lista", nombre: "Clientes",
+    asignaciones: { "Cotizaciones Usuarios": "Leer", "Clientes Usuarios": "Colaborar", "Plataforma Administradores": "Editar" } }]);
+  assert.deepEqual(miembrosApp(cli, { users: USERS, adminsCfg: [] }).usuarios, ["jefe@x.cl"]);
+  // En otro sitio no se mezcla el grupo de Cotizaciones.
+  const otra = definirApps({ admin: ADMIN, cot: { sitio: "/sites/Cotizaciones" }, cli: { sitio: "/sites/Comercial", lista: "Clientes" }, fin: {} }).find((a) => a.id === "clientes");
+  assert.deepEqual(Object.keys(planApp(otra)[0].asignaciones), ["Clientes Usuarios", "Plataforma Administradores"]);
+});

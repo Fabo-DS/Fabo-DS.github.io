@@ -299,6 +299,7 @@ function renderAcceso() {
       : e.error ? `<span class="err">${esc(e.error)}</span>`
       : !e.existen ? '<span class="falta">Sus listas aún no existen</span>'
       : !e.sinProteger.length ? `<span class="ok">✓ Protegida</span>${e.faltan.length ? `<div class="muted">Aún no existen: ${esc(e.faltan.join(", "))}</div>` : ""}`
+      : e.sinGrupo ? `<span class="pend">Falta proteger: aún no existe el grupo ${esc(app.grupos.usuarios)}</span>`
       : e.protegidas ? `<span class="pend">Falta proteger: ${esc(e.sinProteger.join(", "))}</span>`
       : `<span class="pend">Sin proteger: hoy la ve todo el sitio</span>`;
     // Dos toques (sin confirm(), que algunos celulares bloquean): el primero explica, el segundo aplica.

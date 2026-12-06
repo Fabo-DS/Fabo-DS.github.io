@@ -1,0 +1,37 @@
+/* Cartera de clientes: sobre los estilos de /cotizaciones/styles.css */
+.filtros { justify-content: flex-start; }
+.filtros .search { max-width: 460px; }
+.filtros .seg { flex: none; }
+.filtros .seg .muted { font-variant-numeric: tabular-nums; margin-left: 2px; }
+.ccard .cc-txt b { display: flex; align-items: center; gap: 2px; }
+.ccard .sm { font-size: 12.5px; }
+
+.back { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; font-size: 13.5px; }
+.back:hover { color: var(--text); }
+.ficha-head { display: flex; align-items: center; gap: 18px; margin: 8px 0 22px; flex-wrap: wrap; }
+.ficha-head h1 { margin: 0 0 4px; font-size: 1.6rem; font-weight: 600; letter-spacing: -0.01em; display: flex; align-items: center; gap: 4px; }
+.ficha-head p { margin: 0; }
+.ficha-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ficha-grid h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.datos { margin: 0; display: grid; gap: 10px; }
+.datos div { display: grid; grid-template-columns: 110px 1fr; gap: 10px; }
+.datos dt { color: var(--muted); font-size: 13px; }
+.datos dd { margin: 0; overflow-wrap: anywhere; }
+.kts, .rel { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.kt { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
+.kt:first-child { border-top: 0; padding-top: 0; }
+.kt-l { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13.5px; }
+.kt-l a, .datos a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+.rel a { display: flex; flex-direction: column; gap: 1px; padding: 7px 8px; margin: 0 -8px; border-radius: 7px; color: inherit; text-decoration: none; }
+.rel a:hover { background: var(--accent-soft); }
+.rel .muted { font-size: 12.5px; }
+
+@media (max-width: 760px) {
+  .ficha-grid { grid-template-columns: 1fr; }
+  .filtros .search { max-width: none; flex-basis: 100%; }
+  .datos div { grid-template-columns: 90px 1fr; }
+  .contacto { grid-template-columns: 1fr 1fr; }
+}
+
+/* Botón "Subir logo" (label) en una sola línea */
+.logo-row label.btn { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; width: auto; }

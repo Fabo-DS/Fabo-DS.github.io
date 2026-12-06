@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v62";
+const VERSION = "v63";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -65,7 +65,7 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=36",
+  "/sharepoint/app.js?v=37",
   "/compartido/visor-dxf.js?v=2",
   "/compartido/visor-dwg.js?v=1",
   "/sharepoint/auth.js",
@@ -87,10 +87,10 @@ const OPCIONALES = [
   "/sharepoint/nota-lienzo.js",
   "/sharepoint/nota-word.js",
   "/usuarios/",
-  "/usuarios/app.js?v=6",
+  "/usuarios/app.js?v=7",
   "/usuarios/styles.css?v=6",
   "/cotizaciones/",
-  "/cotizaciones/app.js?v=7",
+  "/cotizaciones/app.js?v=8",
   "/cotizaciones/styles.css?v=5",
   "/cotizaciones/datos.js",
   "/cotizaciones/word.js",
@@ -99,13 +99,18 @@ const OPCIONALES = [
   "/cotizaciones/plantilla-absolute.docx",
   "/config/cotizaciones.js",
   "/centros-costo/",
-  "/centros-costo/app.js?v=7",
+  "/centros-costo/app.js?v=8",
   "/centros-costo/styles.css?v=2",
   "/centros-costo/lector.js?v=1",
   "/centros-costo/lector-archivos.js?v=1",
   "/centros-costo/datos.js",
   "/centros-costo/tipo-cambio.js",
   "/centros-costo/demo.js",
+  "/clientes/",
+  "/clientes/app.js?v=1",
+  "/clientes/styles.css?v=1",
+  "/clientes/datos.js",
+  "/config/clientes.js",
   "/finanzas/",
   "/finanzas/app.js?v=2",
   "/finanzas/styles.css?v=1",

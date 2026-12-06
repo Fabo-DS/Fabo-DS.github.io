@@ -22,6 +22,9 @@ export const ROLE_LIST = [ROLES.VISITA, ROLES.INGENIERO, ROLES.JEFE, ROLES.ADMIN
 // Centros de costo (utilidad, gastos): sólo jefes de proyecto y administradores (pedido de Fabian, 2026-12-03).
 export const ROLES_CENTROS = [ROLES.JEFE, ROLES.ADMIN];
 export const puedeCentrosCosto = (user) => ROLES_CENTROS.includes(user?.role);
+// Cartera de clientes (/clientes/): la ven y modifican jefes de proyecto y administradores (pedido de Fabian, 2026-12-06).
+export const ROLES_CARTERA = [ROLES.JEFE, ROLES.ADMIN];
+export const puedeCartera = (user) => ROLES_CARTERA.includes(user?.role);
 
 export const ROLE_INFO = {
   [ROLES.VISITA]: "Ve y descarga los documentos de sus proyectos. No sube ni borra.",

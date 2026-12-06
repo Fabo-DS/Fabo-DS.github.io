@@ -9,6 +9,7 @@
  *   icono        nombre de un icono de ICONOS_APP (mismo trazo que /compartido/iconos.js)
  *   soloAdmin    true = sólo la ven los administradores (rol de /sharepoint/roles.js)
  *   requiere     acceso que hace falta para verla ("centros" = jefe de proyecto o administrador;
+ *                "clientes" = jefe de proyecto o administrador (cartera de clientes);
  *                "cotizaciones" = asignado en Gestión de usuarios;
  *                "finanzas" = administrador o en el acceso de Finanzas, lista ConfigFinanzas)
  *   etiqueta     texto pequeño opcional junto al título (p. ej. "Administración")
@@ -23,6 +24,16 @@ export const APLICACIONES = [
     descripcion: "Documentos de los proyectos en SharePoint: consulta, carga y revisión.",
     href: "/sharepoint/explorador.html",
     icono: "carpetas",
+  },
+  {
+    // Cartera única de clientes que usan Cotizaciones, Centros de costo y los proyectos (pedido de Fabian, 2026-12-06).
+    // La ven y modifican jefes de proyecto y administradores.
+    id: "clientes",
+    titulo: "Cartera de clientes",
+    descripcion: "Clientes con RUT, contactos y logo, compartidos por todas las aplicaciones.",
+    href: "/clientes/",
+    icono: "clientes",
+    requiere: "clientes",
   },
   {
     id: "cotizaciones",
@@ -71,5 +82,6 @@ export const ICONOS_APP = {
   cotizaciones: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3.5",
   centros: "M4 20h16M6.5 16.5v-5M11 16.5V7.5M15.5 16.5v-3.5M19.5 4.5l-4 4-3-2.5-5.5 5",
   finanzas: "M4 6.5h16v11H4zM4 10h16M7.5 14h3M15 14h1.5",
+  clientes: "M3.5 8.5h17v11h-17zM8.5 8.5V6a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 15.5 6v2.5M3.5 13.5h17M10.5 13.5v2h3v-2",
   flecha: "m9.5 6 6 6-6 6",
 };

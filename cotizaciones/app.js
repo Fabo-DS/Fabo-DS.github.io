@@ -270,7 +270,8 @@ function vistaClientes() {
     </button>`;
   }).join("");
   return `
-    <div class="bar"><p class="muted">${state.perm.clientes === null ? "Clientes con su logo, datos y contactos. Las iniciales son las mismas del código de documentos." : "Tus clientes asignados. Para trabajar con otro cliente, pide que te lo asignen en Gestión de usuarios."}</p>
+    <div class="bar"><p class="muted">${state.perm.clientes === null ? "Clientes con su logo, datos y contactos. Las iniciales son las mismas del código de documentos." : "Tus clientes asignados. Para trabajar con otro cliente, pide que te lo asignen en Gestión de usuarios."}
+        ${state.perm.admin || state.perm.jefe ? `Son los de la <a href="/clientes/">Cartera de clientes</a>, la misma lista para toda la plataforma.` : ""}</p>
       ${state.perm.clientesNuevos ? `<button class="btn primary" type="button" id="btnNuevoCliente">${ic("plus")} Nuevo cliente</button>` : ""}</div>
     <div class="ccards">${cards || '<p class="empty">Aún no hay clientes.</p>'}</div>`;
 }
@@ -308,7 +309,8 @@ function abrirCliente(c = null, alGuardar = null) {
       <button type="button" class="btn ghost sm" id="addContacto">${ic("plus")} Agregar contacto</button></fieldset>
     <label>Notas<textarea name="notas" rows="2">${esc(clienteEditando.notas)}</textarea></label>
     <p id="clienteMsg" class="note" role="status"></p>`;
-  $("btnQuitarCliente").hidden = !(c?.id && state.perm.editarTodas);
+  // Como en la Cartera de clientes: sólo un administrador elimina (el cliente lo usan otras aplicaciones).
+  $("btnQuitarCliente").hidden = !(c?.id && state.perm.admin);
   $("dlgCliente").showModal();
 }
 
