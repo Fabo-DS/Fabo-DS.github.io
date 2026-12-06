@@ -1,0 +1,47 @@
+/* Cartera de proveedores: sobre /cotizaciones/styles.css y /clientes/styles.css */
+.head-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.filtros select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; }
+.rubros { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.rubros .chip { margin-left: 0; }
+.tabs .muted { font-weight: 400; font-variant-numeric: tabular-nums; margin-left: 2px; }
+
+.historial-prov { margin-top: 26px; }
+.historial-prov .bar { justify-content: flex-start; margin-bottom: 10px; }
+.historial-prov .bar .grow { flex: 1; }
+.historial-prov h2 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+.grid.hist td, .grid.mats td { padding: 10px 14px; font-size: 14px; }
+.grid .c-fecha { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.grid .c-mat { min-width: 200px; }
+.grid td .muted.sm { display: block; }
+.grid.mats td a { color: inherit; }
+.linkish { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Materiales de una compra */
+.items-tabla { overflow-x: auto; margin-top: 4px; }
+table.compra-items { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.compra-items th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 4px 6px; }
+table.compra-items th.num, table.compra-items td.num { text-align: right; }
+table.compra-items td { padding: 4px 6px; vertical-align: middle; }
+table.compra-items td:first-child { width: 44%; }
+.dlg-body table.compra-items input, .dlg-body table.compra-items select { width: 100%; padding: 7px 8px; font: inherit; color: var(--text); }
+table.compra-items td.num input { text-align: right; font-variant-numeric: tabular-nums; min-width: 80px; }
+table.compra-items select { min-width: 78px; }
+.note a { color: var(--accent); }
+table.compra-items .i-total { white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 90px; }
+.items-pie { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.items-pie .grow { flex: 1; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+@media (max-width: 760px) {
+  .head-acts { width: 100%; }
+  .head-acts .btn { flex: 1; justify-content: center; }
+  .filtros select { flex: 1; }
+  .grid.hist td.c-mat, .grid.mats td.c-mat { grid-column: 1 / -1; order: -1; min-width: 0; font-weight: 600; }
+  table.compra-items thead { display: none; }
+  table.compra-items, table.compra-items tbody { display: block; }
+  table.compra-items tr { position: relative; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; padding: 8px 40px 8px 0; border-top: 1px solid var(--line); }
+  table.compra-items td { padding: 0; width: auto !important; }
+  table.compra-items td:first-child { grid-column: 1 / -1; }
+  table.compra-items td.i-total { grid-column: 1 / -1; text-align: right; }
+  table.compra-items td:last-child { position: absolute; right: 0; top: 8px; }
+}

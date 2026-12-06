@@ -14,7 +14,7 @@ const USERS = [
 ];
 
 test("definirApps: datos de dinero siempre en el sitio de administración, nunca en Tovaku", () => {
-  for (const id of ["centros", "finanzas"]) assert.equal(app(id).sitio, "/sites/Administracion");
+  for (const id of ["centros", "finanzas", "proveedores"]) assert.equal(app(id).sitio, "/sites/Administracion");
   assert.equal(app("documental").sitio, "/sites/Tovaku");
   assert.equal(app("cotizaciones").sitio, "/sites/Cotizaciones");
   assert.deepEqual(app("finanzas").listas.map((l) => l.nombre), ["FacturasCC", "PagosCC", "ConfigFinanzas"]);
@@ -111,4 +111,13 @@ test("cartera de clientes: jefes modifican, el equipo de Cotizaciones lee; Clien
   // En otro sitio no se mezcla el grupo de Cotizaciones.
   const otra = definirApps({ admin: ADMIN, cot: { sitio: "/sites/Cotizaciones" }, cli: { sitio: "/sites/Comercial", lista: "Clientes" }, fin: {} }).find((a) => a.id === "clientes");
   assert.deepEqual(Object.keys(planApp(otra)[0].asignaciones), ["Clientes Usuarios", "Plataforma Administradores"]);
+});
+
+test("cartera de proveedores: jefes modifican; proveedores y compras en el sitio de administración", () => {
+  const p = app("proveedores");
+  assert.equal(p.sitio, "/sites/Administracion");
+  assert.equal(p.grupos.usuarios, "Proveedores Usuarios");
+  assert.deepEqual(planApp(p).map((o) => o.nombre), ["Proveedores", "ComprasProveedores"]);
+  assert.deepEqual(planApp(p)[1].asignaciones, { "Proveedores Usuarios": "Colaborar", "Plataforma Administradores": "Editar" });
+  assert.deepEqual(miembrosApp(p, { users: USERS, adminsCfg: [] }).usuarios, ["jefe@x.cl"]);
 });

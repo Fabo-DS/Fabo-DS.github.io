@@ -19,6 +19,7 @@ import { adivinarCategoria, montoGasto, etiquetaMonto, textoDocumento, documento
 import { datosDemo, VALORES_DEMO } from "./demo.js";
 import { finConfig, FinanzasStore, MockFinanzasStore, puedeFinanzas, resumenCentroFin } from "/finanzas/datos.js";
 import { datosDemo as finDemo } from "/finanzas/demo.js";
+import { normNombre } from "/clientes/datos.js";
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -36,7 +37,7 @@ const nombreMoneda = (m) => ({ CLP: "pesos", UF: "UF", USD: "dólar", EUR: "euro
 
 const state = {
   store: null, roles: null, account: null, me: null, tc: null,
-  centros: [], cots: [], gastos: [], usuarios: [],
+  centros: [], cots: [], gastos: [], usuarios: [], proveedores: [],
   hoy: hoyISO(), hoyTC: {}, filtro: { estado: ESTADOS_CC.ACTIVO, cliente: "", jefe: "", q: "" },
 };
 
@@ -177,7 +178,7 @@ function vistaFicha(id) {
       <td class="c-fecha" data-label="Fecha">${esc(fechaNum(g.fecha))}</td>
       <td data-label="Categoría">${esc(g.categoria)}</td>
       <td class="c-tit" data-label="Descripción">${esc(g.descripcion)}${g.registradoNombre ? `<span class="muted">${esc(g.registradoNombre)}</span>` : ""}</td>
-      <td data-label="Proveedor">${esc(g.proveedor || "—")}</td>
+      <td data-label="Proveedor">${g.proveedorId ? `<a href="/proveedores/#/proveedor/${encodeURIComponent(g.proveedorId)}" title="Ver en la Cartera de proveedores">${esc(g.proveedor)}</a>` : esc(g.proveedor || "—")}</td>
       <td data-label="Documento">${esc(g.documento || "—")}</td>
       <td class="num" data-label="Monto">${m(g.monto, g.moneda)}${g.moneda !== "CLP" ? `<span class="clp">${esc(fmtCLP(g.montoCLP, cfg))}</span>` : ""}</td>
       ${cc.moneda !== "CLP" ? `<td class="num" data-label="En ${esc(cc.moneda)}">${m(g.montoCentro, cc.moneda)}</td>` : ""}
@@ -234,6 +235,18 @@ function textoFin(cc, r) {
 }
 // Finanzas: si quien entra es administrador o tiene acceso a finanzas, trae las facturas para el enlace de la ficha.
 // No detiene la pantalla y, sin acceso o sin listas, no muestra nada.
+// Cartera de proveedores (/proveedores/, sitio de administración): sólo para sugerir el proveedor y su RUT al
+// registrar un gasto. Sin la lista o sin acceso, el campo queda como texto libre.
+const proveedorPorNombre = (n) => { const k = normNombre(n); return k ? state.proveedores.find((p) => normNombre(p.nombre) === k) || null : null; };
+async function cargarProveedores() {
+  try {
+    const m = await import("/proveedores/datos.js");
+    let store;
+    if (DEMO) { const { datosDemo: provDemo } = await import("/proveedores/demo.js"); store = new m.MockProveedoresStore(provDemo(state.hoy)); }
+    else store = new m.ProveedoresStore((u, o) => state.api(u, o), m.proveedoresConfig());
+    if ((await store.estado()).proveedores === "ok") state.proveedores = await store.proveedores();
+  } catch (e) { console.info("Cartera de proveedores no disponible", e); }
+}
 async function cargarFinanzas() {
   try {
     const fin = DEMO ? new MockFinanzasStore(finDemo(state.hoy)) : new FinanzasStore((u, o) => state.api(u, o), finConfig());
@@ -281,13 +294,14 @@ function abrirGasto(cc, g = null) {
       <label id="lblCategoria">Categoría<select name="categoria">${opciones(CATEGORIAS_GASTO, d.categoria)}</select></label>
       <label>Documento<input name="documento" value="${esc(d.documento)}" placeholder="Factura 18233, boleta, OC…"></label>
       <label class="span2" id="lblDescripcion">Descripción<input name="descripcion" value="${esc(d.descripcion)}" placeholder="Qué se compró o pagó" required></label>
-      <label>Proveedor<input name="proveedor" value="${esc(d.proveedor)}" placeholder="Interno, si es mano de obra propia"></label>
+      <label>Proveedor<input name="proveedor" value="${esc(d.proveedor)}" placeholder="Interno, si es mano de obra propia" list="dlProveedores"></label>
       <label>RUT del proveedor<input name="rutProveedor" value="${esc(d.rutProveedor || "")}" placeholder="76.123.456-7" autocomplete="off"></label>
       <label>Moneda<select name="moneda">${opciones(MONEDAS_GASTO.map((x) => [x, cfg.monedas.find((y) => y.codigo === x)?.nombre || x]), d.moneda)}</select></label>
       <label id="lblMonto">Monto neto<input name="monto" value="${esc(montoTxt)}" inputmode="decimal" placeholder="0" required></label>
       <label id="lblValor">Valor del día ($)<input name="valorMoneda" inputmode="decimal" value="${esc(d.moneda !== "CLP" && d.valorMoneda ? d.valorMoneda : "")}"></label>
       <label id="lblValorCentro" hidden>Valor ${esc(nombreMoneda(cc.moneda))} del día ($)<input name="valorCentro" inputmode="decimal" value="${esc(d.valorCentro && cc.moneda !== "CLP" ? d.valorCentro : "")}"></label>
     </div>
+    <datalist id="dlProveedores">${state.proveedores.map((p) => `<option value="${esc(p.nombre)}">${esc(p.rut)}</option>`).join("")}</datalist>
     <div id="itemsDoc" class="items-doc" hidden></div>
     <p class="equiv" id="equiv" aria-live="polite"></p>
     <label id="lblRespaldo">Respaldo (factura, boleta o foto, opcional)<input type="file" name="respaldo" accept=".pdf,image/*,.xlsx,.docx,.xml"></label>
@@ -330,6 +344,8 @@ function abrirGasto(cc, g = null) {
   gastoEditando.traerValores = traerValores;
   f.oninput = (e) => {
     if (e.target.name === "valorMoneda" || e.target.name === "valorCentro") e.target.dataset.fuente = "manual";
+    // Proveedor de la Cartera de proveedores: completa su RUT (así el gasto aparece en su historial de compras).
+    if (e.target.name === "proveedor") { const p = proveedorPorNombre(e.target.value); if (p?.rut && !f.elements.rutProveedor.value.trim()) f.elements.rutProveedor.value = p.rut; }
     const fila = e.target.closest("tr[data-item]");
     if (fila) { const it = gastoEditando.items[Number(fila.dataset.item)]; if (it) it[e.target.dataset.campo] = e.target.dataset.campo === "monto" ? num(e.target.value) : e.target.value; }
     actualizar();
@@ -453,6 +469,7 @@ async function guardarGasto() {
     const fuente = [mon !== "CLP" ? f.elements.valorMoneda.dataset.fuente : "", cc.moneda !== "CLP" && cc.moneda !== mon ? f.elements.valorCentro.dataset.fuente : ""].filter(Boolean)[0] || g?.fuenteCambio || "";
     const doc = gastoEditando.doc;
     const comun = { centroId: cc.id, centro: cc.codigo, fecha: f.elements.fecha.value, proveedor: f.elements.proveedor.value.trim(), documento: f.elements.documento.value.trim(),
+      proveedorId: proveedorPorNombre(f.elements.proveedor.value)?.id || "",
       rutProveedor: normalizarRut(f.elements.rutProveedor.value) || f.elements.rutProveedor.value.trim(), moneda: mon, valorMoneda: num(f.elements.valorMoneda.value), fuenteCambio: fuente };
     if (doc) comun.documentoTributario = { tipo: doc.tipo, codigoTipo: doc.codigoTipo, folio: doc.folio, rut: comun.rutProveedor || doc.rut, fecha: doc.fecha,
       neto: doc.neto, exento: doc.exento, iva: doc.iva, total: doc.total, leidoDe: doc.fuente };
@@ -677,6 +694,7 @@ async function main() {
   state.tcCargando = true;
   render();
   cargarFinanzas();
+  cargarProveedores();
   await cargarValoresHoy();
   state.tcCargando = false;
   refrescarSinSalto();

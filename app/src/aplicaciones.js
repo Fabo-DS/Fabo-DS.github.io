@@ -9,7 +9,7 @@
  *   icono        nombre de un icono de ICONOS_APP (mismo trazo que /compartido/iconos.js)
  *   soloAdmin    true = sólo la ven los administradores (rol de /sharepoint/roles.js)
  *   requiere     acceso que hace falta para verla ("centros" = jefe de proyecto o administrador;
- *                "clientes" = jefe de proyecto o administrador (cartera de clientes);
+ *                "clientes" = jefe de proyecto o administrador (carteras de clientes y de proveedores);
  *                "cotizaciones" = asignado en Gestión de usuarios;
  *                "finanzas" = administrador o en el acceso de Finanzas, lista ConfigFinanzas)
  *   etiqueta     texto pequeño opcional junto al título (p. ej. "Administración")
@@ -33,6 +33,16 @@ export const APLICACIONES = [
     descripcion: "Clientes con RUT, contactos y logo, compartidos por todas las aplicaciones.",
     href: "/clientes/",
     icono: "clientes",
+    requiere: "clientes",
+  },
+  {
+    // Proveedores, contactos e historial de materiales comprados (pedido de Fabian, 2026-12-06). Mismo acceso que la
+    // Cartera de clientes: jefes de proyecto y administradores. Datos en el sitio de administración.
+    id: "proveedores",
+    titulo: "Cartera de proveedores",
+    descripcion: "Proveedores con sus contactos y el historial de materiales comprados.",
+    href: "/proveedores/",
+    icono: "proveedores",
     requiere: "clientes",
   },
   {
@@ -83,5 +93,6 @@ export const ICONOS_APP = {
   centros: "M4 20h16M6.5 16.5v-5M11 16.5V7.5M15.5 16.5v-3.5M19.5 4.5l-4 4-3-2.5-5.5 5",
   finanzas: "M4 6.5h16v11H4zM4 10h16M7.5 14h3M15 14h1.5",
   clientes: "M3.5 8.5h17v11h-17zM8.5 8.5V6a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 15.5 6v2.5M3.5 13.5h17M10.5 13.5v2h3v-2",
+  proveedores: "M3 6.5h11v9H3zM14 9.5h3.5l3 3v3H14M5 17.5a1.75 1.75 0 1 0 3.5 0 1.75 1.75 0 1 0-3.5 0M15.5 17.5a1.75 1.75 0 1 0 3.5 0 1.75 1.75 0 1 0-3.5 0",
   flecha: "m9.5 6 6 6-6 6",
 };
