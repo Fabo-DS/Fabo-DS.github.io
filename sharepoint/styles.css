@@ -177,7 +177,7 @@ table.files { width: 100%; border-collapse: collapse; }
   .files td.c-size, .files td.c-mod { display: none; }
   .files td.c-actions { grid-column: 1 / -1; }
   .actions { justify-content: flex-start; }
-  .user #userName { display: none; }
+  .user #userName, .user #userRole, .user #btnLogout { display: none; } /* en el celular: cerrar sesión desde Inicio → Cuenta */
   .topbar { flex-wrap: wrap; }
   .project-pick { order: 3; flex-basis: 100%; margin-left: 0; }
   .project-pick select { flex: 1; width: auto; }
@@ -192,6 +192,8 @@ table.files { width: 100%; border-collapse: collapse; }
 }
 
 /* Roles y permisos */
+/* En la app del celular tampoco se muestran rol ni Salir (están en Inicio → Cuenta). */
+.app-nativa .user #userRole, .app-nativa .user #btnLogout { display: none; }
 .role-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
   background: var(--draft-bg); color: var(--draft); white-space: nowrap; }
 .role-badge[data-role="Administrador"] { background: var(--rej-bg); color: var(--rej); }
