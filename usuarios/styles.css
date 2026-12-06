@@ -66,6 +66,12 @@ main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 64px; }
 .sitio-tabla .err { color: var(--danger); }
 .sitio-acciones { display: flex; gap: 10px; flex-wrap: wrap; }
 .sitio-acciones .ayuda { flex-basis: 100%; margin: 0; }
+.acc-h { font-size: 14px; margin: 16px 0 0; }
+.sitio-tabla td.acc-btn { text-align: right; white-space: nowrap; }
+.sitio-tabla .pend { color: var(--warn, #9a6700); }
+.acc-sitio { margin-top: 14px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px; }
+.acc-sitio ul { margin: 6px 0 0; padding-left: 18px; }
+@media (max-width: 720px) { .sitio-tabla td.acc-btn { white-space: normal; } }
 
 .kpi-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
@@ -181,3 +187,44 @@ legend { padding: 0 4px; font-weight: 500; }
 .cot-tag .ic { width: 14px; height: 14px; }
 .c-rol .cot-tag { display: flex; white-space: normal; align-items: flex-start; min-width: 0; }
 .c-rol .cot-tag .ic { flex: none; margin-top: 1px; }
+
+/* Matriz de acceso: usuarios × proyectos y aplicaciones */
+.mat-head { margin-top: 28px; }
+.mat-ley { font-size: 13px; display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mat-nota { margin: 4px 0 10px; }
+.mat-wrap { overflow: auto; max-height: 70vh; }
+.matriz { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+.matriz th, .matriz td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; background: var(--surface); }
+.matriz thead th { position: sticky; top: 0; z-index: 2; font-weight: 600; color: var(--muted); vertical-align: bottom; }
+.matriz .m-user { position: sticky; left: 0; z-index: 1; text-align: left; min-width: 180px; max-width: 240px; border-right: 1px solid var(--line); }
+.matriz thead .m-user { z-index: 3; }
+.matriz .m-user b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.matriz .m-proy { min-width: 56px; }
+.matriz .m-proy .m-cod { display: block; color: var(--text); }
+.matriz .m-proy .m-sp { display: block; font-size: 11px; font-weight: 400; }
+.matriz .m-sep { border-left: 2px solid var(--line); }
+.matriz tbody tr:hover td { background: var(--hover, rgba(127,127,127,.06)); }
+.mat-c { display: inline-block; width: 22px; height: 22px; border-radius: 6px; border: 1.5px dashed color-mix(in srgb, var(--muted) 55%, transparent); background: transparent; vertical-align: middle; }
+.mat-c.on { border: 1.5px solid var(--accent, #2563eb); background: var(--accent, #2563eb); }
+.mat-c.on.todos { opacity: .45; }
+.mat-c.ro { cursor: default; }
+button.mat-c { cursor: pointer; padding: 0; }
+button.mat-c:hover { border-color: var(--accent, #2563eb); }
+button.mat-c:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; }
+button.mat-c[aria-busy="true"] { opacity: .5; cursor: progress; }
+.mat-ley .mat-c { width: 14px; height: 14px; border-radius: 4px; }
+@media (max-width: 720px) { .matriz .m-user { min-width: 120px; max-width: 150px; } .matriz .m-proy { min-width: 48px; } }
+
+/* Acceso en SharePoint en el celular: cada fila como tarjeta, para que el botón Proteger quede dentro de la pantalla
+   (antes la tabla se salía del recuadro y el toque no llegaba al botón). Hasta 1000 px: algunos celulares muestran
+   la página en "vista de escritorio" (~980 px) y la tabla tampoco cabía. */
+@media (max-width: 1000px) {
+  #acceso .sitio-tabla thead { display: none; }
+  #acceso .sitio-tabla, #acceso .sitio-tabla tbody, #acceso .sitio-tabla tr, #acceso .sitio-tabla td { display: block; width: auto; }
+  #acceso .sitio-tabla tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  #acceso .sitio-tabla td { padding: 2px 0; border: 0; }
+  #acceso .sitio-tabla td.acc-btn { text-align: left; margin-top: 6px; }
+  #acceso .sitio-tabla td.acc-btn:empty { display: none; }
+}
+.dup-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #8a5a00; background: #fff4d6; border: 1px solid #f0d58a; vertical-align: middle; }
+:root[data-theme="dark"] .dup-tag { color: #f5d27a; background: #3a2f12; border-color: #6b5520; }

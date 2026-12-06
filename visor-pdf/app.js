@@ -4,7 +4,7 @@
 // v2: respuestas en hilo, resaltado de áreas, comentarios por versión del
 // documento y copia en caché para abrir sin conexión (app móvil).
 import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
-import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "../compartido/pdf-comentarios.js";
+import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios, trazoSuave } from "../compartido/pdf-comentarios.js";
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
 
@@ -220,7 +220,9 @@ class SharePointStore {
     const name = this.cfg.commentsListName.replace(/'/g, "''");
     const r = await graph(`/sites/${siteId}/lists?$filter=displayName eq '${name}'&$select=id,displayName`, { interactive: false });
     if (!r.value?.length) {
-      const err = new Error(`No existe la lista "${this.cfg.commentsListName}" en el sitio.`);
+      // Graph sólo lista lo que el usuario puede ver: sin permiso en la lista, parece que no existiera.
+      const err = new Error(`No se encontró la lista "${this.cfg.commentsListName}" o no tienes permiso para verla. ` +
+        `Si eres administrador, créala; si no, pide al administrador que proteja "Gestión documental" en Gestión de usuarios › Acceso en SharePoint.`);
       err.code = "noList"; throw err;
     }
     this.listId = r.value[0].id;
@@ -467,6 +469,7 @@ function renderPendingBadge() {
 
 // ---------- Estado ----------
 const state = {
+  savingInks: [],   // trazos de lápiz o destacador que se están guardando (se siguen viendo)
   cfg: null, store: null, pdf: null,
   // doc = { id, name, meta, version, latest, versions, drive, item, cached }
   doc: null,
@@ -494,6 +497,7 @@ async function openPdf(data, doc) {
   state.pdf = await pdfjsLib.getDocument({ data }).promise;
   state.doc = doc;
   state.selected = null; state.replyTo = null;
+  if (hist.docId !== doc.id) histReset();
   $("emptyState").hidden = true;
   $("docName").innerHTML = `<span class="dn">${esc(doc.name)}</span>${doc.version ? `<span class="dv">v${esc(doc.version)}</span>` : ""}`;
   $("docName").title = doc.name + (doc.version ? ` · v${doc.version}` : "");
@@ -591,7 +595,7 @@ function setZoom(s, anchor) {
 
 // Pellizco (tablet/celular) y Ctrl+rueda o pellizco del trackpad (PC) sobre el documento:
 // zoom del PDF, no de la página. Fuera del visor (barra, cabecera) el navegador hace su zoom.
-// Dos dedos = zoom; un dedo o el lápiz siguen dibujando.
+// Dos dedos = zoom y desplazamiento (con o sin herramienta); un dedo o el lápiz dibujan si hay herramienta.
 (function setupPinchZoom() {
   const viewer = $("viewer"), host = $("pages");
   let wheelK = 1, wheelAt = null, wheelRaf = 0;
@@ -613,32 +617,78 @@ function setZoom(s, anchor) {
     if (touchIds.size >= 2) { state.cancelDraw?.(); e.stopPropagation(); }
   }, true);
   for (const t of ["pointerup", "pointercancel"]) viewer.addEventListener(t, (e) => touchIds.delete(e.pointerId), true);
-  let pinch = null;
+  // El visor maneja todos los toques sobre el documento (touch-action: none en styles.css):
+  // si el navegador empezara su propio desplazamiento con el primer dedo, el gesto de dos dedos
+  // ya no se podría tomar y no haría nada.
+  // - Un dedo sin herramienta: desplaza, con inercia al soltar. Con herramienta: dibuja.
+  // - Dos dedos: pellizco = zoom y arrastrar = desplazar, a la vez. El punto del documento que
+  //   quedó bajo los dedos al empezar los sigue (escala con transform y desplazamiento real).
+  let pinch = null, pan = null, fling = 0;
   const mid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
   const gap = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+  const stopFling = () => { if (fling) { cancelAnimationFrame(fling); fling = 0; } };
+  const startPan = (p) => { pan = { last: p, t: performance.now(), vx: 0, vy: 0 }; };
+  const movePan = (p) => {
+    const dx = p.x - pan.last.x, dy = p.y - pan.last.y, now = performance.now(), dt = Math.max(1, now - pan.t);
+    viewer.scrollLeft -= dx; viewer.scrollTop -= dy;
+    // velocidad suavizada en px/ms para la inercia
+    pan.vx = 0.8 * (dx / dt) + 0.2 * pan.vx; pan.vy = 0.8 * (dy / dt) + 0.2 * pan.vy;
+    pan.last = p; pan.t = now;
+  };
+  const endPan = () => {
+    if (!pan) return;
+    let { vx, vy } = pan; const quieto = performance.now() - pan.t > 80; pan = null;
+    if (quieto || Math.hypot(vx, vy) < 0.15) return;
+    let prev = performance.now();
+    const step = (now) => {
+      const dt = Math.min(32, now - prev); prev = now;
+      viewer.scrollLeft -= vx * dt; viewer.scrollTop -= vy * dt;
+      const f = Math.pow(0.995, dt); vx *= f; vy *= f;
+      fling = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+    };
+    fling = requestAnimationFrame(step);
+  };
+  const pt = (t) => ({ x: t.clientX, y: t.clientY });
   viewer.addEventListener("touchstart", (e) => {
-    if (e.touches.length !== 2 || !state.pdf) return;
+    stopFling();
+    if (!state.pdf) return;
+    if (e.touches.length === 1) {
+      if (!state.adding && !pinch) startPan(pt(e.touches[0]));
+      return;
+    }
+    if (e.touches.length !== 2) return;
+    pan = null;
     state.cancelDraw?.();        // el primer dedo pudo empezar un trazo: se descarta
     const m = mid(e.touches), hr = host.getBoundingClientRect();
-    pinch = { d0: gap(e.touches), m, k: 1 };
-    host.style.transformOrigin = `${m.x - hr.left}px ${m.y - hr.top}px`;
-    e.preventDefault();
+    pinch = { d0: gap(e.touches), last: m, k: 1, ox: m.x - hr.left, oy: m.y - hr.top };
+    host.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
+    if (e.cancelable) e.preventDefault();
   }, { passive: false });
   viewer.addEventListener("touchmove", (e) => {
+    if (pan && e.touches.length === 1) { if (e.cancelable) e.preventDefault(); movePan(pt(e.touches[0])); return; }
     if (!pinch || e.touches.length !== 2) return;
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
+    const m = mid(e.touches);
+    viewer.scrollLeft -= m.x - pinch.last.x;
+    viewer.scrollTop -= m.y - pinch.last.y;
+    pinch.last = m;
     const lim = Math.min(4, Math.max(0.3, state.scale * gap(e.touches) / pinch.d0)) / state.scale;
-    pinch.k = lim; pinch.m = mid(e.touches);
-    host.style.transform = `scale(${lim})`;
+    if (Math.abs(lim - pinch.k) > 0.002) { pinch.k = lim; host.style.transform = `scale(${lim})`; }
   }, { passive: false });
-  const endPinch = (e) => {
+  const endTouch = (e) => {
+    if (pan && e.touches.length === 0) { endPan(); return; }
     if (!pinch || e.touches.length >= 2) return;
-    const { k, m } = pinch; pinch = null;
+    const { k, ox, oy } = pinch; pinch = null;
     host.style.transform = ""; host.style.transformOrigin = "";
-    setZoom(state.scale * k, m);
+    // Ancla: donde quedó en pantalla el punto del documento que estaba bajo los dedos.
+    const hr = host.getBoundingClientRect();
+    if (Math.abs(k - 1) > 0.002) setZoom(state.scale * k, { x: hr.left + ox, y: hr.top + oy });
+    // Queda un dedo y no hay herramienta: sigue desplazando con ese dedo.
+    if (e.touches.length === 1 && !state.adding) startPan(pt(e.touches[0]));
   };
-  viewer.addEventListener("touchend", endPinch);
-  viewer.addEventListener("touchcancel", endPinch);
+  viewer.addEventListener("touchend", endTouch);
+  viewer.addEventListener("touchcancel", endTouch);
+  viewer.addEventListener("wheel", stopFling, { passive: true });
   // Safari (iPad/Mac): evita su zoom de página sobre el documento.
   for (const t of ["gesturestart", "gesturechange"]) viewer.addEventListener(t, (e) => e.preventDefault());
 })();
@@ -709,6 +759,7 @@ async function loadComments() {
   }
   sortComments(); renderList(); drawMarks();
   $("liveBadge").hidden = !state.doc || state.readOnly || !navigator.onLine;
+  paintUndo();
 }
 
 function offlineNotice(when) {
@@ -781,7 +832,7 @@ function drawShape(svg, aspect, c, color) {
   if ((kind === "highlight" || kind === "ink") && c.points?.length) {
     // Rayado: el grosor escala con la página (sin non-scaling-stroke). Destacador amarillo
     // translúcido y ancho; lápiz fino del color de su autor.
-    const d = c.points.map(([px, py], i) => `${i ? "L" : "M"}${X(px).toFixed(1)},${Y(py).toFixed(1)}`).join(" ");
+    const d = trazoSuave(c.points, ([px, py]) => [X(px), Y(py)]);
     const hl = kind === "highlight";
     g.appendChild(svgEl("path", { d, class: hl ? "hl" : "ink", stroke: c.color || (hl ? "#ffd43b" : color), "stroke-width": c.width || (hl ? 18 : 2.6), "stroke-opacity": hl ? 0.5 : 1 }));
     g.appendChild(svgEl("path", { d, class: "hit", "stroke-width": Math.max(12, c.width || (hl ? 18 : 0)) }));
@@ -808,7 +859,7 @@ function drawShape(svg, aspect, c, color) {
       add(svgEl("polyline", { points: `${pt(0.45)} ${a.x2},${a.y2} ${pt(-0.45)}` }));
     }
   } else if (kind === "pen" && c.points?.length) {
-    const d = c.points.map(([px, py], i) => `${i ? "L" : "M"}${X(px).toFixed(1)},${Y(py).toFixed(1)}`).join(" ");
+    const d = trazoSuave(c.points, ([px, py]) => [X(px), Y(py)]);
     add(svgEl("path", { d })); hit(svgEl("path", { d }));
   }
   svg.appendChild(g);
@@ -820,6 +871,7 @@ async function eraseInk(c) {
   try {
     await state.store.remove(c.id);
     state.comments = state.comments.filter((x) => x.id !== c.id);
+    histRemove(c.shape === "highlight" ? "borrar destacado" : "borrar trazo", [c]);
     renderList(); drawMarks(); live.notify();
   } catch (e) { failSave(e); }
 }
@@ -830,11 +882,17 @@ async function saveInk(p) {
     text: p.text || (p.shape === "highlight" ? "Destacado" : "Lápiz"), fontSize: p.fontSize || null,
     docId: state.doc.id, docName: state.doc.name, version: state.doc.version || null,
   };
+  // Mientras se guarda, el trazo se sigue viendo igual (sin desaparecer y reaparecer).
+  const tmp = { ...draft, id: "guardando-" + Date.now() + Math.random(), author: auth.account?.name || "Yo" };
+  state.savingInks.push(tmp);
+  drawMarks();
   try {
     const saved = await state.store.add(draft);
     state.comments.push(saved);
-    renderList(); drawMarks(); live.notify();
-  } catch (e) { failSave(e); drawMarks(); }
+    histAdd(draft.shape === "text" ? "cuadro de texto" : draft.shape === "highlight" ? "destacado" : "trazo de lápiz", [saved]);
+  } catch (e) { failSave(e); }
+  state.savingInks = state.savingInks.filter((x) => x !== tmp);
+  renderList(); drawMarks(); live.notify();
 }
 // Goma: borra (sin preguntar) los trazos de destacador o lápiz por los que pasa.
 function distToPolyline(px, py, pts) {
@@ -857,10 +915,13 @@ function inkHit(c, x, y, rect) {
 }
 async function eraseMany(ids) {
   if (!ids.size) return;
+  const done = [];
   for (const id of ids) {
-    try { await state.store.remove(id); state.comments = state.comments.filter((x) => x.id !== id); }
+    const c = state.comments.find((x) => x.id === id);
+    try { await state.store.remove(id); state.comments = state.comments.filter((x) => x.id !== id); if (c) done.push(c); }
     catch (e) { failSave(e); break; }
   }
+  histRemove(done.length === 1 ? "borrar con la goma" : `borrar ${done.length} marcas con la goma`, done);
   renderList(); drawMarks(); live.notify();
 }
 
@@ -877,12 +938,20 @@ const colorOf = (tool) => toolColors[colorKey(tool)] ?? null;
 const INK_RANGE = { highlight: [4, 80, 18], ink: [0.4, 24, 2.6] };   // [mín, máx, por defecto]
 const w2v = (key, w) => { const [a, b] = INK_RANGE[key]; return Math.round(100 * Math.log(w / a) / Math.log(b / a)); };
 const v2w = (key, v) => { const [a, b] = INK_RANGE[key]; return +(a * Math.pow(b / a, v / 100)).toFixed(2); };
-// Libre o recta: vale para el destacador y el lápiz; se recuerda en el equipo.
-let straightMode = safe(() => localStorage.getItem("visor.recto") === "1", false);
+// Libre o recta: cada herramienta (destacador y lápiz) guarda su propio modo en el equipo.
+// Si venía la preferencia antigua común (visor.recto), se usa como punto de partida para ambas.
+const straightModes = safe(() => {
+  const g = JSON.parse(localStorage.getItem("visor.rectos") || "null");
+  if (g && typeof g === "object") return { highlight: !!g.highlight, ink: !!g.ink };
+  const old = localStorage.getItem("visor.recto") === "1";
+  return { highlight: old, ink: old };
+}, null) || { highlight: false, ink: false };
+const isStraight = (tool) => tool === "inkline" || !!straightModes[colorKey(tool)];
 const toolWidths = safe(() => JSON.parse(localStorage.getItem("visor.grosores") || "{}"), {}) || {};
 const widthOf = (tool) => toolWidths[colorKey(tool)] ?? null;
 function paintToolColors() {
-  $("tools").classList.toggle("straight", straightMode);
+  $("tools").classList.toggle("straight-highlight", straightModes.highlight);
+  $("tools").classList.toggle("straight-ink", straightModes.ink);
   document.querySelectorAll('#tools [data-tool="highlight"],#tools [data-tool="ink"],#tools [data-tool="inkline"]').forEach((b) => {
     const c = colorOf(b.dataset.tool) || (b.dataset.tool === "highlight" ? "#ffd43b" : authorColor(auth.account?.name || "Yo"));
     b.style.setProperty("--tc", c);
@@ -914,7 +983,7 @@ function openColorPicker(btn) {
     path.setAttribute("stroke-opacity", key === "highlight" ? 0.5 : 1);
     path.setAttribute("stroke-width", Math.max(0.6, Math.min(40, (w / 1000) * pageW)));
     pop.querySelector(".wv").textContent = (w / 1000 * pageW).toFixed(1) + " px";
-    pop.querySelectorAll("[data-m]").forEach((b) => b.classList.toggle("on", (b.dataset.m === "straight") === straightMode));
+    pop.querySelectorAll("[data-m]").forEach((b) => b.classList.toggle("on", (b.dataset.m === "straight") === isStraight(tool)));
     pop.querySelectorAll("[data-c]").forEach((b) => b.classList.toggle("on", (colorOf(tool) || null) === (b.dataset.c || null)));
   };
   paint();
@@ -927,8 +996,8 @@ function openColorPicker(btn) {
   pop.onclick = (e) => {
     const bm = e.target.closest("[data-m]");
     if (bm) {
-      straightMode = bm.dataset.m === "straight";
-      safe(() => localStorage.setItem("visor.recto", straightMode ? "1" : "0"));
+      straightModes[key] = bm.dataset.m === "straight";
+      safe(() => localStorage.setItem("visor.rectos", JSON.stringify(straightModes)));
       paintToolColors(); paint(); setAdding(true, tool);
       return;
     }
@@ -1016,11 +1085,13 @@ $("textDialog").addEventListener("close", async () => {
     if (t.c && (v === "delete" || (v === "ok" && !text.trim()))) {
       await state.store.remove(t.c.id);
       state.comments = state.comments.filter((x) => x.id !== t.c.id);
+      histRemove("borrar cuadro de texto", [t.c]);
     } else if (v !== "ok" || !text.trim()) {
       return;
     } else if (t.c) {
       const patch = { text, color: t.color, fontSize };
       await state.store.update(t.c.id, patch);
+      histUpdate("editar cuadro de texto", t.c, patch);
       Object.assign(t.c, patch);
     } else {
       setAdding(false);
@@ -1040,6 +1111,12 @@ function anchorOf(c) {
 function drawMarks() {
   document.querySelectorAll(".pin,.who,.area,.tbox").forEach((p) => p.remove());
   document.querySelectorAll(".page svg.shapes").forEach((svg) => { svg.innerHTML = ""; });
+  for (const c of state.savingInks) {
+    if (state.doc && c.docId !== state.doc.id) continue;
+    const div = document.querySelector(`.page[data-page="${c.page}"]`);
+    if (!div || c.shape === "text") continue;
+    drawShape(div.querySelector("svg.shapes"), +div.dataset.aspect || 1.414, c, authorColor(c.author)).setAttribute("class", "shape saving");
+  }
   for (const c of inks()) {
     const div = document.querySelector(`.page[data-page="${c.page}"]`);
     if (!div) continue;
@@ -1157,16 +1234,129 @@ async function sendReply(parent, text) {
       version: state.doc.version || null, page: parent.page, status: "Abierto",
     });
     state.comments.push(saved);
+    histAdd("respuesta", [saved]);
     state.replyTo = null;
     renderList();
     live.notify();
   } catch (e) { failSave(e); }
 }
 
+const SIN_PERMISO_COMENTAR = "No tienes permiso para comentar (lista de comentarios en SharePoint). " +
+  "Pide al administrador que proteja \"Gestión documental\" en Gestión de usuarios › Acceso en SharePoint: así todos los usuarios registrados pueden comentar.";
 function failSave(e) {
   if (e.code === "missingColumns") return loadComments();
+  if (e.status === 403) return setStatus(SIN_PERMISO_COMENTAR, "err");
   setStatus((e.offline || e.noToken ? "Sin conexión o sesión caducada: " : "No se pudo guardar: ") + e.message, "err");
 }
+
+// ---------- Deshacer / Rehacer ----------
+// Guarda las últimas acciones sobre los comentarios y el rayado de este documento (trazos,
+// formas, cuadros de texto, borrados con la goma, ediciones y cambios de estado). Deshacer
+// aplica lo contrario en el mismo almacén (SharePoint, o la cola sin señal), así que lo que
+// queda guardado coincide con lo que se ve. Un borrado se deshace creando de nuevo el elemento
+// (en SharePoint recibe un id nuevo; las acciones siguientes se enlazan con ese id).
+const HIST_MAX = 30;
+const hist = { undo: [], redo: [], busy: false, docId: null, recs: new Map() };
+// Referencia compartida a un elemento: si se vuelve a crear con otro id, todas las acciones lo siguen.
+function histRec(id) {
+  let r = hist.recs.get(id);
+  if (!r) for (const x of hist.recs.values()) if (histId(x) === id || histId({ id }) === x.id) { r = x; break; }
+  if (!r) { r = { id }; hist.recs.set(id, r); }
+  return r;
+}
+function histSetId(r, id) { hist.recs.delete(r.id); r.id = id; hist.recs.set(id, r); }
+// id local de la cola sin señal que ya se envió: se usa el id real de SharePoint.
+const histId = (r) => (isLocalId(r.id) && outbox.ids()[r.id]) || r.id;
+const histItem = (c) => {
+  const { id, author, created, modified, pending, ...data } = c;
+  return { r: histRec(id), parent: c.parentId ? histRec(c.parentId) : null, data: JSON.parse(JSON.stringify(data)) };
+};
+function histReset() {
+  hist.undo = []; hist.redo = []; hist.recs = new Map(); hist.docId = state.doc?.id || null;
+  paintUndo();
+}
+// Registra una acción ya hecha. e = { kind: "add"|"remove", label, items } o { kind: "update", label, r, before, after }.
+function histPush(e) {
+  if (!state.doc) return;
+  if (hist.docId !== state.doc.id) histReset();
+  hist.undo.push(e);
+  if (hist.undo.length > HIST_MAX) hist.undo.shift();
+  hist.redo = [];
+  paintUndo();
+}
+const histAdd = (label, list) => histPush({ kind: "add", label, items: list.map(histItem) });
+const histRemove = (label, list) => list.length && histPush({ kind: "remove", label, items: list.map(histItem) });
+function histUpdate(label, c, after) {
+  const before = {};
+  for (const k of Object.keys(after)) before[k] = c[k] ?? null;
+  histPush({ kind: "update", label, r: histRec(c.id), before, after: { ...after } });
+}
+const gone404 = (e) => e?.status === 404;
+async function histCreate(items) {
+  for (const it of items) {   // en orden: el comentario original antes que sus respuestas
+    const data = { ...it.data, text: it.data.text ?? "", parentId: it.parent ? histId(it.parent) : null };
+    const saved = await state.store.add(data);
+    if (data.status && data.status !== "Abierto" && data.status !== saved.status) {
+      await state.store.update(saved.id, { status: data.status }); saved.status = data.status;
+    }
+    histSetId(it.r, saved.id);
+    state.comments.push(saved);
+  }
+}
+async function histDelete(items) {
+  for (const it of [...items].reverse()) {   // primero las respuestas
+    const id = histId(it.r);
+    try { await state.store.remove(id); } catch (e) { if (!gone404(e)) throw e; }
+    state.comments = state.comments.filter((x) => x.id !== id && x.id !== it.r.id);
+  }
+}
+async function histPatch(r, patch) {
+  const id = histId(r);
+  const c = state.comments.find((x) => x.id === id || x.id === r.id);
+  // El trazo guarda color y tamaño juntos: se envían ambos para no perder uno.
+  const full = "color" in patch || "fontSize" in patch ? { color: c?.color ?? null, fontSize: c?.fontSize ?? null, ...patch } : patch;
+  await state.store.update(id, full);
+  if (c) Object.assign(c, patch);
+}
+async function histRun(back) {
+  if (hist.busy || state.drawing || state.savingInks.length || state.readOnly) return;
+  if (hist.docId !== state.doc?.id) histReset();
+  const from = back ? hist.undo : hist.redo, to = back ? hist.redo : hist.undo;
+  const e = from.pop(); if (!e) return;
+  hist.busy = true; paintUndo();
+  try {
+    if (e.kind === "update") await histPatch(e.r, back ? e.before : e.after);
+    else if ((e.kind === "add") === back) await histDelete(e.items);
+    else await histCreate(e.items);
+    to.push(e);
+    setStatus(`${back ? "Deshecho" : "Rehecho"}: ${e.label}.`);
+    setTimeout(() => { if ($("status").textContent.startsWith(back ? "Deshecho" : "Rehecho")) setStatus(""); }, 2500);
+  } catch (err) {
+    if (gone404(err)) setStatus(`No se pudo ${back ? "deshacer" : "rehacer"} “${e.label}”: otra persona ya lo borró.`, "info");
+    else { from.push(e); failSave(err); }
+  } finally {
+    hist.busy = false;
+    sortComments(); renderList(); drawMarks(); live.notify(); paintUndo();
+  }
+}
+function paintUndo() {
+  const u = $("undoBtn"), r = $("redoBtn"); if (!u) return;
+  const same = hist.docId === state.doc?.id;
+  const last = same && hist.undo[hist.undo.length - 1], next = same && hist.redo[hist.redo.length - 1];
+  u.disabled = !last || hist.busy || state.readOnly;
+  r.disabled = !next || hist.busy || state.readOnly;
+  u.title = last ? `Deshacer: ${last.label} (Ctrl+Z)` : "Deshacer (Ctrl+Z)";
+  r.title = next ? `Rehacer: ${next.label} (Ctrl+Y)` : "Rehacer (Ctrl+Y)";
+}
+$("undoBtn").onclick = () => histRun(true);
+$("redoBtn").onclick = () => histRun(false);
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.target.closest?.("input,textarea,select,[contenteditable]") || document.querySelector("dialog[open]")) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && !e.shiftKey) { e.preventDefault(); histRun(true); }
+  else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); histRun(false); }
+});
 
 async function onAction(act, c) {
   if (!c) return;
@@ -1175,16 +1365,19 @@ async function onAction(act, c) {
     if (act === "cancel-reply") { state.replyTo = null; renderList(); return; }
     if (act === "toggle") {
       const status = c.status === "Resuelto" ? "Abierto" : "Resuelto";
-      await state.store.update(c.id, { status }); c.status = status;
+      await state.store.update(c.id, { status }); histUpdate(status === "Resuelto" ? "marcar resuelto" : "reabrir comentario", c, { status }); c.status = status;
     } else if (act === "edit") {
       const text = prompt("Editar comentario", c.text);
       if (text == null || !text.trim()) return;
-      await state.store.update(c.id, { text: text.trim() }); c.text = text.trim();
+      await state.store.update(c.id, { text: text.trim() }); histUpdate("editar comentario", c, { text: text.trim() }); c.text = text.trim();
     } else if (act === "del") {
       const replies = c.parentId ? [] : repliesOf(c);
       if (!confirm(replies.length ? `¿Eliminar este comentario y ${replies.length === 1 ? "su respuesta" : `sus ${replies.length} respuestas`}?` : "¿Eliminar este comentario?")) return;
-      for (const r of replies) await state.store.remove(r.id);
-      await state.store.remove(c.id);
+      const removed = [];
+      try {
+        for (const r of replies) { await state.store.remove(r.id); removed.push(r); }
+        await state.store.remove(c.id); removed.unshift(c);
+      } finally { histRemove("eliminar comentario", removed); }
       const gone = new Set([c.id, ...replies.map((r) => r.id)]);
       state.comments = state.comments.filter((x) => !gone.has(x.id));
     }
@@ -1237,7 +1430,7 @@ function onPagePointerDown(ev) {
       }
     };
     const end = () => {
-      state.drawing = false;
+      state.drawing = false; state.cancelDraw = null;
       state.erasedAt = Date.now();   // evita que el clic al soltar abra "¿Borrar este trazo?"
       div.removeEventListener("pointermove", rub); div.removeEventListener("pointerup", end); div.removeEventListener("pointercancel", end);
       eraseMany(gone);
@@ -1245,6 +1438,13 @@ function onPagePointerDown(ev) {
     rub(ev);
     safe(() => div.setPointerCapture(ev.pointerId));
     div.addEventListener("pointermove", rub); div.addEventListener("pointerup", end); div.addEventListener("pointercancel", end);
+    // Un segundo dedo (zoom o desplazamiento) anula lo que el primero iba a borrar.
+    if (!penEraser) state.cancelDraw = () => {
+      state.cancelDraw = null; state.drawing = false;
+      div.removeEventListener("pointermove", rub); div.removeEventListener("pointerup", end); div.removeEventListener("pointercancel", end);
+      for (const id of gone) div.querySelector(`.inkmark[data-id="${CSS.escape(id)}"]`)?.classList.remove("erasing");
+      gone.clear();
+    };
     return;
   }
   const x0 = fx(ev.clientX), y0 = fy(ev.clientY);
@@ -1254,7 +1454,7 @@ function onPagePointerDown(ev) {
   const me = auth.account?.name || "Yo";
   let preview = null;
   const inkTool = tool === "highlight" || tool === "ink" || tool === "inkline";
-  const straight = tool === "inkline" || (inkTool && straightMode);
+  const straight = inkTool && isStraight(tool);
   const geom = () => {
     if (inkTool) {
       const P = straight ? [[x0, y0], [x1, y1]] : pts;
@@ -1275,31 +1475,40 @@ function onPagePointerDown(ev) {
   const redraw = () => {
     preview?.remove();
     preview = drawShape(svg, aspect, geom(), authorColor(me));
-    preview.setAttribute("class", "shape drawing");
+    preview.setAttribute("class", inkTool ? "shape saving" : "shape drawing");
   };
+  let frame = 0;
   const move = (e) => {
     x1 = fx(e.clientX); y1 = fy(e.clientY);
     if (tool === "pen" || tool === "highlight" || tool === "ink") {
-      const [lx, ly] = pts[pts.length - 1];
-      if (Math.hypot((x1 - lx) * r.width, (y1 - ly) * r.height) < 3) return;
-      pts.push([+x1.toFixed(4), +y1.toFixed(4)]);
+      // Todos los puntos que el lápiz o el dedo entregó entre dos cuadros (más fieles a la mano).
+      const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+      let added = false;
+      for (const ce of evs.length ? evs : [e]) {
+        const cx = fx(ce.clientX), cy = fy(ce.clientY);
+        const [lx, ly] = pts[pts.length - 1];
+        if (Math.hypot((cx - lx) * r.width, (cy - ly) * r.height) < 1.5) continue;
+        pts.push([+cx.toFixed(4), +cy.toFixed(4)]); added = true;
+      }
+      if (!added) return;
     }
-    redraw();
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (state.drawing) redraw(); });
   };
   const up = () => {
     state.drawing = false; state.cancelDraw = null;
     div.removeEventListener("pointermove", move);
     div.removeEventListener("pointerup", up);
     div.removeEventListener("pointercancel", up);
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
     const g = geom();
     const size = Math.hypot(g.w * r.width, g.h * r.height);
     if (inkTool) {
       // Destacador y lápiz: se guarda al soltar y la herramienta sigue activa.
       if (size < 4) { preview?.remove(); return; }
-      const P = straight ? g.points : simplify(g.points, 0.0015);
+      const P = straight ? g.points : simplify(g.points, 0.0004);
+      preview?.remove();   // saveInk lo dibuja de inmediato con los mismos puntos y curvas
       saveInk({ page: +div.dataset.page, shape: g.shape, color: g.color, width: g.width, x: round(g.x), y: round(g.y), w: round(g.w), h: round(g.h),
         points: P.map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
-      preview?.remove();
       return;
     }
     if (tool === "text") {
@@ -1370,6 +1579,7 @@ $("commentDialog").addEventListener("close", async () => {
   try {
     const saved = await state.store.add(draft);
     state.comments.push(saved);
+    histAdd(draft.shape && draft.shape !== "pin" ? SHAPES[draft.shape] : "comentario", [saved]);
     sortComments();
     select(saved.id, false);
     live.notify();
@@ -1589,6 +1799,16 @@ async function main() {
   const version = q.get("version") || q.get("versionId");
   if (drive && item) openSharePointItem(drive, item, version);   // sin sesión intenta la caché
   else if (q.get("file")) openUrl(q.get("file"));
+  else if (q.get("compartido")) openShared(q.get("compartido"));
+}
+
+// PDF recibido en la app nativa desde otra app ("Abrir con" / Compartir): lo entrega
+// /compartido/app-nativa.js. Se abre como archivo local (comentarios en este equipo).
+async function openShared(id) {
+  if (!window.AbsoluteNativo?.enApp) return setStatus("Este enlace sólo funciona dentro de la app Absolute.", "err");
+  setStatus("Abriendo el PDF recibido…");
+  try { await openLocalFile(await window.AbsoluteNativo.leerCompartido(id)); }
+  catch (e) { setStatus("No se pudo abrir el PDF recibido: " + (e.message || e), "err"); }
 }
 
 $("fileInput").onchange = (e) => e.target.files[0] && openLocalFile(e.target.files[0]);

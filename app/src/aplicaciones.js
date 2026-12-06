@@ -8,7 +8,9 @@
  *   href         dirección de la aplicación en el sitio (o https://... externa)
  *   icono        nombre de un icono de ICONOS_APP (mismo trazo que /compartido/iconos.js)
  *   soloAdmin    true = sólo la ven los administradores (rol de /sharepoint/roles.js)
- *   requiere     acceso que hace falta para verla ("cotizaciones" = asignado en Gestión de usuarios)
+ *   requiere     acceso que hace falta para verla ("centros" = jefe de proyecto o administrador;
+ *                "cotizaciones" = asignado en Gestión de usuarios;
+ *                "finanzas" = administrador o en el acceso de Finanzas, lista ConfigFinanzas)
  *   etiqueta     texto pequeño opcional junto al título (p. ej. "Administración")
  *
  * El control documental (/control-documental/) sigue publicado, pero no aparece en el
@@ -31,12 +33,23 @@ export const APLICACIONES = [
     requiere: "cotizaciones",
   },
   {
-    // Por ahora la ven todos los usuarios (pedido de Ignacio, 2026-12-01).
+    // Sólo jefes de proyecto y administradores (pedido de Fabian, 2026-12-03).
     id: "centros-costo",
     titulo: "Centros de costo",
     descripcion: "Proyectos ganados: gastos, utilidad y carpetas de cada proyecto.",
     href: "/centros-costo/",
     icono: "centros",
+    requiere: "centros",
+  },
+  {
+    // Sólo administradores y las personas con acceso a finanzas (pedido de Ignacio, 2026-12-02).
+    id: "finanzas",
+    titulo: "Finanzas",
+    descripcion: "Facturas por estado de pago, pagos recibidos y avisos de vencimiento.",
+    href: "/finanzas/",
+    icono: "finanzas",
+    requiere: "finanzas",
+    etiqueta: "Administración",
   },
   {
     id: "gestion-usuarios",
@@ -57,5 +70,6 @@ export const ICONOS_APP = {
     "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8",
   cotizaciones: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3.5",
   centros: "M4 20h16M6.5 16.5v-5M11 16.5V7.5M15.5 16.5v-3.5M19.5 4.5l-4 4-3-2.5-5.5 5",
+  finanzas: "M4 6.5h16v11H4zM4 10h16M7.5 14h3M15 14h1.5",
   flecha: "m9.5 6 6 6-6 6",
 };

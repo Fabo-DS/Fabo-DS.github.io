@@ -21,6 +21,8 @@ Antes de crear una lista, columna o biblioteca de SharePoint, elige el sitio seg
   (`cfg.sitioCentros` en `cotizaciones/datos.js`; se copiaron desde `/sites/Cotizaciones` con el botón de
   Centros de costo). `Cotizaciones` y `PlantillasCotizacion` siguen en `/sites/Cotizaciones` hasta que el dueño
   del proyecto decida moverlas. No muevas ni copies datos entre sitios sin su confirmación explícita.
+- Finanzas (`/finanzas/`): `FacturasCC`, `PagosCC` y `ConfigFinanzas` van en `/sites/Administracion`. Los correos de
+  personas (destinatarios de avisos, acceso a finanzas) se guardan en `ConfigFinanzas`, no en `/config/finanzas.js`.
 - Si no está claro si un dato es financiero, trátalo como financiero.
 
 ## Otras convenciones

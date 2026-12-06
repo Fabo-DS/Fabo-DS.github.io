@@ -12,8 +12,6 @@ import {
   useInstalacion,
 } from "./pwa.js";
 import {
-  AuthenticatedTemplate,
-  UnauthenticatedTemplate,
   useAccount,
   useIsAuthenticated,
   useMsal,
@@ -54,6 +52,24 @@ function useVista() {
 export default function App() {
   const [vista, ir] = useVista();
   const enLinea = useEnLinea();
+  const autenticado = useIsAuthenticated();
+  const { inProgress } = useMsal();
+
+  // Sin sesión no se muestra nada del portal (ni pestañas, ni aplicaciones, ni la vista Cuenta):
+  // sólo el inicio de sesión. Mientras MSAL revisa la sesión guardada, la página queda en blanco.
+  if (!autenticado) {
+    const revisando = inProgress === InteractionStatus.Startup || inProgress === InteractionStatus.HandleRedirect;
+    return (
+      <div className="layout">
+        <Encabezado ir={ir} />
+        <main className="contenido">
+          {!isConfigured && <AvisoConfiguracion />}
+          {!revisando && <Bienvenida />}
+        </main>
+        <footer className="pie">Absolute Control · Portal de aplicaciones</footer>
+      </div>
+    );
+  }
 
   return (
     <div className="layout">
@@ -69,12 +85,7 @@ export default function App() {
         {vista === "inicio" && (
           <>
             {!isConfigured && <AvisoConfiguracion />}
-            <UnauthenticatedTemplate>
-              <Bienvenida />
-            </UnauthenticatedTemplate>
-            <AuthenticatedTemplate>
-              <Inicio />
-            </AuthenticatedTemplate>
+            <Inicio />
           </>
         )}
         {vista === "sin-conexion" && <DocumentosSinConexion />}
@@ -151,8 +162,20 @@ function AvisoActualizacion() {
   );
 }
 
+// Dentro de la app nativa (Capacitor, /app-nativa/) ya está instalada.
+const EN_APP_NATIVA = !!window.AbsoluteNativo?.enApp;
+const ANDROID = /Android/i.test(navigator.userAgent);
+
 function TarjetaInstalar({ compacta = false }) {
   const { modo, instalar } = useInstalacion();
+  if (EN_APP_NATIVA) {
+    return compacta ? null : (
+      <section className="tarjeta instalar">
+        <h2>App instalada</h2>
+        <p className="nota">Estás usando la app Absolute. Las novedades de la plataforma llegan solas.</p>
+      </section>
+    );
+  }
   if (modo === "instalada") {
     return compacta ? null : (
       <section className="tarjeta instalar">
@@ -189,6 +212,13 @@ function TarjetaInstalar({ compacta = false }) {
             Abre esta página en el celular con Chrome o Edge (Android) o Safari (iPhone) y elige{" "}
             <strong>Instalar app</strong> o <strong>Agregar a inicio</strong> en el menú del
             navegador.
+          </p>
+        )}
+        {!compacta && modo !== "ios" && (
+          <p className="nota">
+            {ANDROID ? "También puedes" : "En Android también puedes"} bajar la{" "}
+            <a href="/descargar-app/">app Absolute para Android</a>, que además abre PDF desde
+            WhatsApp, Gmail o Archivos.
           </p>
         )}
       </div>
@@ -499,23 +529,34 @@ function saludo(hora = new Date().getHours()) {
   return "Buenas noches";
 }
 
-/**
- * ¿El usuario es administrador? Lee su rol de la lista de SharePoint con /sharepoint/roles.js.
- * Devuelve null mientras no se sabe. Si no se puede leer (sin señal, sin permiso aún),
- * devuelve true para no esconder el acceso: el explorador vuelve a validar el rol al abrir.
- */
-// Rol en la plataforma y acceso a Cotizaciones (lista CotizacionesEquipo del sitio Cotizaciones).
-// Si algo falla se muestran las aplicaciones: cada una vuelve a revisar el acceso al abrirse.
+// Qué aplicaciones puede abrir quien entra: rol en la plataforma (lista UsuariosPlataforma), acceso a
+// Cotizaciones (lista CotizacionesEquipo) y a Finanzas (lista ConfigFinanzas).
+//   centros   Centros de costo: sólo jefes de proyecto y administradores (pedido de Fabian, 2026-12-03).
+// Si no se puede leer (sin señal, sesión caducada) se usa lo último que se supo en este equipo para esa
+// cuenta; si nunca se supo, sólo se muestra Gestión documental. Cada aplicación vuelve a revisar al abrirse.
+const CLAVE_ACCESO = "portal.acceso";
+const SIN_ACCESO = { admin: false, centros: false, cotizaciones: false, finanzas: false };
+
+function accesoGuardado(correo) {
+  try {
+    const g = JSON.parse(localStorage.getItem(CLAVE_ACCESO) || "null");
+    return g && g.correo === correo ? { ...SIN_ACCESO, ...g.acceso } : null;
+  } catch {
+    return null;
+  }
+}
+
 function useAcceso() {
   const { instance } = useMsal();
-  const [acceso, setAcceso] = useState({ admin: null, cotizaciones: null });
+  const [acceso, setAcceso] = useState({ admin: null, centros: null, cotizaciones: null, finanzas: null });
   useEffect(() => {
     let vigente = true;
     const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
     if (!account) return undefined;
+    const correo = (account.username || "").toLowerCase();
     (async () => {
       try {
-        const { RoleRegistry, ROLES } = await import(/* @vite-ignore */ "/sharepoint/roles.js");
+        const { RoleRegistry, ROLES, puedeCentrosCosto } = await import(/* @vite-ignore */ "/sharepoint/roles.js");
         const { accessToken } = await instance.acquireTokenSilent({
           scopes: ["https://graph.microsoft.com/Sites.ReadWrite.All"],
           account,
@@ -530,6 +571,7 @@ function useAcceso() {
         };
         const { user } = await new RoleRegistry(graph).whoAmI({ email: account.username, name: account.name });
         const admin = user?.role === ROLES.ADMIN;
+        const centros = puedeCentrosCosto(user);
         let cotizaciones = admin;
         if (!admin) {
           try {
@@ -540,9 +582,24 @@ function useAcceso() {
             cotizaciones = false; // sin lista o sin permiso en el sitio: no puede cotizar
           }
         }
-        if (vigente) setAcceso({ admin, cotizaciones });
+        // Finanzas: administradores y quienes estén en el acceso de la lista ConfigFinanzas (sitio de administración).
+        let finanzas = admin;
+        if (!admin) {
+          try {
+            const { FinanzasStore, puedeFinanzas } = await import(/* @vite-ignore */ "/finanzas/datos.js");
+            const fin = new FinanzasStore(graph);
+            finanzas = puedeFinanzas({ email: account.username, role: user?.role }, await fin.config());
+          } catch {
+            finanzas = false; // sin lista o sin permiso en el sitio de administración
+          }
+        }
+        const nuevo = { admin, centros, cotizaciones, finanzas };
+        try {
+          localStorage.setItem(CLAVE_ACCESO, JSON.stringify({ correo, acceso: nuevo }));
+        } catch {}
+        if (vigente) setAcceso(nuevo);
       } catch {
-        if (vigente) setAcceso({ admin: true, cotizaciones: true });
+        if (vigente) setAcceso(accesoGuardado(correo) || SIN_ACCESO);
       }
     })();
     return () => {

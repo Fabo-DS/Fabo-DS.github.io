@@ -90,6 +90,24 @@ La página es estática y usa la sesión de cada persona con Microsoft Graph, as
 
 Así, aunque un ingeniero intente borrar fuera de la plataforma, SharePoint se lo impide, y el borrado sólo ocurre cuando el jefe de proyecto aprueba la solicitud. Mantener los grupos al día a mano con lo que dice 👥 Usuarios es el paso pendiente; se puede automatizar con Power Automate (al cambiar un elemento de `UsuariosPlataforma`, agregar o quitar a la persona del grupo correspondiente).
 
+### Acceso en SharePoint por proyecto y por aplicación
+
+Pedido de Fabian (2026-12-03): nadie necesita ser miembro de un sitio completo. En Gestión de usuarios (`/usuarios/`), panel **Acceso en SharePoint** (lógica en `sharepoint/permisos-apps.js`, pruebas `node --test sharepoint/tests/permisos-apps.test.mjs`):
+
+| Aplicación | Sitio | Listas y carpetas con permisos propios | Grupo (quiénes) |
+|---|---|---|---|
+| Gestión documental | `/sites/Tovaku` | `ComentariosPDF`, `HistorialDocumental` | *Plataforma Usuarios* (todos los registrados) |
+| Cotizaciones | `/sites/Cotizaciones` | `Clientes`, `PlantillasCotizacion`, `Cotizaciones`, `CotizacionesEquipo` (Leer), carpeta `Ofertas` | *Cotizaciones Usuarios* (equipo de Cotizaciones) |
+| Centros de costo | `/sites/Administracion` | `CentrosCosto`, `GastosCC`, carpeta `Centros de costo` | *Plataforma Usuarios* |
+| Finanzas | `/sites/Administracion` | `FacturasCC`, `PagosCC`, `ConfigFinanzas`, y `Centros de costo/<CC>/Facturas emitidas` y `/Pagos` | *Finanzas Usuarios* (acceso de ConfigFinanzas) |
+
+- **Proteger** corta la herencia de esas listas y carpetas y deja el grupo de la aplicación (Colaborar), *Plataforma Administradores* (Editar) y los propietarios del sitio (Control total). Quien no está en el grupo deja de verlas en SharePoint. SharePoint le da a cada miembro "acceso limitado" al sitio, que sólo sirve para llegar a lo suyo.
+- Los **proyectos** se protegen como antes, en Gestión documental › ✓ ISO › *Permisos reales* (grupos `<COD> Visitas/Ingenieros/Jefes/Administradores`). El panel muestra cuáles faltan.
+- Al **guardar o quitar un usuario** (o cambiar una casilla de la **matriz de acceso** usuarios × proyectos), se ponen al día los grupos de las aplicaciones ya protegidas y de los proyectos que cambian. Al guardar el acceso en Finanzas, el grupo *Finanzas Usuarios* también.
+- El panel avisa quién sigue siendo **miembro o visitante de un sitio completo** (esas personas ven todo lo que no está protegido) y enlaza a los permisos del sitio para sacarlas a mano.
+- Límite: las carpetas de facturas y pagos de un centro de costo nuevo heredan las del centro hasta que se vuelva a pulsar *Volver a aplicar* en Finanzas.
+- La persona igual puede abrir en SharePoint lo que tiene asignado (la plataforma usa sus propios permisos). Para que no pudiera, haría falta un servidor intermedio; se descartó por ahora.
+
 ## ISO 9001: carpetas estándar, código de documentos y permisos reales
 
 Cubre la cláusula 7.5 (control de la información documentada). Todo se configura en **`/config/iso.js`** (`window.ABSOLUTE_ISO`); la lógica pura está en `sharepoint/iso.js` y `sharepoint/permisos.js` (pruebas: `node --test sharepoint/tests/iso.test.mjs sharepoint/tests/permisos.test.mjs`).
@@ -223,3 +241,26 @@ En pantallas de hasta 720 px los botones de cada archivo se ocultan. Un **toque 
 **Diseño compacto (celular).** Cada fila muestra un icono grande (carpeta amarilla o documento con su extensión), el nombre en una línea y debajo el estado, la versión, el tamaño y la fecha, con **⋯** a la derecha. Arriba están el nombre de la carpeta, la flecha ← para subir y la barra **Ordenar por** (Nombre, Fecha, Tamaño, Estado, Versión; la flecha invierte el orden). El menú de opciones muestra el icono, el nombre, tamaño · fecha, botones grandes (Descargar o Abrir, Compartir, Eliminar) y la lista de acciones con el interruptor **Disponible sin conexión**. **Detalles y propiedades** ocupa la pantalla entera: datos del archivo arriba y luego las propiedades editables.
 
 **Tabla estilo Autodesk Docs.** Columnas: Nombre, Rev., Última actualización, Descripción, Versión (V1, V2…), Estado, Actualizado por (iniciales con color y nombre), 💬 y ⋮. Todas las acciones (ver, sin conexión, comentar, descargar, nueva versión, cambiar nombre, detalles, historial, SharePoint, eliminar) están en el menú **⋮** de cada fila, que en pantalla grande se abre como desplegable; también con clic derecho en la fila. Doble clic abre. La descripción se toma de la primera columna con valor de `CONFIG.columns.description` (`Descripcion`, `_ExtendedDescription`, `Description`) y se edita en Detalles. El indicador 💬 muestra en rojo los comentarios sin resolver del visor (columna `Estado` ≠ "Resuelto" en ComentariosPDF) y en verde ✓ cuando todos están resueltos. En pantallas más angostas se ocultan Rev. y el nombre del editor (queda la inicial); en tablet vertical sólo las columnas principales.
+
+## Notas del proyecto
+
+Botón **Notas** en la barra del explorador (junto a Agregar). Cada proyecto tiene sus notas, con búsqueda.
+Cada nota es una **hoja libre**, como un PDF en el visor (`nota-lienzo.js`):
+
+- **Texto** donde se toca (el cuadro se apoya en el renglón); el asa lo mueve. Color y tamaño en el botón de color.
+- **Lápiz** y **destacador** con color y grosor; **goma** (también el botón lateral del S Pen).
+  Al usar un lápiz, el dedo sólo desplaza la hoja (la palma no raya). Sin lápiz, un dedo dibuja y dos desplazan.
+- **Espacio**: tocar y arrastrar hacia abajo abre espacio en blanco (todo lo de abajo baja); hacia arriba lo
+  cierra sin montar nada. **Más hoja** alarga la hoja. Deshacer/Rehacer (30 pasos) y zoom.
+- **Transcribir**: transcripción en vivo de la reunión con el reconocimiento de voz del navegador
+  (`/compartido/transcribir.js`, Chrome/Edge y Safari; no en Firefox ni en la app nativa). Cada frase
+  queda con su hora en el panel; "Pasar a la hoja" la copia como texto al final. No se guarda audio
+  (columnas `AudioUrl`/`DuracionSeg` reservadas para eso).
+- Se guarda sola 1,5 s después de cada cambio y al volver a la lista.
+
+Datos (`notas.js`, pruebas `node --test sharepoint/tests/notas.test.mjs`): lista `NotasProyecto` en el sitio del
+proyecto (hoy `/sites/Tovaku`), igual que `ComentariosPDF`; la columna `Proyecto` separa las notas. La hoja va en
+`Dibujo` y la transcripción en `Transcripcion`, comprimidas (deflate + base64, máx. 60.000 caracteres cada una);
+`Contenido` guarda el texto plano para buscar. La lista se crea sola con la primera nota guardada por alguien con
+permiso de edición en el sitio. No son para datos de dinero (el pie de la nota lo recuerda).
+Roles: Visita sólo lee; Ingeniero crea y edita/borra las suyas; Jefe de proyecto y Administrador, todas.

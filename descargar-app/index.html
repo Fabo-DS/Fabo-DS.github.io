@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f4c81">
+  <title>Descargar app Android · Absolute</title>
+  <link rel="icon" href="/plataforma/icons/favicon.svg" type="image/svg+xml">
+  <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
+  <script src="/config/tema.js"></script>
+  <script src="/compartido/app-nativa.js"></script>
+  <style>
+    :root { color-scheme: light dark; --fondo: #f5f7fa; --tarjeta: #fff; --texto: #1b2430; --suave: #5b6573; --borde: #dde3ea; --acento: #179ec7; --boton: #0f4c81; }
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fondo: #12161c; --tarjeta: #1b2129; --texto: #e6e9ee; --suave: #a8b0bb; --borde: #2c3540; } }
+    :root[data-theme="dark"] { --fondo: #12161c; --tarjeta: #1b2129; --texto: #e6e9ee; --suave: #a8b0bb; --borde: #2c3540; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fondo); color: var(--texto); line-height: 1.5; }
+    main { max-width: 560px; margin: 0 auto; padding: 32px 20px 48px; }
+    .cabeza { display: flex; gap: 16px; align-items: center; margin-bottom: 24px; }
+    .cabeza img { width: 64px; height: 64px; border-radius: 14px; background: #fff; border: 1px solid var(--borde); }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .sub { color: var(--suave); margin: 2px 0 0; font-size: .95rem; }
+    .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+    .tarjeta h2 { font-size: 1.05rem; margin: 0 0 10px; }
+    .boton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 14px 18px; border-radius: 10px; background: var(--boton); color: #fff; font-weight: 600; font-size: 1.05rem; text-decoration: none; }
+    .boton svg { width: 20px; height: 20px; }
+    .info { color: var(--suave); font-size: .88rem; margin: 10px 0 0; text-align: center; min-height: 1.3em; }
+    ol { margin: 0; padding-left: 1.3rem; }
+    li { margin: 0 0 8px; }
+    li:last-child { margin-bottom: 0; }
+    .aviso { border-left: 4px solid var(--acento); }
+    .nota { color: var(--suave); font-size: .92rem; margin: 0; }
+    a { color: var(--acento); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="cabeza">
+    <img src="/plataforma/icons/icon-192.png" alt="">
+    <div>
+      <h1>App Absolute para Android</h1>
+      <p class="sub">La plataforma a pantalla completa, con apertura de PDF desde otras apps.</p>
+    </div>
+  </div>
+
+  <!-- Dentro de la app nativa no tiene sentido bajarla otra vez -->
+  <section class="tarjeta aviso" id="enApp" hidden>
+    <h2>Ya estás usando la app</h2>
+    <p class="nota">Las novedades de la plataforma llegan solas; no hace falta volver a instalarla.</p>
+  </section>
+
+  <section class="tarjeta aviso" id="ios" hidden>
+    <h2>¿Usas iPhone o iPad?</h2>
+    <p class="nota">Esta descarga es sólo para Android. En iPhone o iPad abre
+      <a href="/plataforma/">documentos.abscontrol.cl</a> en Safari, toca <strong>Compartir</strong> y luego
+      <strong>Agregar a inicio</strong>.</p>
+  </section>
+
+  <section class="tarjeta" id="descarga">
+    <a class="boton" id="boton" href="https://github.com/Fabo-DS/Fabo-DS.github.io/releases/download/app-android/Absolute.apk">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      Descargar app (APK)
+    </a>
+    <p class="info" id="info"></p>
+  </section>
+
+  <section class="tarjeta" id="pasos">
+    <h2>Cómo instalarla</h2>
+    <ol>
+      <li>Toca <strong>Descargar app</strong>. Si Chrome avisa que el archivo puede ser dañino, elige
+        <strong>Descargar de todas formas</strong>.</li>
+      <li>Abre <strong>Absolute.apk</strong> desde la notificación de descarga o desde la app Archivos → Descargas.</li>
+      <li>La primera vez Android pide permiso: toca <strong>Configuración</strong>, activa
+        <strong>Permitir de esta fuente</strong> y vuelve atrás.</li>
+      <li>Toca <strong>Instalar</strong>. Si aparece Google Play Protect, elige
+        <strong>Instalar de todas formas</strong> (la app no está en Play Store, por eso avisa).</li>
+      <li>Abre <strong>Absolute</strong> e inicia sesión con tu cuenta de Microsoft 365.</li>
+    </ol>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Abrir PDF con la app</h2>
+    <p class="nota">Desde WhatsApp, Gmail o Archivos, toca un PDF → <strong>Abrir con</strong> → <strong>Absolute</strong>
+      (elige <strong>Siempre</strong> para dejarla como predeterminada). También aparece en <strong>Compartir</strong>.</p>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Actualizaciones</h2>
+    <p class="nota">Lo nuevo de la plataforma llega solo a la app, sin reinstalar. Sólo hay que bajar el
+      APK de nuevo cuando cambie la app misma; si Android dice que <strong>no se pudo instalar</strong>
+      encima de la anterior, desinstala Absolute y vuelve a instalar.</p>
+  </section>
+</main>
+<script>
+  (function () {
+    var ua = navigator.userAgent;
+    var ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    var enApp = !!(window.AbsoluteNativo && window.AbsoluteNativo.enApp);
+    if (enApp) {
+      document.getElementById("enApp").hidden = false;
+      document.getElementById("descarga").hidden = true;
+      document.getElementById("pasos").hidden = true;
+      return;
+    }
+    if (ios) document.getElementById("ios").hidden = false;
+
+    // Fecha y tamaño de la última compilación (release "app-android" del repositorio).
+    var info = document.getElementById("info");
+    fetch("https://api.github.com/repos/Fabo-DS/Fabo-DS.github.io/releases/tags/app-android")
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (rel) {
+        var apk = (rel.assets || []).filter(function (a) { return a.name === "Absolute.apk"; })[0];
+        if (!apk) return;
+        var fecha = new Date(apk.updated_at).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" });
+        var mb = (apk.size / 1048576).toFixed(1).replace(".", ",");
+        info.textContent = "Versión del " + fecha + " · " + mb + " MB";
+      })
+      .catch(function () { info.textContent = ""; });
+  })();
+</script>
+</body>
+</html>

@@ -34,7 +34,7 @@ body.side-collapsed .side{display:none}
 .pageinfo input::-webkit-inner-spin-button,.pageinfo input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .zoom{min-width:40px;text-align:center;font-size:12px;color:var(--muted)}
 main{display:flex;flex:1;min-height:0}
-.viewer{flex:1;overflow:auto;padding:16px;position:relative;touch-action:pan-x pan-y}
+.viewer{flex:1;overflow:auto;padding:16px;position:relative;touch-action:none}
 .viewer.adding .page{cursor:crosshair;touch-action:none}
 .viewer.drag{outline:3px dashed var(--accent);outline-offset:-8px}
 .empty{max-width:420px;margin:12vh auto;text-align:center}
@@ -51,6 +51,7 @@ main{display:flex;flex:1;min-height:0}
 .shape rect,.shape ellipse{pointer-events:visiblePainted}
 .shape.sel{filter:drop-shadow(0 0 3px rgba(0,0,0,.45))}
 .shape.drawing{opacity:.8}
+.shape.saving,.shape.saving *{pointer-events:none}
 .viewer.adding .shape,.viewer.adding .shape *,.viewer.adding .who,.viewer.adding .pin{pointer-events:none}
 .pin{background:var(--c,var(--pin))}
 .pin b{font-weight:700}
@@ -201,7 +202,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 .color-pop .mode button{flex:1;border:0;background:var(--panel);color:var(--ink);padding:7px 0;cursor:pointer;font:inherit;font-size:13px}
 .color-pop .mode button.on{background:var(--accent);color:var(--accent-ink)}
 /* Modo recta: una rayita diagonal en el destacador y el lápiz */
-#tools.straight [data-tool="highlight"]::before,#tools.straight [data-tool="ink"]::before{content:"／";position:absolute;top:0;right:1px;font-size:9px;font-weight:700;color:var(--accent);line-height:1}
+#tools.straight-highlight [data-tool="highlight"]::before,#tools.straight-ink [data-tool="ink"]::before{content:"／";position:absolute;top:0;right:1px;font-size:9px;font-weight:700;color:var(--accent);line-height:1}
 /* Iconos de línea compartidos (/compartido/iconos.js) dentro de etiquetas y listas */
 .tag .ic, #pendingBadge .ic{width:12px;height:12px;vertical-align:-.1em;stroke-width:2.2}
 #spFiles li .ic{width:16px;height:16px;vertical-align:-.2em;color:var(--muted)}
@@ -220,3 +221,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;f
 #textDialog select{display:block;margin-top:6px;font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);min-height:36px}
 #textDialog textarea{border-width:2px;line-height:1.2;font-family:Helvetica,Arial,sans-serif;background:#fff}
 .btn.danger{color:#c92a2a;border-color:color-mix(in srgb,#c92a2a 40%,var(--line))}
+
+/* Deshacer / Rehacer */
+#histBtns .btn:disabled{opacity:.35;cursor:default;pointer-events:none}
+#histBtns .btn{-webkit-touch-callout:none;user-select:none}

@@ -198,10 +198,11 @@ export async function pdfConComentarios(bytes, comentarios) {
     const g = geo[(c.page || 1) - 1]; if (!g) continue;
     const hl = c.shape === "highlight";
     const width = ((c.width || (hl ? 18 : 2.6)) / 1000) * g.vw;
-    stroke(g, c.points, { style: {
+    const pts = c.points.length === 1 ? [c.points[0], [c.points[0][0] + 0.0005, c.points[0][1]]] : c.points;
+    g.page.drawSvgPath(trazoSuave(pts, ([u, v]) => { const [x, y] = g.at(u, v); return [x, -y]; }, 2), { x: 0, y: 0,
       borderColor: hex(c.color || (hl ? "#ffd43b" : authorColor(c.author))), borderWidth: width,
       borderOpacity: hl ? 0.5 : 1, borderLineCap: 1 /* redondo */,
-    } });
+    });
   }
   // Destacados antiguos (rectángulo relleno).
   for (const c of comentarios) {
@@ -243,6 +244,7 @@ export async function pdfConComentarios(bytes, comentarios) {
     const kind = shapeOf(c);
     if (kind === "rect") stroke(g, [[c.x, c.y], [c.x + c.w, c.y], [c.x + c.w, c.y + c.h], [c.x, c.y + c.h]], { close: true, style: fill });
     else if (kind === "ellipse") stroke(g, ellipse(c), { close: true, style: fill });
+    else if (kind === "pen" && c.points?.length > 2) g.page.drawSvgPath(trazoSuave(c.points, ([u, v]) => { const [x, y] = g.at(u, v); return [x, -y]; }, 2), { x: 0, y: 0, ...line });
     else if (kind === "pen" && c.points?.length) stroke(g, c.points, { style: line });
     else if (kind === "line" || kind === "arrow") {
       const a = [c.x, c.y], b = [c.x + c.w, c.y + c.h];
@@ -320,4 +322,20 @@ export async function pdfDemo(titulo) {
     for (let k = 0; k < 6; k++) p.drawRectangle({ x: 80 + k * 120, y: 160, width: 90, height: 260, borderColor: rgb(0.5, 0.55, 0.6), borderWidth: 1 });
   }
   return pdf.save();
+}
+
+// Trazo libre suave: curvas cuadráticas que pasan por el punto medio entre cada par de
+// puntos (los puntos guardados son los "controles"). Sin esquinas aunque haya pocos puntos.
+// pt(p) devuelve [x, y] ya convertidos; se usa igual en el visor (SVG) y en la descarga.
+export function trazoSuave(points, pt, dec = 1) {
+  const P = points.map(pt), f = (v) => v.toFixed(dec);
+  if (!P.length) return "";
+  if (P.length < 3) return `M${f(P[0][0])} ${f(P[0][1])}` + P.slice(1).map(([x, y]) => ` L${f(x)} ${f(y)}`).join("");
+  let d = `M${f(P[0][0])} ${f(P[0][1])}`;
+  for (let i = 1; i < P.length - 1; i++) {
+    const [x, y] = P[i], [nx, ny] = P[i + 1];
+    d += ` Q${f(x)} ${f(y)} ${f((x + nx) / 2)} ${f((y + ny) / 2)}`;
+  }
+  const [lx, ly] = P[P.length - 1];
+  return d + ` L${f(lx)} ${f(ly)}`;
 }
