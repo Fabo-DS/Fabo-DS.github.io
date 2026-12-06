@@ -46,32 +46,55 @@ export class Transcriptor {
     this.onEstado(false);
   }
 
+  // Chrome en Android no maneja bien el modo continuo (corta, repite o pierde frases): ahí se reconoce
+  // frase por frase y se vuelve a encender al instante. En PC y iPhone se usa el modo continuo.
   _encender(R) {
     const rec = new R();
-    rec.lang = this.idioma; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+    const android = /Android/i.test(navigator.userAgent || "");
+    rec.lang = this.idioma; rec.continuous = !android; rec.interimResults = true; rec.maxAlternatives = 1;
+    let pendiente = "", oyo = false;
+    const final = (txt) => {
+      const t = txt.trim();
+      if (!t) return;
+      const f = t.charAt(0).toUpperCase() + t.slice(1);
+      // Android a veces entrega dos veces la misma frase seguida.
+      if (f === this.ultimo && Date.now() - this.ultimoT < 4000) return;
+      this.ultimo = f; this.ultimoT = Date.now();
+      this.onFinal(f);
+    };
     rec.onresult = (e) => {
+      oyo = true;
       let parcial = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i], txt = r[0]?.transcript || "";
-        if (r.isFinal) { const t = txt.trim(); if (t) this.onFinal(t.charAt(0).toUpperCase() + t.slice(1)); }
+        if (r.isFinal) final(txt);
         else parcial += txt;
       }
-      this.onParcial(parcial.trim());
+      pendiente = parcial.trim();
+      this.onParcial(pendiente);
     };
     rec.onerror = (e) => {
-      if (e.error === "no-speech" || e.error === "aborted") return; // silencio: onend lo vuelve a encender
+      if (e.error === "no-speech" || e.error === "aborted" || e.error === "network") return; // onend lo vuelve a encender
       const msg = ERRORES[e.error];
       if (msg) { this.onError(msg); this.detener(); }
     };
     rec.onend = () => {
+      // Se cortó antes de confirmar la última frase: se guarda lo que alcanzó a reconocer.
+      if (pendiente) { final(pendiente); pendiente = ""; this.onParcial(""); }
       if (!this.activo) return;
-      // Se cortó solo (silencio, límite de tiempo): se enciende de nuevo. Si se corta apenas
-      // encendido varias veces seguidas (micrófono ocupado, sin red), se detiene.
-      this.fallos = Date.now() - this.inicio < 1500 ? this.fallos + 1 : 0;
-      if (this.fallos > 6) { this.onError("La transcripción se detuvo. Vuelve a tocar Transcribir."); this.detener(); return; }
-      setTimeout(() => { if (this.activo) this._encender(R); }, 250);
+      // Se cortó solo (silencio, fin de frase, límite de tiempo): se enciende de nuevo. Si se corta
+      // apenas encendido sin oír nada muchas veces seguidas (micrófono ocupado, sin red), se detiene.
+      this.fallos = !oyo && Date.now() - this.inicio < 1500 ? this.fallos + 1 : 0;
+      if (this.fallos > 20) { this.onError("La transcripción se detuvo (sin red o el micrófono está ocupado). Vuelve a tocar Transcribir."); this.detener(); return; }
+      setTimeout(() => { if (this.activo) this._encender(R); }, this.fallos ? Math.min(2000, 150 * this.fallos) : 60);
     };
     this.rec = rec; this.inicio = Date.now();
-    try { rec.start(); } catch (e) { this.onError("No se pudo iniciar el micrófono: " + e.message); this.detener(); }
+    try { rec.start(); }
+    catch (e) {
+      // El anterior aún no termina de cerrarse: se reintenta en un momento.
+      this.fallos++;
+      if (this.fallos > 20) { this.onError("No se pudo iniciar el micrófono: " + e.message); this.detener(); return; }
+      setTimeout(() => { if (this.activo) this._encender(R); }, 300);
+    }
   }
 }

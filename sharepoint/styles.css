@@ -880,7 +880,7 @@ body { -webkit-font-smoothing: antialiased; }
   box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 6px 24px rgba(0,0,0,.08);
   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--s) * 31px), #e6ebf1 calc(var(--s) * 31px), #e6ebf1 calc(var(--s) * 32px));
   touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; }
-.nl-sheet.finger-draws { touch-action: none; }
+.nl-sheet.tool-draws { touch-action: none; }
 .nl[data-tool="text"] .nl-sheet { cursor: text; }
 .nl[data-tool="ink"] .nl-sheet, .nl[data-tool="hl"] .nl-sheet { cursor: crosshair; }
 .nl[data-tool="eraser"] .nl-sheet { cursor: cell; }
