@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión documental · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=30">
+  <link rel="stylesheet" href="styles.css?v=31">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
@@ -77,6 +77,7 @@
       <span class="tb-right">
         <button id="btnOffline" class="btn ghost off-folder" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-offline"/></svg><span class="lbl"> Guardar carpeta</span></button>
         <button id="btnIso" class="btn ghost" title="Auditoría ISO 9001: carpetas estándar, revisión de códigos y permisos (sólo administradores)" hidden><svg class="ic" aria-hidden="true"><use href="#ic-shield"/></svg><span class="lbl"> ISO</span></button>
+        <button id="btnNotes" class="btn ghost" type="button" title="Notas del proyecto" aria-haspopup="dialog" aria-controls="notesDlg" hidden><svg class="ic" aria-hidden="true"><use href="#ic-note"/></svg><span class="lbl"> Notas</span></button>
         <button id="btnAdd" class="btn primary add-btn" type="button" aria-haspopup="menu" aria-controls="addMenu" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Agregar</button>
       </span>
       <input id="fileInput" type="file" multiple hidden>
@@ -434,6 +435,43 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=32"></script>
+  <!-- Notas del proyecto (lista NotasProyecto en el sitio del proyecto, ver notas.js).
+       La sección "Reunión" queda lista para grabar y transcribir reuniones más adelante. -->
+  <dialog id="notesDlg" class="projects notes-dlg" aria-labelledby="notesTitle">
+    <div class="preview-head">
+      <button id="notesBack" class="btn ghost" type="button" aria-label="Volver a las notas" title="Volver a las notas" hidden><svg class="ic" aria-hidden="true"><use href="#ic-arrow-left"/></svg></button>
+      <div class="preview-title" id="notesTitle">Notas</div>
+      <button id="notesClose" class="btn" type="button" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
+    </div>
+    <div id="notesListView" class="notes-view">
+      <div class="notes-bar">
+        <label class="notes-search"><svg class="ic" aria-hidden="true"><use href="#ic-search"/></svg>
+          <input id="notesSearch" type="search" placeholder="Buscar en las notas" aria-label="Buscar en las notas" autocomplete="off"></label>
+        <button id="notesNew" class="btn primary" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Nueva nota</button>
+      </div>
+      <ul id="notesItems" class="notes-items"></ul>
+      <p id="notesEmpty" class="empty" hidden></p>
+    </div>
+    <form id="noteForm" class="notes-view note-form" autocomplete="off" hidden>
+      <input name="titulo" class="note-title" placeholder="Título" maxlength="255" aria-label="Título">
+      <p id="noteMeta" class="note-meta"></p>
+      <textarea name="contenido" class="note-body" placeholder="Escribe la nota…" aria-label="Contenido"></textarea>
+      <section class="note-meeting" aria-labelledby="noteMeetTitle">
+        <div class="nm-head"><svg class="ic" aria-hidden="true"><use href="#ic-mic"/></svg><span id="noteMeetTitle">Reunión</span><span class="nm-soon">Próximamente</span></div>
+        <p class="nm-text">Aquí podrás grabar la reunión y la transcripción quedará guardada en esta nota.</p>
+        <button id="noteRecord" class="btn ghost" type="button" disabled><svg class="ic" aria-hidden="true"><use href="#ic-mic"/></svg> Grabar reunión</button>
+        <div id="noteTranscript" class="nm-transcript" hidden><div class="nm-sub">Transcripción</div><div id="noteTranscriptText"></div></div>
+      </section>
+      <p class="note-hint">No anotes montos ni precios aquí: los datos de dinero van en Centros de costo.</p>
+      <p id="noteMsg" class="err" role="alert"></p>
+      <div class="row-actions">
+        <button id="noteSave" class="btn primary" type="submit">Guardar</button>
+        <button id="noteCancel" class="btn ghost" type="button">Cancelar</button>
+        <button id="noteDelete" class="btn ghost danger note-del" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg> Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js?v=33"></script>
 </body>
 </html>
