@@ -9,6 +9,8 @@
 //       Gestión documental  listas del visor y del historial en el sitio de los documentos → todos los registrados
 //       Cartera de clientes lista Clientes (sitio Cotizaciones) → jefes de proyecto (Colaborar); el equipo de
 //                           Cotizaciones la lee (Leer) para elegir el cliente de cada oferta
+//       Cartera de          Proveedores y ComprasProveedores (sitio de administración) → jefes de proyecto (Colaborar)
+//       proveedores
 //       Cotizaciones        listas y carpeta Ofertas del sitio Cotizaciones → equipo de Cotizaciones
 //       Centros de costo    CentrosCosto, GastosCC y la carpeta "Centros de costo" → todos los registrados
 //       Finanzas            FacturasCC, PagosCC, ConfigFinanzas y las carpetas de facturas y pagos de cada centro
@@ -35,6 +37,7 @@ export function definirApps({
   admin = adminSiteConfig(),
   cot = win().ABSOLUTE_COTIZACIONES || {},
   cli = win().ABSOLUTE_CLIENTES || {},
+  prov = win().ABSOLUTE_PROVEEDORES || {},
   fin = win().ABSOLUTE_FINANZAS || {},
   doc = CONFIG,
 } = {}) {
@@ -67,6 +70,19 @@ export function definirApps({
       listas: [
         { nombre: cli.lista || cl.clientes || "Clientes", nivel: "Colaborar",
           otros: hostCli === hostCot && sitioCli === sitioCot ? { [grupoCot]: "Leer" } : {} },
+      ],
+      carpetas: [],
+    },
+    {
+      // Cartera de proveedores (pedido de Fabian, 2026-12-06): jefes de proyecto. Las compras llevan precios, por eso las
+      // dos listas van en el sitio de administración (regla de CLAUDE.md), separadas: Proveedores no tiene montos.
+      id: "proveedores", nombre: "Cartera de proveedores", miembros: "jefes",
+      texto: "Proveedores con sus contactos (sin montos) y las compras con sus precios. Jefes de proyecto las modifican.",
+      host, sitio: admin.sitio,
+      grupos: { usuarios: "Proveedores Usuarios", administradores: g.administradores },
+      listas: [
+        { nombre: prov.listas?.proveedores || "Proveedores", nivel: "Colaborar" },
+        { nombre: prov.listas?.compras || "ComprasProveedores", nivel: "Colaborar" },
       ],
       carpetas: [],
     },

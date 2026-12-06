@@ -532,7 +532,7 @@ function saludo(hora = new Date().getHours()) {
 // Qué aplicaciones puede abrir quien entra: rol en la plataforma (lista UsuariosPlataforma), acceso a
 // Cotizaciones (lista CotizacionesEquipo) y a Finanzas (lista ConfigFinanzas).
 //   centros   Centros de costo: sólo jefes de proyecto y administradores (pedido de Fabian, 2026-12-03).
-//   clientes  Cartera de clientes: jefes de proyecto y administradores (pedido de Fabian, 2026-12-06).
+//   clientes  Carteras de clientes y de proveedores: jefes de proyecto y administradores (pedido de Fabian, 2026-12-06).
 // Si no se puede leer (sin señal, sesión caducada) se usa lo último que se supo en este equipo para esa
 // cuenta; si nunca se supo, sólo se muestra Gestión documental. Cada aplicación vuelve a revisar al abrirse.
 const CLAVE_ACCESO = "portal.acceso";
