@@ -242,25 +242,25 @@ En pantallas de hasta 720 px los botones de cada archivo se ocultan. Un **toque 
 
 **Tabla estilo Autodesk Docs.** Columnas: Nombre, Rev., Última actualización, Descripción, Versión (V1, V2…), Estado, Actualizado por (iniciales con color y nombre), 💬 y ⋮. Todas las acciones (ver, sin conexión, comentar, descargar, nueva versión, cambiar nombre, detalles, historial, SharePoint, eliminar) están en el menú **⋮** de cada fila, que en pantalla grande se abre como desplegable; también con clic derecho en la fila. Doble clic abre. La descripción se toma de la primera columna con valor de `CONFIG.columns.description` (`Descripcion`, `_ExtendedDescription`, `Description`) y se edita en Detalles. El indicador 💬 muestra en rojo los comentarios sin resolver del visor (columna `Estado` ≠ "Resuelto" en ComentariosPDF) y en verde ✓ cuando todos están resueltos. En pantallas más angostas se ocultan Rev. y el nombre del editor (queda la inicial); en tablet vertical sólo las columnas principales.
 
-## Notas del proyecto
+## Notas (Agregar → Nota)
 
-Botón **Notas** en la barra del explorador (junto a Agregar). Cada proyecto tiene sus notas, con búsqueda.
-Cada nota es una **hoja libre**, como un PDF en el visor (`nota-lienzo.js`):
+En el menú **Agregar** está **Nota**: una **hoja libre**, como un PDF en el visor (`nota-lienzo.js`):
 
-- **Texto** donde se toca (el cuadro se apoya en el renglón); el asa lo mueve. Color y tamaño en el botón de color.
+- **Texto** donde se toca (se apoya en el renglón); el asa lo mueve. Color y tamaño en el botón de color.
 - **Lápiz** y **destacador** con color y grosor; **goma** (también el botón lateral del S Pen).
   Al usar un lápiz, el dedo sólo desplaza la hoja (la palma no raya). Sin lápiz, un dedo dibuja y dos desplazan.
 - **Espacio**: tocar y arrastrar hacia abajo abre espacio en blanco (todo lo de abajo baja); hacia arriba lo
   cierra sin montar nada. **Más hoja** alarga la hoja. Deshacer/Rehacer (30 pasos) y zoom.
 - **Transcribir**: transcripción en vivo de la reunión con el reconocimiento de voz del navegador
-  (`/compartido/transcribir.js`, Chrome/Edge y Safari; no en Firefox ni en la app nativa). Cada frase
-  queda con su hora en el panel; "Pasar a la hoja" la copia como texto al final. No se guarda audio
-  (columnas `AudioUrl`/`DuracionSeg` reservadas para eso).
-- Se guarda sola 1,5 s después de cada cambio y al volver a la lista.
+  (`/compartido/transcribir.js`, Chrome/Edge y Safari; no en Firefox ni en la app nativa). Cada frase queda con
+  su hora; "Pasar a la hoja" la copia como texto. No se guarda audio.
 
-Datos (`notas.js`, pruebas `node --test sharepoint/tests/notas.test.mjs`): lista `NotasProyecto` en el sitio del
-proyecto (hoy `/sites/Tovaku`), igual que `ComentariosPDF`; la columna `Proyecto` separa las notas. La hoja va en
-`Dibujo` y la transcripción en `Transcripcion`, comprimidas (deflate + base64, máx. 60.000 caracteres cada una);
-`Contenido` guarda el texto plano para buscar. La lista se crea sola con la primera nota guardada por alguien con
-permiso de edición en el sitio. No son para datos de dinero (el pie de la nota lo recuerda).
-Roles: Visita sólo lee; Ingeniero crea y edita/borra las suyas; Jefe de proyecto y Administrador, todas.
+**Se guarda como Word** en la carpeta abierta (`nota-word.js`), con el nombre `NOTA_AAAA-MM-DD_HH-MM_INI título.docx`
+(sin revisión del código ISO, como las fotos). En el Word: título, textos como párrafos editables (tamaño, color,
+sangría; el destacador sobre un texto queda como resaltado), los dibujos como imagen (con los textos que los
+acompañan, para no desarmar el croquis) y la transcripción al final. El Word lleva además la hoja original en una
+parte `customXml`: tocar el archivo en el explorador vuelve a abrir la nota como hoja, y guardar sube una versión nueva
+del mismo archivo. Si se cambia el Word en Office y después se guarda desde la plataforma, manda la hoja.
+Mientras se escribe queda un borrador en el equipo (`localStorage`, por si se corta la señal); sin señal se puede
+escribir y se sube al tocar Guardar con señal. No es para datos de dinero (el pie de la nota lo recuerda).
+Pruebas: `node --test sharepoint/tests/notas.test.mjs`.

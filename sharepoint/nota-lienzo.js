@@ -33,7 +33,7 @@ function densificar(P, paso = 6) {
   });
   return out;
 }
-const curva = (P) => trazoSuave(densificar(P), (p) => p, 1);
+export const curva = (P) => trazoSuave(densificar(P), (p) => p, 1);
 
 export const COLORES = {
   ink: ["#1f2937", "#1d4ed8", "#dc2626", "#15803d", "#ea580c", "#7c3aed"],
