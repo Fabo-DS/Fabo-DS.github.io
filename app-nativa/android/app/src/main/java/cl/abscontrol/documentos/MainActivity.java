@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // Los plugins propios de la app se registran antes de crear el puente.
         registerPlugin(AbsoluteNativoPlugin.class);
+        registerPlugin(VozNativaPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 
