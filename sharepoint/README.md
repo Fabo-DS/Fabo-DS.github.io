@@ -188,13 +188,14 @@ Si la página tiene `window.AbsoluteAuth` (`getAccount`, `login`, `logout`, `get
 
 ## Planos AutoCAD (DWG y DXF)
 
-- **DWG**: «Ver» abre la vista previa de SharePoint (Graph `driveItem/preview`), con su propio zoom y
-  desplazamiento. El botón «Abrir en SharePoint» del diálogo abre el visor completo de SharePoint por si la
-  vista previa embebida no carga. Sin señal no se pueden ver (se pueden descargar si están guardados).
-- **DXF**: se dibujan en el navegador con `/compartido/visor-dxf.js` (sin librerías externas): rueda o
-  pellizco para acercar, arrastrar para mover, doble clic/toque para ver todo, capas y fondo claro/oscuro.
-  Funciona sin señal con la copia del equipo. Dibuja líneas, polilíneas (con arcos), círculos, arcos,
-  elipses, splines, textos, bloques (INSERT), cotas, sólidos y sombreados simples. Sólo lectura.
+- **DXF y DWG** se dibujan en el navegador con `/compartido/visor-dxf.js`: rueda o pellizco para acercar
+  (sólo el plano, no la página), arrastrar para mover, doble clic/toque para ver todo, capas y fondo
+  claro/oscuro. Funciona sin señal con la copia del equipo. Sólo lectura.
+- El **DWG** se convierte antes a DXF con LibreDWG en WebAssembly (`/compartido/visor-dwg.js` y
+  `/compartido/libredwg/`, unos 8 MB que se bajan la primera vez y quedan en la caché). Si no se puede
+  leer, se muestra la vista previa de SharePoint; el botón «Abrir en SharePoint» siempre está.
+- **Licencia:** LibreDWG es GPL-3.0 (`/compartido/libredwg/COPYING`), por eso `visor-dwg.js` y
+  `visor-dxf.js` quedan bajo GPL-3.0-or-later (decidido por el dueño del proyecto el 2026-12-02).
 - EPLAN no tiene visor web: exportar a PDF desde EPLAN y comentarlo en el visor PDF.
 
 ## Contador de comentarios
