@@ -606,7 +606,7 @@ export class NotaLienzo {
     }
     this.tr ??= new Transcriptor({
       onParcial: (s) => { this.parcial = s; this._renderParcial(); },
-      onFinal: (s) => { this.t.push({ t: new Date().toISOString(), s }); this.parcial = ""; this._renderTrans(); this.onCambio(); },
+      onFinal: (s) => { this.t.push({ t: new Date().toISOString(), s }); this.parcial = ""; this._renderTrans(); this._seguirEnHoja(); this.onCambio(); },
       onEstado: () => this._estadoTransBtn(),
       onError: (m) => { this.el.pmsg.textContent = m; this.onError(m); },
     });
@@ -641,16 +641,45 @@ export class NotaLienzo {
     try { await navigator.clipboard.writeText(s); this.el.pmsg.textContent = "Transcripción copiada."; }
     catch { this.el.pmsg.textContent = "No se pudo copiar."; }
   }
+  // "Pasar a la hoja" crea un cuadro con la transcripción y lo deja enlazado: las frases nuevas se siguen
+  // escribiendo en ese cuadro mientras se transcribe. Tocarlo de nuevo deja de pasarlas.
+  _cuadroTrans() { return this.vinculo && this.d.textos.find((x) => x.id === this.vinculo); }
+  _lineaTrans(x) { return `[${horaCorta(x.t)}] ${x.s}`; }
   _transAHoja() {
-    if (!this.t.length) return;
+    if (this._cuadroTrans()) {
+      this.vinculo = null; this._estadoPasar();
+      this.el.pmsg.textContent = "Las frases nuevas ya no se pasan a la hoja.";
+      return;
+    }
+    if (!this.t.length && !this.tr?.activo) return;
     const antes = JSON.stringify(this.d);
     const y = Math.ceil((fondoContenido(this.d) + RENGLON) / RENGLON) * RENGLON + RENGLON;
     const pr = this.prefs.text;
-    const t = { id: nuevoId(), x: 48, y, w: ANCHO - 96, fs: Math.min(pr.fs, 18), c: pr.c, t: "Transcripción:\n" + this.t.map((x) => `[${horaCorta(x.t)}] ${x.s}`).join("\n") };
+    const t = { id: nuevoId(), x: 48, y, w: ANCHO - 96, fs: Math.min(pr.fs, 18), c: pr.c, t: ["Transcripción:", ...this.t.map((x) => this._lineaTrans(x))].join("\n") };
     this.d.textos.push(t);
     this.d.h = Math.max(this.d.h, y + altoTexto(t) + RENGLON * 2);
+    this.vinculo = t.id; this.pasadas = this.t.length;
     this._commit(antes);
     this.el.scroll.scrollTo({ top: y * this.s - 40, behavior: "smooth" });
-    this.el.pmsg.textContent = "Transcripción agregada al final de la hoja.";
+    this.el.pmsg.textContent = "Transcripción en la hoja. Lo que se siga diciendo se agrega ahí mismo.";
+    this._estadoPasar();
   }
+  _seguirEnHoja() {
+    const t = this._cuadroTrans();
+    if (!t) { if (this.vinculo) { this.vinculo = null; this._estadoPasar(); } return; }
+    const nuevas = this.t.slice(this.pasadas || 0);
+    if (!nuevas.length) return;
+    this.pasadas = this.t.length;
+    t.t = (t.t ? t.t + "\n" : "") + nuevas.map((x) => this._lineaTrans(x)).join("\n");
+    const el = this.el.texts.querySelector(`.nl-tx[data-id="${CSS.escape(t.id)}"]`);
+    if (el && document.activeElement !== el) el.textContent = t.t;
+    else if (!el) return this._render();
+    this._medirTexto(el);
+    this._ajustarAlto(t.y + altoTexto(t) + RENGLON);
+  }
+  _estadoPasar() {
+    const b = this.host.querySelector('[data-act="to-sheet"]');
+    if (b) b.textContent = this._cuadroTrans() ? "Dejar de pasar" : "Pasar a la hoja";
+  }
+
 }
