@@ -153,7 +153,8 @@ export class NotaLienzo {
     this.el.bar.addEventListener("click", (e) => this._clicBarra(e));
     this.el.panel.addEventListener("click", (e) => this._clicBarra(e));
     this.host.querySelector(".nl-more")?.addEventListener("click", () => this._masHoja());
-    this.el.sheet.addEventListener("pointerdown", (e) => this._down(e));
+    this.el.sheet.addEventListener("pointerdown", (e) => { if (e.pointerType === "pen") this.penDown = true; this._down(e); });
+    for (const t of ["pointerup", "pointercancel"]) this.el.sheet.addEventListener(t, (e) => { if (e.pointerType === "pen") this.penDown = false; });
     this.el.sheet.addEventListener("contextmenu", (e) => { if (e.pointerType === "pen" || this.ultimo === "pen") e.preventDefault(); });
     this._dosDedos();
     this.el.texts.addEventListener("input", (e) => this._textoEditado(e));
@@ -212,10 +213,12 @@ export class NotaLienzo {
     // Navegadores sin "plaintext-only" lo ignoran: se usa "true" y se lee innerText.
     if (on && el.contentEditable !== "plaintext-only") el.contentEditable = "true";
   }
-  // touch-action de la hoja: si el dedo debe dibujar, el navegador no desplaza con un dedo.
+  // touch-action de la hoja: con herramienta de dibujo la hoja maneja todos los toques (touch-action: none),
+  // como el visor PDF. Chrome en Android aplica touch-action también al S Pen: si el navegador pudiera
+  // desplazar, cada trazo del lápiz se cancelaría como desplazamiento. El dedo desplaza a mano (_dosDedos).
   _tactil() {
     const t = this.prefs.tool, dibuja = t === "ink" || t === "hl" || t === "eraser" || t === "space";
-    this.el.sheet.classList.toggle("finger-draws", !!dibuja && !this.penSeen);
+    this.el.sheet.classList.toggle("tool-draws", !!dibuja);
   }
   _guardarPrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs)); } catch { /* sin almacenamiento */ } }
 
@@ -518,22 +521,31 @@ export class NotaLienzo {
     grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
   }
 
-  // ---------- dos dedos: desplazar (cuando un dedo dibuja) ----------
+  // ---------- desplazar con los dedos (con herramienta de dibujo la hoja no deja desplazar al navegador) ----------
+  // Dos dedos siempre desplazan. Con lápiz detectado, un dedo también (el lápiz dibuja), salvo mientras el
+  // lápiz está apoyado (la palma no mueve la hoja). Los toques del lápiz (touchType "stylus") no cuentan.
   _dosDedos() {
     const sc = this.el.scroll;
     let ult = null;
     this.dedos = 0;
-    const centro = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+    const reales = (e) => [...e.touches].filter((t) => t.touchType !== "stylus");
+    const centro = (t) => t.length >= 2 ? { x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 } : { x: t[0].clientX, y: t[0].clientY };
+    const desplaza = (t) => t.length >= 2 || (t.length === 1 && this.penSeen && !this.penDown);
     this.el.sheet.addEventListener("touchstart", (e) => {
-      this.dedos = e.touches.length;
-      if (e.touches.length >= 2) { this.cancelar?.(); ult = centro(e.touches); }
+      const t = reales(e);
+      this.dedos = t.length;
+      if (t.length >= 2) this.cancelar?.();
+      ult = t.length && desplaza(t) ? centro(t) : null;
     }, { passive: true });
     this.el.sheet.addEventListener("touchmove", (e) => {
-      if (e.touches.length < 2 || !ult || !this.el.sheet.classList.contains("finger-draws")) return;
-      const c = centro(e.touches);
-      sc.scrollLeft -= c.x - ult.x; sc.scrollTop -= c.y - ult.y; ult = c;
+      if (!this.el.sheet.classList.contains("tool-draws")) return; // sin herramienta desplaza el navegador
+      const t = reales(e);
+      if (!t.length || !desplaza(t)) { ult = null; return; }
+      const c = centro(t);
+      if (ult) { sc.scrollLeft -= c.x - ult.x; sc.scrollTop -= c.y - ult.y; }
+      ult = c;
     }, { passive: true });
-    const fin = (e) => { this.dedos = e.touches.length; if (e.touches.length < 2) ult = null; };
+    const fin = (e) => { const t = reales(e); this.dedos = t.length; ult = t.length && desplaza(t) ? centro(t) : null; };
     this.el.sheet.addEventListener("touchend", fin, { passive: true });
     this.el.sheet.addEventListener("touchcancel", fin, { passive: true });
   }
