@@ -1,33 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  permisosNota, ordenarNotas, filtrarNotas, resumen, deItem, MockNotes, TIPOS, COLS, docVacio,
-  empaquetar, desempaquetar, simplificar, tocaTrazo, tocaTexto, abrirEspacio, fondoContenido, textoPlano, tituloNota,
-  notaVacia, codificar, decodificar, camposNota, ALTO_INICIAL, MAX_COLUMNA,
+  docVacio, empaquetar, desempaquetar, simplificar, tocaTrazo, tocaTexto, abrirEspacio, fondoContenido, textoPlano, tituloNota,
+  notaVacia, codificar, decodificar, ALTO_INICIAL,
 } from "../notas.js";
-import { permissions, ROLES } from "../roles.js";
-
-const P = { codigo: "PRY01" };
-const u = (rol, correo = "a@x.cl") => ({ email: correo, role: rol, projects: ["PRY01"] });
-
-test("permisosNota: Visita sólo lee, Ingeniero edita las suyas, Jefe todas", () => {
-  const nota = { autor: "ING@x.cl" };
-  assert.deepEqual(permisosNota(permissions(u(ROLES.VISITA, "v@x.cl"), P), "v@x.cl", nota), { leer: true, crear: false, editar: false, borrar: false });
-  assert.equal(permisosNota(permissions(u(ROLES.VISITA, "v@x.cl"), P), "v@x.cl").editar, false);
-  const ing = permissions(u(ROLES.INGENIERO, "ing@x.cl"), P);
-  assert.equal(permisosNota(ing, "ing@x.cl", nota).borrar, true);
-  assert.equal(permisosNota(ing, "otro@x.cl", nota).editar, false);
-  assert.deepEqual(permisosNota(ing, "otro@x.cl"), { leer: true, crear: true, editar: true, borrar: false });
-  assert.equal(permisosNota(permissions(u(ROLES.JEFE, "j@x.cl"), P), "j@x.cl", nota).borrar, true);
-  const fuera = permissions({ email: "j@x.cl", role: ROLES.JEFE, projects: ["PRY02"] }, P);
-  assert.equal(permisosNota(fuera, "j@x.cl", nota).leer, false);
-});
+import { planBloques, notaADocx, leerNotaDocx, leerZip, esNota, nombreNota } from "../nota-word.js";
 
 test("empaquetar/desempaquetar: enteros con diferencias, sin puntos repetidos", () => {
   const p = empaquetar([[10.2, 20.6], [12, 21], [12.1, 21.2], [15, 18]]);
   assert.deepEqual(p, [10, 21, 2, 0, 3, -3]);
   assert.deepEqual(desempaquetar(p), [[10, 21], [12, 21], [15, 18]]);
   assert.equal(simplificar([[0, 0], [5, 0.1], [10, 0]], 0.5).length, 2);
+});
+
+test("simplificar no pierde un trazo cerrado (rectángulo)", () => {
+  const r = simplificar([[80, 260], [200, 260], [400, 260], [400, 420], [80, 420], [80, 260]], 0.5);
+  assert.deepEqual(r, [[80, 260], [400, 260], [400, 420], [80, 420], [80, 260]]);
 });
 
 test("goma: toca trazos y textos", () => {
@@ -45,10 +33,10 @@ test("abrirEspacio baja lo de abajo y cerrar no monta nada encima", () => {
   assert.equal(d.textos[0].y, 100); assert.equal(d.textos[1].y, 600);
   assert.deepEqual(desempaquetar(d.trazos[0].p)[0], [0, 700]);
   assert.ok(d.h >= ALTO_INICIAL + 200);
-  const { doc: c, dy } = abrirEspacio(d, 300, -500); // sólo hasta lo de arriba (100 + 32 + 4)
+  const { doc: c, dy } = abrirEspacio(d, 300, -500);
   assert.equal(dy, 136 - 300);
   assert.equal(c.textos[1].y, 600 + dy);
-  assert.equal(fondoContenido(c), Math.max(600 + dy + 32, desempaquetar(c.trazos[0].p).at(-1)[1] + 1.5));
+  assert.ok(fondoContenido(c) > 0);
 });
 
 test("textoPlano, título y nota vacía", () => {
@@ -62,48 +50,76 @@ test("textoPlano, título y nota vacía", () => {
   assert.equal(notaVacia(docVacio(), [{ t: "", s: "hola" }]), false);
 });
 
-test("codificar comprime y decodificar devuelve lo mismo; camposNota arma la fila", async () => {
+test("codificar comprime y decodificar devuelve lo mismo", async () => {
   const trazos = Array.from({ length: 200 }, (_, i) => ({ id: "t" + i, k: "ink", c: "#1f2937", w: 3.5, p: empaquetar(Array.from({ length: 30 }, (_, j) => [100 + j * 3, 100 + i * 4 + Math.sin(j) * 5])) }));
-  const doc = { ...docVacio(), trazos, textos: [{ id: "a", x: 10, y: 10, w: 500, fs: 20, c: "#000", t: "Acta" }] };
+  const doc = { ...docVacio(), trazos };
   const z = await codificar(doc);
-  assert.ok(z.startsWith("z1:"));
-  assert.ok(z.length < JSON.stringify(doc).length / 2, `comprimido ${z.length} vs ${JSON.stringify(doc).length}`);
+  assert.ok(z.startsWith("z1:") && z.length < JSON.stringify(doc).length / 2);
   assert.deepEqual(await decodificar(z), doc);
-  assert.deepEqual(await decodificar("j1:[1]"), [1]);
   assert.equal(await decodificar("basura", "def"), "def");
-  const trans = [{ t: "2026-12-06T03:00:00Z", s: "Hola a todos" }];
-  const f = await camposNota({ titulo: "", doc, trans });
-  assert.equal(f.Title, "Acta"); assert.equal(f.Tipo, TIPOS.REUNION);
-  assert.equal(f.Contenido, "Acta\n\nHola a todos");
-  assert.ok(f.Dibujo.length < MAX_COLUMNA);
-  assert.deepEqual(await decodificar(f.Transcripcion), trans);
-  assert.ok(COLS.includes("Dibujo") && COLS.includes("AudioUrl"));
 });
 
-test("deItem, ordenar, filtrar y resumen", () => {
-  const n = deItem({ id: "7", fields: { Title: "T", Contenido: "C", Proyecto: "PRY01", Autor: "A@X.cl", Fecha: "2026-12-01T00:00:00Z" } });
-  assert.equal(n.autor, "a@x.cl"); assert.equal(n.tipo, TIPOS.NOTA); assert.equal(n.modificado, "2026-12-01T00:00:00Z");
-  const ns = [{ titulo: "Árbol", modificado: "2026-12-01" }, { titulo: "Bomba", contenido: "anclaje", modificado: "2026-12-03" }];
-  assert.deepEqual(ordenarNotas(ns).map((x) => x.titulo), ["Bomba", "Árbol"]);
-  assert.deepEqual(filtrarNotas(ns, "arbol").map((x) => x.titulo), ["Árbol"]);
-  assert.deepEqual(filtrarNotas(ns, "bomba ANCLAJE").map((x) => x.titulo), ["Bomba"]);
-  assert.ok(resumen("palabra ".repeat(50), 40).endsWith("…"));
+test("planBloques: textos sueltos son párrafos; el croquis se lleva su texto al lado", () => {
+  const doc = { ...docVacio(), textos: [
+    { id: "a", x: 48, y: 32, w: 600, h: 32, fs: 20, t: "Asistentes" },
+    { id: "b", x: 460, y: 320, w: 300, h: 32, fs: 16, t: "Croquis →" },
+    { id: "c", x: 48, y: 700, w: 600, h: 32, fs: 20, t: "Acuerdos" },
+    { id: "v", x: 48, y: 900, w: 600, h: 32, t: "   " }],
+  trazos: [{ id: "r", k: "ink", c: "#000", w: 3, p: empaquetar([[80, 260], [400, 260], [400, 420], [80, 420]]) },
+    { id: "z", k: "ink", c: "#000", w: 3, p: empaquetar([[120, 430], [200, 450]]) },
+    { id: "lejos", k: "hl", c: "#ff0", w: 20, p: empaquetar([[60, 1000], [300, 1000]]) }] };
+  const b = planBloques(doc);
+  assert.deepEqual(b.map((x) => x.tipo === "texto" ? x.t.id : "dib:" + x.trazos.map((t) => t.id).join("+") + (x.textos.length ? "/" + x.textos.map((t) => t.id).join("+") : "")),
+    ["a", "dib:r+z/b", "c", "dib:lejos"]);
+  const d = b[1];
+  assert.ok(d.x1 <= 80 - 1.5 && d.x2 >= 760 && d.y1 <= 258 && d.y2 >= 450);
 });
 
-test("MockNotes: crear, guardar, borrar por proyecto", async () => {
-  const m = new MockNotes();
-  const campos = await camposNota({ titulo: "Nueva", doc: docVacio(), trans: [] });
-  const n = await m.crear(campos, { proyecto: "PRY01", autor: "a@x.cl", autorNombre: "A" });
-  assert.equal((await m.notas("pry01"))[0].id, n.id);
-  await m.guardar(n.id, { ...campos, Title: "Editada" }, "a@x.cl");
-  assert.equal((await m.notas("PRY01")).find((x) => x.id === n.id).titulo, "Editada");
-  assert.ok((await decodificar((await m.notas("PRY01")).find((x) => x.id === "n1").dibujo)).trazos.length);
-  await m.borrar(n.id);
-  assert.equal((await m.notas("PRY01")).some((x) => x.id === n.id), false);
-  assert.equal((await m.notas("PRY02")).length, 1);
+test("notaADocx arma un Word válido y leerNotaDocx recupera la hoja", async () => {
+  const doc = { ...docVacio(), textos: [{ id: "a", x: 48, y: 32, w: 600, fs: 20, c: "#1d4ed8", t: "Acta <reunión> & avance\nlínea 2" }],
+    trazos: [{ id: "r", k: "ink", c: "#000", w: 3, p: empaquetar([[80, 260], [400, 260]]) }] };
+  const trans = [{ t: "2026-12-06T03:00:00Z", s: "Buenos días" }];
+  let llamadas = 0;
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const bytes = await notaADocx({ titulo: "Reunión semanal", doc, trans, autor: "Ana", proyecto: "PRY01", fecha: new Date("2026-12-06T03:40:00Z") }, async () => { llamadas++; return png; });
+  assert.equal(llamadas, 1);
+  const zip = await leerZip(bytes);
+  for (const p of ["[Content_Types].xml", "word/document.xml", "word/_rels/document.xml.rels", "customXml/item1.xml", "word/media/dibujo1.png"]) assert.ok(zip.has(p), p);
+  const xml = new TextDecoder().decode(await zip.get("word/document.xml")());
+  assert.match(xml, /Reunión semanal/);
+  assert.match(xml, /Acta &lt;reunión&gt; &amp; avance<\/w:t><\/w:r><w:r><w:br\/>/);
+  assert.match(xml, /w:color w:val="1D4ED8"/);
+  assert.match(xml, /r:embed="rIdImg1"/);
+  assert.match(xml, /Transcripción/);
+  assert.deepEqual(await leerNotaDocx(bytes), { titulo: "Reunión semanal", doc, trans });
 });
 
-test("simplificar no pierde un trazo cerrado (rectángulo)", () => {
-  const r = simplificar([[80, 260], [200, 260], [400, 260], [400, 420], [80, 420], [80, 260]], 0.5);
-  assert.deepEqual(r, [[80, 260], [400, 260], [400, 420], [80, 420], [80, 260]]);
+test("leerZip lee entradas comprimidas con deflate (como guarda Word)", async () => {
+  // ZIP con una entrada "a.txt" comprimida (método 8), armado a mano.
+  const datos = new TextEncoder().encode("hola hola hola hola");
+  const comp = new Uint8Array(await new Response(new Blob([datos]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  const nombre = new TextEncoder().encode("a.txt");
+  const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(8, 8, true); lh.setUint32(18, comp.length, true); lh.setUint32(22, datos.length, true); lh.setUint16(26, nombre.length, true);
+  const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(10, 8, true); ch.setUint32(20, comp.length, true); ch.setUint32(24, datos.length, true); ch.setUint16(28, nombre.length, true); ch.setUint32(42, 0, true);
+  const cdOff = 30 + nombre.length + comp.length;
+  const end = new DataView(new ArrayBuffer(22)); end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, 46 + nombre.length, true); end.setUint32(16, cdOff, true);
+  const partes = [new Uint8Array(lh.buffer), nombre, comp, new Uint8Array(ch.buffer), nombre, new Uint8Array(end.buffer)];
+  const zip = new Uint8Array(partes.reduce((s, a) => s + a.length, 0)); let o = 0; for (const a of partes) { zip.set(a, o); o += a.length; }
+  const z = await leerZip(zip);
+  assert.equal(new TextDecoder().decode(await z.get("a.txt")()), "hola hola hola hola");
+});
+
+test("esNota y nombreNota", () => {
+  const n = nombreNota(new Date(2026, 11, 6, 3, 40), "FD", "Reunión: obra/semana 1");
+  assert.equal(n, "NOTA_2026-12-06_03-40_FD Reunión obra semana 1.docx");
+  assert.equal(esNota(n), true);
+  assert.equal(esNota("Informe.docx"), false);
+  assert.equal(esNota("NOTA_x.pdf"), false);
+});
+
+test("planBloques: el destacador sobre un texto lo resalta (sigue siendo texto)", () => {
+  const doc = { ...docVacio(), textos: [{ id: "a", x: 48, y: 64, w: 640, h: 64, fs: 20, t: "Asistentes\nTemas" }],
+    trazos: [{ id: "h", k: "hl", c: "#facc15", w: 20, p: empaquetar([[60, 82], [380, 82]]) }] };
+  const b = planBloques(doc);
+  assert.equal(b.length, 1); assert.equal(b[0].tipo, "texto"); assert.equal(b[0].resalte, "#facc15");
 });

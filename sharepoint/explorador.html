@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión documental · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=32">
+  <link rel="stylesheet" href="styles.css?v=33">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
@@ -77,7 +77,6 @@
       <span class="tb-right">
         <button id="btnOffline" class="btn ghost off-folder" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-offline"/></svg><span class="lbl"> Guardar carpeta</span></button>
         <button id="btnIso" class="btn ghost" title="Auditoría ISO 9001: carpetas estándar, revisión de códigos y permisos (sólo administradores)" hidden><svg class="ic" aria-hidden="true"><use href="#ic-shield"/></svg><span class="lbl"> ISO</span></button>
-        <button id="btnNotes" class="btn ghost" type="button" title="Notas del proyecto" aria-haspopup="dialog" aria-controls="notesDlg" hidden><svg class="ic" aria-hidden="true"><use href="#ic-note"/></svg><span class="lbl"> Notas</span></button>
         <button id="btnAdd" class="btn primary add-btn" type="button" aria-haspopup="menu" aria-controls="addMenu" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Agregar</button>
       </span>
       <input id="fileInput" type="file" multiple hidden>
@@ -169,6 +168,7 @@
       <li><button type="button" data-add="upload"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg></span><span class="al"><b>Subir documentos</b><small>PDF y Word se nombran con el código</small></span></button></li>
       <li><button type="button" data-add="excel"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-file-sheet"/></svg></span><span class="al"><b>Crear Excel</b></span></button></li>
       <li><button type="button" data-add="word"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-file-text"/></svg></span><span class="al"><b>Crear Word</b><small>Se nombra con el código</small></span></button></li>
+      <li><button type="button" data-add="nota"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-note"/></svg></span><span class="al"><b>Nota</b><small>Escribe, dibuja o transcribe; se guarda en Word</small></span></button></li>
       <li><button type="button" data-add="photo"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-image"/></svg></span><span class="al"><b>Subir foto</b></span></button></li>
       <li><button type="button" data-add="camera"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-camera"/></svg></span><span class="al"><b>Sacar foto</b><small>Con fecha, iniciales y marca Absolute Control</small></span></button></li>
     </ul>
@@ -435,32 +435,21 @@
     </div>
   </dialog>
 
-  <!-- Notas del proyecto: lista y hoja libre (texto donde se toca, lápiz, espacio, transcripción en vivo).
-       Datos en notas.js (lista NotasProyecto del sitio del proyecto), hoja en nota-lienzo.js. -->
-  <dialog id="notesDlg" class="projects notes-dlg" aria-labelledby="notesTitle">
+  <!-- Nota (Agregar → Nota): hoja libre con texto donde se toca, lápiz, espacio y transcripción en vivo.
+       Se guarda como Word en la carpeta abierta (nota-word.js); la hoja está en nota-lienzo.js. -->
+  <dialog id="notesDlg" class="projects notes-dlg editing" aria-labelledby="noteTitle">
     <div class="preview-head notes-head">
-      <button id="notesBack" class="btn ghost" type="button" aria-label="Volver a las notas" title="Volver a las notas" hidden><svg class="ic" aria-hidden="true"><use href="#ic-arrow-left"/></svg></button>
-      <div class="preview-title" id="notesTitle">Notas</div>
-      <input id="noteTitle" class="note-title-in" type="text" maxlength="255" placeholder="Título de la nota" aria-label="Título de la nota" autocomplete="off" hidden>
+      <button id="notesBack" class="btn ghost" type="button" aria-label="Cerrar la nota" title="Cerrar la nota"><svg class="ic" aria-hidden="true"><use href="#ic-arrow-left"/></svg></button>
+      <input id="noteTitle" class="note-title-in" type="text" maxlength="200" placeholder="Título de la nota" aria-label="Título de la nota" autocomplete="off">
       <span id="noteState" class="note-state" role="status" aria-live="polite" hidden></span>
-      <button id="noteDelete" class="btn ghost danger" type="button" title="Eliminar la nota" aria-label="Eliminar la nota" hidden><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg></button>
-      <button id="notesClose" class="btn" type="button" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
+      <button id="noteSave" class="btn primary" type="button" title="Guarda la nota como Word en la carpeta (Ctrl+S)"><svg class="ic" aria-hidden="true"><use href="#ic-check"/></svg><span class="lbl"> Guardar</span></button>
     </div>
-    <div id="notesListView" class="notes-view">
-      <div class="notes-bar">
-        <label class="notes-search"><svg class="ic" aria-hidden="true"><use href="#ic-search"/></svg>
-          <input id="notesSearch" type="search" placeholder="Buscar en las notas" aria-label="Buscar en las notas" autocomplete="off"></label>
-        <button id="notesNew" class="btn primary" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Nueva nota</button>
-      </div>
-      <ul id="notesItems" class="notes-items"></ul>
-      <p id="notesEmpty" class="empty" hidden></p>
-    </div>
-    <div id="noteView" class="note-view" hidden>
+    <div id="noteView" class="note-view">
       <div id="noteHost" class="note-host"></div>
       <p id="noteFoot" class="note-foot"></p>
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=34"></script>
+  <script type="module" src="app.js?v=35"></script>
 </body>
 </html>

@@ -23,7 +23,7 @@ export function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-// entries: [[ruta, texto]] → Uint8Array con el .zip
+// entries: [[ruta, texto | Uint8Array]] → Uint8Array con el .zip
 export function zipStore(entries, date = new Date()) {
   const enc = new TextEncoder();
   const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
@@ -31,7 +31,7 @@ export function zipStore(entries, date = new Date()) {
   const locals = [], centrals = [];
   let offset = 0;
   for (const [path, text] of entries) {
-    const name = enc.encode(path), data = enc.encode(text), crc = crc32(data);
+    const name = enc.encode(path), data = typeof text === "string" ? enc.encode(text) : text, crc = crc32(data);
     const lh = new DataView(new ArrayBuffer(30));
     lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
     lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
