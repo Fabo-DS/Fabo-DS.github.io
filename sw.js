@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v64";
+const VERSION = "v65";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -145,6 +145,7 @@ const OPCIONALES = [
   "/visor-pdf/app.js",
   "/visor-pdf/config.js",
   "/visor-pdf/styles.css",
+  "/compartido/logo-carga.js",
   // Librerías que el visor carga de jsDelivr (versiones fijas, ver visor-pdf/index.html)
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs",
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs",

@@ -114,6 +114,62 @@ async function graph(path, { method = "GET", body, scopes, headers = {}, raw = f
   return res.status === 204 ? null : res.json();
 }
 
+// Lee la respuesta por partes para mostrar el avance real de la descarga.
+async function readWithProgress(res, knownSize, onProgress) {
+  const total = +res.headers.get("content-length") || knownSize || 0;
+  if (!res.body?.getReader) return new Uint8Array(await res.arrayBuffer());
+  const reader = res.body.getReader(), parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value); got += value.length;
+    onProgress?.(got, total);
+  }
+  const out = new Uint8Array(got);
+  let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+// ---------- Animación de carga (logo) ----------
+// Mientras se pide un documento se ve el logo formándose en vez de "Abre un PDF para empezar".
+const loader = {
+  ui: null,
+  get el() { return $("loader"); },
+  show(text) {
+    if (!window.AbsoluteLogoCarga) return;
+    const el = this.el;
+    this.ui = this.ui || window.__visorCarga || window.AbsoluteLogoCarga.crear(el);
+    window.__visorCarga = this.ui;
+    el.classList.remove("sale"); el.hidden = false;
+    $("emptyState").hidden = true;
+    $("viewer").scrollTop = 0;
+    this.ui.reiniciar().texto(text || "Abriendo documento…").progreso(null);
+  },
+  // La descarga es el 90 % de la barra; abrir y dibujar la primera página, el resto.
+  bytes(got, total) {
+    if (!this.ui) return;
+    const kb = (total || got) < 1048576;
+    const fmt = (n) => (n / (kb ? 1024 : 1048576)).toLocaleString("es", { maximumFractionDigits: kb ? 0 : 1 });
+    const u = kb ? "KB" : "MB";
+    if (total > 0) this.ui.progreso(0.9 * Math.min(1, got / total), `${fmt(got)} de ${fmt(total)} ${u} · ${Math.round(100 * got / total)} %`);
+    else this.ui.progreso(null, got ? `${fmt(got)} ${u}` : "");
+  },
+  step(text, v) { this.ui?.texto(text); if (v != null) this.ui?.progreso(v); },
+  async done() {
+    if (!this.ui || this.el.hidden) return;
+    await this.ui.listo();
+    this.el.classList.add("sale");
+    setTimeout(() => { if (this.el.classList.contains("sale")) this.el.hidden = true; }, 260);
+  },
+  // Error: queda el logo apagado con el mensaje (si no había un documento abierto).
+  fail(msg) {
+    if (!this.ui || this.el.hidden) return;
+    if (state.doc) { this.el.hidden = true; return; }
+    this.ui.error(msg);
+  },
+};
+
 // ---------- Caché sin conexión ----------
 // Guarda el PDF y sus comentarios en Cache Storage (o en memoria si no hay),
 // para que la app móvil pueda abrir la última copia sin red ni token.
@@ -325,13 +381,15 @@ class SharePointStore {
       return r.value.sort((a, b) => parseFloat(b.id) - parseFloat(a.id));
     } catch { return []; }   // bibliotecas sin control de versiones
   }
-  async download(driveId, itemId, versionId) {
-    const meta = await graph(`/drives/${driveId}/items/${itemId}?$select=id,name,webUrl,lastModifiedDateTime`, { interactive: false });
+  // onProgress(recibidos, total, meta) se llama mientras llega el archivo (total puede ser 0 si no se sabe).
+  async download(driveId, itemId, versionId, onProgress) {
+    const meta = await graph(`/drives/${driveId}/items/${itemId}?$select=id,name,size,webUrl,lastModifiedDateTime`, { interactive: false });
+    onProgress?.(0, versionId ? 0 : meta.size || 0, meta);
     const path = versionId
       ? `/drives/${driveId}/items/${itemId}/versions/${versionId}/content`
       : `/drives/${driveId}/items/${itemId}/content`;
     const res = await graph(path, { raw: true, interactive: false });
-    return { meta, data: new Uint8Array(await res.arrayBuffer()) };
+    return { meta, data: await readWithProgress(res, versionId ? 0 : meta.size, (r, t) => onProgress?.(r, t, meta)) };
   }
 }
 
@@ -414,7 +472,7 @@ class SyncStore {
   drive() { return this.sp.drive(); }
   children(d, i) { return this.sp.children(d, i); }
   versions(d, i) { return this.sp.versions(d, i); }
-  download(d, i, v) { return this.sp.download(d, i, v); }
+  download(d, i, v, onProgress) { return this.sp.download(d, i, v, onProgress); }
   async list(docId) { return outbox.merge(docId, await this.sp.list(docId)); }
   async add(c) {
     if (navigator.onLine && !outbox.count()) {
@@ -494,6 +552,7 @@ let observer;
 async function openPdf(data, doc) {
   state.pdf?.destroy();
   state.bytes = data.slice();   // PDF.js se queda con el buffer; copia para "Descargar"
+  loader.step(`Preparando ${doc.name}…`, 0.95);
   state.pdf = await pdfjsLib.getDocument({ data }).promise;
   state.doc = doc;
   state.selected = null; state.replyTo = null;
@@ -508,6 +567,7 @@ async function openPdf(data, doc) {
   renderVersionPicker();
   if (!EMBED) { moreItems = ["download"]; $("moreBtn").hidden = false; }
   await layoutPages();
+  loader.done();
   await loadComments();
 }
 
@@ -1649,10 +1709,14 @@ async function openSharePointItem(driveId, itemId, versionId) {
   const docId = `sp:${driveId}:${itemId}`;
   const cacheId = versionId ? `${driveId}:${itemId}@${versionId}` : `${driveId}:${itemId}`;
   setStatus("Abriendo documento…");
+  loader.show("Abriendo documento…");
   try {
     if (!(state.store instanceof SyncStore)) { const e = new Error("Sin sesión"); e.noToken = true; throw e; }
     const [{ meta, data }, versions] = await Promise.all([
-      state.store.download(driveId, itemId, versionId),
+      state.store.download(driveId, itemId, versionId, (got, total, meta) => {
+        if (!got) loader.step(`Descargando ${meta.name}`);
+        loader.bytes(got, total);
+      }),
       state.store.versions(driveId, itemId),
     ]);
     const latest = versions[0]?.id || null;
@@ -1685,9 +1749,14 @@ async function openSharePointItem(driveId, itemId, versionId) {
     }
     if (e.noToken && auth.enabled && navigator.onLine) {
       setStatus("Tu sesión caducó. Inicia sesión para abrir el documento.", "err", { label: "Iniciar sesión", run: () => auth.login() });
+      loader.fail("Tu sesión caducó. Inicia sesión para abrir el documento.");
     } else if (e.offline || !navigator.onLine) {
       setStatus("Sin conexión y este documento no está guardado en el dispositivo. Ábrelo una vez con conexión para tenerlo disponible.", "err");
-    } else setStatus("No se pudo abrir el documento: " + e.message, "err");
+      loader.fail("Sin conexión y este documento no está guardado en el dispositivo.");
+    } else {
+      setStatus("No se pudo abrir el documento: " + e.message, "err");
+      loader.fail("No se pudo abrir el documento: " + e.message);
+    }
   }
 }
 
@@ -1705,12 +1774,13 @@ async function savedByExplorer(driveId, itemId) {
 
 async function openUrl(url) {
   setStatus("Descargando documento…");
+  loader.show("Descargando documento…");
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(res.status + " " + res.statusText);
-    const data = new Uint8Array(await res.arrayBuffer());
+    const data = await readWithProgress(res, 0, (g, t) => loader.bytes(g, t));
     await openPdf(data, { id: `url:${url}`, name: decodeURIComponent(url.split("/").pop().split("?")[0]) || url, meta: "enlace" });
-  } catch (e) { setStatus("No se pudo abrir el enlace: " + e.message, "err"); }
+  } catch (e) { setStatus("No se pudo abrir el enlace: " + e.message, "err"); loader.fail("No se pudo abrir el enlace: " + e.message); }
 }
 
 // Explorador simple de la biblioteca de SharePoint
@@ -1800,15 +1870,17 @@ async function main() {
   if (drive && item) openSharePointItem(drive, item, version);   // sin sesión intenta la caché
   else if (q.get("file")) openUrl(q.get("file"));
   else if (q.get("compartido")) openShared(q.get("compartido"));
+  else if (!state.doc && !$("loader").hidden) { $("loader").hidden = true; $("emptyState").hidden = false; }
 }
 
 // PDF recibido en la app nativa desde otra app ("Abrir con" / Compartir): lo entrega
 // /compartido/app-nativa.js. Se abre como archivo local (comentarios en este equipo).
 async function openShared(id) {
-  if (!window.AbsoluteNativo?.enApp) return setStatus("Este enlace sólo funciona dentro de la app Absolute.", "err");
+  if (!window.AbsoluteNativo?.enApp) { loader.fail("Este enlace sólo funciona dentro de la app Absolute."); return setStatus("Este enlace sólo funciona dentro de la app Absolute.", "err"); }
   setStatus("Abriendo el PDF recibido…");
+  loader.show("Abriendo el PDF recibido…");
   try { await openLocalFile(await window.AbsoluteNativo.leerCompartido(id)); }
-  catch (e) { setStatus("No se pudo abrir el PDF recibido: " + (e.message || e), "err"); }
+  catch (e) { setStatus("No se pudo abrir el PDF recibido: " + (e.message || e), "err"); loader.fail("No se pudo abrir el PDF recibido."); }
 }
 
 $("fileInput").onchange = (e) => e.target.files[0] && openLocalFile(e.target.files[0]);
