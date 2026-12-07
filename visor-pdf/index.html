@@ -9,6 +9,8 @@
   <script src="/config/tema.js"></script>
   <script src="/compartido/iconos.js"></script>
   <script src="/compartido/app-nativa.js"></script>
+  <!-- Animación de carga con el logo (círculo que se va formando en el logo) -->
+  <script src="/compartido/logo-carga.js"></script>
   <!-- Logo de la empresa y botón Inicio (página principal), compartido por todos los módulos -->
   <script src="/config/marca.js" defer></script>
 </head>
@@ -92,6 +94,19 @@
       <p>Usa el botón de carpeta, arrastra un archivo aquí o elige uno de SharePoint.</p>
       <p class="muted">Luego elige una herramienta de comentario (globo, rectángulo, círculo, línea, flecha o trazo) y dibuja sobre la página.</p>
     </div>
+    <div id="loader" class="loader" role="status" aria-live="polite" hidden></div>
+    <script>
+      // Si la dirección pide un documento, no mostrar "Abre un PDF para empezar":
+      // se muestra de inmediato el logo cargando, antes de iniciar sesión y descargar.
+      (function () {
+        var q = new URLSearchParams(location.search), pide = ((q.get("drive") || q.get("driveId")) && (q.get("item") || q.get("itemId"))) || q.get("file") || q.get("compartido");
+        if (!pide && !location.search) try { pide = sessionStorage.getItem("visor.return"); } catch (e) {}
+        if (!pide) return;
+        document.getElementById("emptyState").hidden = true;
+        var l = document.getElementById("loader"); l.hidden = false;
+        if (window.AbsoluteLogoCarga) window.__visorCarga = AbsoluteLogoCarga.crear(l).texto("Abriendo documento…").progreso(null);
+      })();
+    </script>
     <div id="pages"></div>
   </section>
 
