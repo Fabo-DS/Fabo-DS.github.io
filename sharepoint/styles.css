@@ -949,3 +949,19 @@ body { -webkit-font-smoothing: antialiased; }
   .nl-panel { width: auto; height: 42%; border-left: 0; border-top: 1px solid var(--line); }
   .nl-grip { left: -4px; top: -30px; }
 }
+
+/* ---------- Mover documentos y carpetas ---------- */
+.files tr[draggable="true"] { cursor: grab; }
+.files tr.drag-src { opacity: .45; }
+body.moving .files tr[data-folder] td { transition: background .1s; }
+.files tr.drop-over td { background: var(--accent-soft); }
+.files tr.drop-over td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+#breadcrumb button.drop-over, .tree-row.drop-over { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 4px; }
+.move-dlg .move-name { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; overflow-wrap: anywhere; }
+.move-tree { position: static; max-height: min(50vh, 380px); margin-bottom: 8px; }
+.move-to { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+.move-to.warn { color: var(--rev); }
+.move-dlg .row-actions form { display: contents; }
+.move-dlg .small { font-size: 13px; }
+.tree.move-tree { display: block; }
+@media (pointer: coarse) { .move-dlg .tree-row { min-height: 44px; } }
