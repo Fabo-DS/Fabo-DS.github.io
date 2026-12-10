@@ -44,10 +44,11 @@ Pestaña **Importar histórico** (`#/importar`): carga la planilla Excel de fact
   Si tiene fecha de recepción del pago, se crea su pago en `PagosCC` (medio «Carga histórica»).
 - El estado no se copia: se calcula con las fechas. Lo vencido queda **por revisar** (las vencidas se concilian a
   mano) y se ve en el filtro «Por revisar» y en el Resumen.
-- **Fecha de corte:** el día 5 de cada mes. Lo emitido después del corte entra en el corte siguiente; repetir la carga
-  no duplica (folio único). Antes de cargar se ve el cuadre contra la columna de estado del Excel, los folios que
-  faltan en la secuencia y cada fila con sus avisos y errores (fechas escritas como texto, pago antes de la emisión,
-  año mal escrito); las fechas con problemas se corrigen ahí mismo.
+- **Sin fecha de corte** (Ignacio): se carga todo lo que trae la planilla y se puede volver a importar a diario
+  mientras se siga usando. No duplica (folio único): agrega las facturas nuevas y, a las del histórico que aún no tienen
+  pagos en Finanzas, el pago anotado después en el Excel. Antes de cargar se ve el cuadre contra la columna de estado
+  del Excel, los folios que faltan en la secuencia y cada fila con sus avisos y errores (fechas escritas como texto,
+  pago antes de la emisión, año mal escrito); las fechas con problemas se corrigen ahí mismo.
 - **Retención del mandante:** el % que el mandante retiene según sus condiciones («monto con retención» en el Excel).
   No vence con la factura: el saldo exigible es total − pagado − retención y la retención queda «por cobrar» aparte
   hasta que su devolución se registre como pago. También se puede poner en facturas nuevas (% del neto).

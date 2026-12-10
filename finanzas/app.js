@@ -19,7 +19,7 @@ import {
   puedeFinanzas, puedeConfigurarAcceso, normalizarCorreos, nombreEP, rutaArchivoFin, fmtCLP, hoyISO,
   esHistorica, centroTxt, deudaPorCliente, facturadoPorMes, diasCobro,
 } from "./datos.js";
-import { leerLibro, registrosHistorico, prepararImportacion, foliosFaltantes, ultimoCorte, fechaCorta } from "./importar.js";
+import { leerLibro, registrosHistorico, prepararImportacion, foliosFaltantes, fechaCorta } from "./importar.js";
 import { cargarJSZip } from "/cotizaciones/word.js";
 import { datosDemo, VALORES_DEMO } from "./demo.js";
 
@@ -47,7 +47,7 @@ const state = {
   facturas: [], pagos: [], centros: [], cots: [], gastos: [],
   hoy: hoyISO(), filtro: { estado: "pendientes", q: "", centro: "" },
   // Importación del histórico (Excel): se lee en el navegador; el archivo no se modifica.
-  imp: { nombre: "", registros: null, corte: "", plazo: null, asignar: {}, correcciones: {}, ver: "problemas", cargando: false, progreso: "", hecho: null },
+  imp: { nombre: "", registros: null, plazo: null, asignar: {}, correcciones: {}, ver: "problemas", cargando: false, progreso: "", hecho: null },
   clientes: null, clientesError: "",
 };
 
@@ -296,7 +296,7 @@ function abrirFactura(f = null, { emitir = false, ccId = "" } = {}) {
   $("btnAnular").hidden = !f || !f.folio || !!f.anulada || e?.pagado > 0;
   $("facturaBody").innerHTML = `
     ${f?.anulada ? `<p class="banner error">Anulada${f.motivoAnulacion ? `: ${esc(f.motivoAnulacion)}` : ""}.</p>` : ""}
-    ${esHistorica(f) ? `<p class="note">Cargada del Excel histórico (fila ${esc(f.filaExcel || "")}, corte ${esc(fechaNum(f.fechaCorte))}) · ${esc(f.cliente)}${f.oc ? ` · OC ${esc(f.oc)}` : ""}${f.cotizacion ? ` · cotización ${esc(f.cotizacion)}` : ""}${f.tipoServicio ? ` · ${esc(f.tipoServicio)}` : ""}.
+    ${esHistorica(f) ? `<p class="note">Cargada del Excel histórico (fila ${esc(f.filaExcel || "")}${f.fechaImportacion ? `, ${esc(fechaNum(f.fechaImportacion.slice(0, 10)))}` : ""}) · ${esc(f.cliente)}${f.oc ? ` · OC ${esc(f.oc)}` : ""}${f.cotizacion ? ` · cotización ${esc(f.cotizacion)}` : ""}${f.tipoServicio ? ` · ${esc(f.tipoServicio)}` : ""}.
       ${f.centroId ? "" : "Puedes asignarle el centro de costo del proyecto."}</p>` : ""}
     <div class="g3">
       <label class="span2">Centro de costo<select name="centroId"${f?.centroId ? " disabled" : ""}${esHistorica(f) ? "" : " required"}>${opciones(centros, d.centroId, esHistorica(f) ? "Sin centro (histórico)" : "Elige el centro")}</select></label>
@@ -493,18 +493,18 @@ async function quitarPago(id) {
 
 // ---------- importar histórico ----------
 // Carga inicial desde la planilla Excel de facturas emitidas (alternativa B, Ignacio 2026-12-10). El archivo se lee
-// en el navegador y no se modifica. Corte: el día 5 de cada mes; se puede repetir cada corte sin duplicar (folio único).
+// en el navegador y no se modifica. Sin fecha de corte: se puede volver a importar a diario sin duplicar (folio único);
+// agrega las facturas nuevas y los pagos anotados después en el Excel para las del histórico que aún no tienen pagos.
 const imp = () => state.imp;
 function preparar_() {
   const i = imp();
   if (!i.registros) return null;
-  return prepararImportacion(i.registros, { hoy: state.hoy, corte: i.corte, plazoDias: i.plazo, iva: cfg.iva, clientes: state.clientes || [], asignar: i.asignar,
+  return prepararImportacion(i.registros, { hoy: state.hoy, pagos: state.pagos, plazoDias: i.plazo, iva: cfg.iva, clientes: state.clientes || [], asignar: i.asignar,
     existentes: state.facturas, correcciones: i.correcciones, quien: { email: state.me.email, name: state.me.name } });
 }
-const ACCION = { cargar: ["Se carga", "emitida"], error: ["Con error", "vencida"], existe: ["Ya está en Finanzas", "pagada"], posterior: ["Después del corte", "por-emitir"] };
+const ACCION = { cargar: ["Se carga", "emitida"], error: ["Con error", "vencida"], existe: ["Ya está en Finanzas", "por-emitir"], pagar: ["Se agrega el pago", "pagada"] };
 function vistaImportar() {
   const i = imp();
-  if (!i.corte) i.corte = ultimoCorte(state.hoy);
   if (i.plazo === null) i.plazo = cfg.plazoPagoDias;
   const r = preparar_();
   const cab = `
@@ -514,10 +514,9 @@ function vistaImportar() {
         El estado no se copia: se calcula con las fechas, igual que el resto de Finanzas. Las vencidas quedan «por revisar» hasta conciliarlas a mano.</p>
       <div class="g3 imp-form">
         <label>Planilla (.xlsx)<input type="file" id="impArchivo" accept=".xlsx"></label>
-        <label>Fecha de corte<input type="date" id="impCorte" value="${esc(i.corte)}" max="${esc(state.hoy)}"></label>
         <label>Plazo de pago (días)<input id="impPlazo" inputmode="numeric" value="${esc(i.plazo)}"></label>
       </div>
-      <p class="note">El corte es el día 5 de cada mes. Lo emitido después del corte se carga en el corte siguiente: repetir la carga no duplica facturas, porque el folio es único.${i.nombre ? ` Archivo: <b>${esc(i.nombre)}</b>.` : ""}</p>
+      <p class="note">Se carga todo lo que trae la planilla. Mientras la sigan usando, pueden volver a importarla a diario: no duplica (el folio es único), agrega las facturas nuevas y, en las del histórico que aún no tienen pagos en Finanzas, el pago que se haya anotado en el Excel. Los estados (al día, vencida) se recalculan solos cada día.${i.nombre ? ` Archivo: <b>${esc(i.nombre)}</b>.` : ""}</p>
       ${state.clientesError ? `<p class="note err">No pude leer la cartera de clientes (${esc(state.clientesError)}): las facturas quedan con la razón social del Excel.</p>` : ""}
       ${i.hecho ? `<p class="banner">${esc(i.hecho)}</p>` : ""}
     </section>`;
@@ -532,7 +531,7 @@ function vistaImportar() {
       <div class="kpi"><div class="kpi-n">${c.cargar}</div><div class="kpi-t">Se cargan</div><div class="kpi-s">${c.avisos} con avisos</div></div>
       <div class="kpi"><div class="kpi-n ${c.error ? "neg" : ""}">${c.error}</div><div class="kpi-t">Con error</div><div class="kpi-s">corrígelas abajo o quedan fuera</div></div>
       <div class="kpi"><div class="kpi-n">${c.existe}</div><div class="kpi-t">Ya están en Finanzas</div><div class="kpi-s">mismo folio</div></div>
-      <div class="kpi"><div class="kpi-n">${c.posterior}</div><div class="kpi-t">Después del corte</div><div class="kpi-s">entran en el corte siguiente</div></div>
+      <div class="kpi"><div class="kpi-n">${c.pagar}</div><div class="kpi-t">Pagos nuevos</div><div class="kpi-s">de facturas ya cargadas</div></div>
     </div>
     <div class="cols cc-cols mt">
       <section class="card">
@@ -570,7 +569,7 @@ function vistaImportar() {
           <td data-label="Revisión">${x.problemas.length ? `<ul class="imp-prob">${x.problemas.map((p) => `<li class="${p.nivel}">${esc(p.msg)}</li>`).join("")}</ul>` : '<span class="muted">—</span>'}</td></tr>`; }).join("")}
       </tbody></table></div>` : '<p class="empty">No hay filas con avisos ni errores.</p>'}
       <div class="bar-fin mt"><span class="note" id="impMsg" role="status">${esc(i.progreso)}</span><span class="grow"></span>
-        <button type="button" class="btn primary" id="btnImportar"${c.cargar && !i.cargando ? "" : " disabled"}>Cargar ${c.cargar} factura${c.cargar === 1 ? "" : "s"}</button></div>
+        <button type="button" class="btn primary" id="btnImportar"${c.cargar + c.pagar && !i.cargando ? "" : " disabled"}>Cargar ${c.cargar} factura${c.cargar === 1 ? "" : "s"}${c.pagar ? ` y ${c.pagar} pago${c.pagar === 1 ? "" : "s"}` : ""}</button></div>
     </section>`;
 }
 async function cargarClientes() {
@@ -597,12 +596,19 @@ async function leerArchivo(input) {
 }
 async function importar(btn) {
   const i = imp(), r = preparar_();
-  const lista = r.filas.filter((x) => x.accion === "cargar");
-  if (!lista.length || !confirm(`¿Cargar ${lista.length} facturas del histórico${lista.filter((x) => x.pago).length ? ` y ${lista.filter((x) => x.pago).length} pagos` : ""} en Finanzas? Se puede repetir sin duplicar.`)) return;
+  const lista = r.filas.filter((x) => x.accion === "cargar" || x.accion === "pagar");
+  const nF = r.conteo.cargar, nP = r.conteo.pagar;
+  if (!lista.length || !confirm(`¿${[nF && `Cargar ${nF} factura${nF === 1 ? "" : "s"} del histórico`, nP && `agregar ${nP} pago${nP === 1 ? "" : "s"} a facturas ya cargadas`].filter(Boolean).join(" y ")} en Finanzas? Se puede repetir sin duplicar.`)) return;
   i.cargando = true; btn.disabled = true;
-  let ok = 0, malas = [];
+  let ok = 0, pagos = 0, malas = [];
   const paso = async (x) => {
     try {
+      if (x.accion === "pagar") {
+        const f = state.facturas.find((y) => y.id === x.factura.id);
+        state.pagos.push(await state.fin.guardarPago({ ...x.pago, fechaConfirmacion: new Date().toISOString() }));
+        if (f) await actualizarColumnasFactura({ ...f, porRevisar: false });
+        pagos++; return;
+      }
       const f = validarFactura({ ...x.factura, fechaImportacion: new Date().toISOString() }, state.facturas, state.hoy);
       // Las columnas Pagado, Saldo y Estado se guardan ya con el pago (la factura aún no tiene id: el pago provisorio tampoco).
       const g = await state.fin.guardarFactura(f, x.pago ? [{ facturaId: undefined, monto: x.pago.monto, fecha: x.pago.fecha }] : [], state.hoy);
@@ -610,8 +616,10 @@ async function importar(btn) {
       if (x.pago) state.pagos.push(await state.fin.guardarPago({ ...x.pago, facturaId: g.id, fechaConfirmacion: new Date().toISOString() }));
       ok++;
     } catch (e) { malas.push(`fila ${x.fila} (folio ${x.folio}): ${e.message}`); }
-    i.progreso = `Cargando… ${ok + malas.length} de ${lista.length}`;
-    const m = $("impMsg"); if (m) m.textContent = i.progreso;
+    finally {
+      i.progreso = `Cargando… ${ok + pagos + malas.length} de ${lista.length}`;
+      const m = $("impMsg"); if (m) m.textContent = i.progreso;
+    }
   };
   // De a 4 a la vez, para no esperar una por una sin saturar SharePoint.
   const cola = [...lista];
@@ -619,9 +627,9 @@ async function importar(btn) {
   i.cargando = false; i.progreso = "";
   const rs = resumenCobranza(state.facturas, state.pagos, state.hoy);
   $("sub").textContent = `${fmtCLP(rs.porCobrar)} por cobrar · ${rs.nVencidas} vencida${rs.nVencidas === 1 ? "" : "s"}`;
-  i.hecho = `Se cargaron ${ok} facturas del histórico${malas.length ? `; ${malas.length} no se pudieron cargar: ${malas.slice(0, 5).join("; ")}${malas.length > 5 ? "…" : ""}` : ""}.`;
+  i.hecho = `Se cargaron ${ok} facturas del histórico${pagos ? ` y ${pagos} pagos nuevos` : ""}${malas.length ? `; ${malas.length} no se pudieron cargar: ${malas.slice(0, 5).join("; ")}${malas.length > 5 ? "…" : ""}` : ""}.`;
   render();
-  toast(`${ok} facturas cargadas.`);
+  toast(`${ok} facturas y ${pagos} pagos cargados.`);
 }
 
 // ---------- avisos y acceso ----------
@@ -735,7 +743,6 @@ function wire() {
     const t = e.target;
     if (t.id === "fCentro") { state.filtro.centro = t.value; render(); return; }
     if (t.id === "impArchivo") { leerArchivo(t); return; }
-    if (t.id === "impCorte") { imp().corte = t.value || ultimoCorte(state.hoy); render(); return; }
     if (t.id === "impPlazo") { imp().plazo = Math.max(0, Math.round(num(t.value))); render(); return; }
     if (t.dataset.asignar !== undefined) { imp().asignar[t.dataset.asignar] = t.value; render(); return; }
     if (t.dataset.corr) { const c = (imp().correcciones[t.dataset.fila] ||= {}); c[t.dataset.corr] = t.value; render(); }

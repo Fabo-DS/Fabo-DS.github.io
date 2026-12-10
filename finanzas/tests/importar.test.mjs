@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { textosCompartidos, celdasDeHoja, registrosHistorico, parseFecha, prepararImportacion, buscarCliente, ultimoCorte, foliosFaltantes, ORIGEN_HISTORICO, MEDIO_HISTORICO } from "../importar.js";
+import { textosCompartidos, celdasDeHoja, registrosHistorico, parseFecha, prepararImportacion, buscarCliente, foliosFaltantes, ORIGEN_HISTORICO, MEDIO_HISTORICO } from "../importar.js";
 import { estadoFactura, validarFactura, ESTADOS_FACT } from "../datos.js";
 
 // Datos ficticios con la forma de la planilla "FACTURAS EMITIDAS" (encabezado en la fila 2, datos desde la 6).
@@ -54,12 +54,6 @@ test("parseFecha: serial de Excel, texto dd-mm-aaaa, texto largo en español y a
   assert.deepEqual(parseFecha(""), { iso: "" });
 });
 
-test("ultimoCorte: el día 5 de este mes si ya pasó, si no el del mes anterior", () => {
-  assert.equal(ultimoCorte("2026-12-10"), "2026-12-05");
-  assert.equal(ultimoCorte("2026-12-05"), "2026-12-05");
-  assert.equal(ultimoCorte("2026-01-03"), "2025-12-05");
-});
-
 test("buscarCliente: calza la razón social del Excel con la cartera aunque cambien S.A., SpA o tildes", () => {
   const cartera = [{ id: "c1", nombre: "Minera del Norte" }, { id: "c2", nombre: "Aguas del Valle" }];
   assert.equal(buscarCliente("MINERA DEL NORTE S A", cartera)?.id, "c1");
@@ -67,9 +61,9 @@ test("buscarCliente: calza la razón social del Excel con la cartera aunque camb
   assert.equal(buscarCliente("Otra Empresa", cartera), null);
 });
 
-test("prepararImportacion: facturas históricas con pago, estado recalculado, errores, corte y duplicados", () => {
+test("prepararImportacion: facturas históricas con pago, estado recalculado, errores y facturas ya cargadas", () => {
   const { registros } = leer();
-  const r = prepararImportacion(registros, { hoy, corte: "2026-12-05", plazoDias: 30, iva: 19, clientes: [{ id: "c1", nombre: "Minera del Norte" }],
+  const r = prepararImportacion(registros, { hoy, plazoDias: 30, iva: 19, clientes: [{ id: "c1", nombre: "Minera del Norte" }],
     existentes: [{ folio: "104" }], quien: { email: "fin@x.cl", name: "Finanzas" } });
   const por = Object.fromEntries(r.filas.map((x) => [x.folio, x]));
   // 101: pagada, con su pago por el total; cliente de la cartera; OC limpia.
@@ -86,19 +80,19 @@ test("prepararImportacion: facturas históricas con pago, estado recalculado, er
   assert.equal(por["105"].fechaPago, "2026-02-13"); assert.ok(por["105"].problemas.some((p) => p.nivel === "aviso" && /13-02-2026/.test(p.msg)));
   // 106: pago antes de la emisión: error, y se corrige.
   assert.equal(por["106"].accion, "error");
-  const r2 = prepararImportacion(registros, { hoy, corte: "2026-12-05", correcciones: { 10: { fechaPago: "2026-04-01" } } });
+  const r2 = prepararImportacion(registros, { hoy, correcciones: { 10: { fechaPago: "2026-04-01" } } });
   assert.equal(r2.filas.find((x) => x.folio === "106").accion, "cargar");
   // 107: retención del mandante: el pago es lo que llegó al banco; la diferencia queda por cobrar aparte.
   const f107 = por["107"];
   assert.equal(f107.factura.retencion, 500000); assert.equal(f107.factura.retencionPct, 5); assert.equal(f107.pago.monto, 11400000);
   const e107 = estadoFactura({ ...f107.factura, id: "x" }, [{ ...f107.pago, facturaId: "x" }], hoy);
   assert.equal(e107.estado, ESTADOS_FACT.PAGADA); assert.equal(e107.retencion, 500000); assert.equal(e107.saldo, 0);
-  // 108: emitida después del corte: se carga en el corte siguiente.
-  assert.equal(por["108"].accion, "posterior");
+  // 108: sin fecha de corte, se carga aunque sea de esta semana.
+  assert.equal(por["108"].accion, "cargar");
   // Cuadre contra la columna de estado del Excel.
   assert.equal(r.cuadre.excel.facturado, r.cuadre.app.facturado);
   assert.equal(r.cuadre.app.retencion, 500000);
-  assert.deepEqual(r.conteo, { cargar: 4, error: 1, existe: 1, posterior: 1, avisos: 3 });
+  assert.deepEqual(r.conteo, { cargar: 5, pagar: 0, error: 1, existe: 1, avisos: 3 });
   // Una factura histórica sin centro pasa la validación (la identifica el cliente).
   assert.equal(validarFactura(por["103"].factura, [], hoy).folio, "103");
   assert.throws(() => validarFactura({ ...por["103"].factura, origen: "App" }, [], hoy), /centro de costo/);
@@ -109,4 +103,14 @@ test("prepararImportacion: folio repetido en el archivo es error en ambas filas"
   const r = prepararImportacion(regs, { hoy });
   assert.deepEqual(r.filas.map((x) => x.accion), ["error", "error"]);
   assert.deepEqual(foliosFaltantes([{ folio: "3" }, { folio: "6" }]), [4, 5]);
+});
+
+test("volver a importar a diario: agrega el pago anotado después en el Excel a la factura del histórico ya cargada", () => {
+  const regs = [{ fila: 6, folio: 9, cliente: "A", emision: 46000, total: 1190000, fechaPago: 46100 }, { fila: 7, folio: 10, cliente: "A", emision: 46000, total: 1190000, fechaPago: 46100 },
+    { fila: 8, folio: 11, cliente: "A", emision: 46000, total: 1190000 }];
+  const existentes = [{ id: "h9", folio: "9", origen: "Histórico", total: 1190000 }, { id: "h10", folio: "10", origen: "Histórico", total: 1190000 }, { id: "a11", folio: "11", origen: "App", total: 1190000 }];
+  const r = prepararImportacion(regs, { hoy, existentes, pagos: [{ facturaId: "h10", monto: 1190000 }] });
+  assert.deepEqual(r.filas.map((x) => x.accion), ["pagar", "existe", "existe"]);
+  assert.equal(r.filas[0].pago.facturaId, "h9"); assert.equal(r.filas[0].factura.id, "h9");
+  assert.equal(r.conteo.pagar, 1);
 });

@@ -13,8 +13,9 @@
 //   - "MONTO CON RETENCION" (Ignacio, 2026-12-10): el mandante retiene un % según sus condiciones. La diferencia con el
 //     total queda como retención de la factura (no es exigible al vencimiento) y el pago histórico es por el monto
 //     con retención, que es lo que llegó al banco.
-//   - Fecha de corte: el día 5 de cada mes (Ignacio). Lo emitido después del corte se carga en el corte siguiente;
-//     la carga se puede repetir sin duplicar porque el folio es único.
+//   - Sin fecha de corte (Ignacio, 2026-12-10): se carga todo lo que trae la planilla y se puede volver a importar a
+//     diario mientras se siga usando. No duplica (folio único): agrega las facturas nuevas y, en las del histórico ya
+//     cargadas que aún no tienen pagos en Finanzas, el pago que se haya anotado después en el Excel.
 //   - Las vencidas se concilian a mano: quedan "por revisar" hasta que finanzas las revise.
 
 import { normNombre } from "../clientes/datos.js";
@@ -139,12 +140,6 @@ export function parseFecha(v) {
   if (m && MESES[m[2]]) return { iso: iso(+m[3], MESES[m[2]], +m[1]), texto: true };
   return { iso: null, texto: true };
 }
-// Fecha de corte por defecto: el último día 5 (el de este mes si ya pasó, o el del mes anterior).
-export function ultimoCorte(hoy, dia = 5) {
-  const [y, m, d] = hoy.split("-").map(Number);
-  const f = d >= dia ? new Date(y, m - 1, dia) : new Date(y, m - 2, dia);
-  return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
-}
 export const fechaCorta = (x) => { const [y, m, d] = String(x || "").split("-"); return y && d ? `${d}-${m}-${y}` : ""; };
 
 // ---------- clientes ----------
@@ -164,14 +159,16 @@ const limpiaTexto = (v, max = 200) => String(v ?? "").replace(/["“”]/g, "").
 const entero = (v) => (typeof v === "number" ? v : Number(String(v ?? "").replace(/[$.\s]/g, "").replace(",", ".")));
 
 // Registros del Excel → lo que se cargaría, con los problemas de cada fila y el cuadre contra el Excel.
-//   opts: { hoy, corte (fecha de corte ISO), plazoDias, iva, clientes (cartera), asignar ({ razón social → id de cliente | "" }),
-//           existentes (facturas ya en Finanzas), correcciones ({ fila: { emision, fechaPago } }), quien ({ email, name }) }
+//   opts: { hoy, plazoDias, iva, clientes (cartera), asignar ({ razón social → id de cliente | "" }),
+//           existentes (facturas ya en Finanzas), pagos (pagos ya en Finanzas), correcciones ({ fila: { emision, fechaPago } }), quien ({ email, name }) }
 // → { filas: [{ fila, folio, cliente, clienteId, emision, total, fechaPago, estado, accion, problemas, factura, pago }], cuadre, clientes }
-//   accion: "cargar" | "error" | "existe" | "posterior"
+//   accion: "cargar" | "pagar" (factura del histórico ya cargada a la que se le agrega el pago) | "error" | "existe"
+//   En "pagar", factura es la que ya está en Finanzas y pago trae su facturaId.
 export function prepararImportacion(registros, opts = {}) {
-  const hoy = opts.hoy, corte = opts.corte || hoy, plazo = Number(opts.plazoDias ?? FIN_DEFAULTS.plazoPagoDias), iva = Number(opts.iva ?? FIN_DEFAULTS.iva);
+  const hoy = opts.hoy, plazo = Number(opts.plazoDias ?? FIN_DEFAULTS.plazoPagoDias), iva = Number(opts.iva ?? FIN_DEFAULTS.iva);
   const asignar = opts.asignar || {}, correcciones = opts.correcciones || {}, clientes = opts.clientes || [];
-  const existentes = new Set((opts.existentes || []).filter((f) => !f.anulada && f.folio).map((f) => String(f.folio)));
+  const existentes = new Map((opts.existentes || []).filter((f) => !f.anulada && f.folio).map((f) => [String(f.folio), f]));
+  const conPagos = new Set((opts.pagos || []).map((p) => p.facturaId));
   const vistos = {};
   for (const r of registros) { const k = String(r.folio ?? "").trim(); if (k) vistos[k] = (vistos[k] || 0) + 1; }
   const porNombre = {};
@@ -193,6 +190,7 @@ export function prepararImportacion(registros, opts = {}) {
     let fechaPago = fp.iso || "";
     if (fp.iso === null && fp.sugerencia) { fechaPago = fp.sugerencia; aviso(`Fecha de pago «${r.fechaPago}»: se usó ${fechaCorta(fp.sugerencia)}. Corrígela si no corresponde.`); }
     else if (fp.iso === null) err(`Fecha de pago «${r.fechaPago}» no válida.`);
+    if (fe.iso && hoy && fe.iso > hoy) err(`La fecha de emisión ${fechaCorta(fe.iso)} es futura.`);
     if (fe.iso && fechaPago && fechaPago < fe.iso) err(`El pago (${fechaCorta(fechaPago)}) es anterior a la emisión (${fechaCorta(fe.iso)}).`);
     if (fechaPago && hoy && fechaPago > hoy) err(`La fecha de pago ${fechaCorta(fechaPago)} es futura.`);
 
@@ -211,7 +209,7 @@ export function prepararImportacion(registros, opts = {}) {
       numeroEP: 0, estadoPago: limpiaTexto(detalle || tipoServicio || "Factura", 120), porcentaje: "", moneda: "CLP", netoCentro: neto,
       folio, fechaEmision: fe.iso || "", plazoDias: plazo, fechaVencimiento: fe.iso ? vencimientoFactura(fe.iso, plazo) : "", ivaPct: iva, neto, iva: total - neto, total,
       oc: limpiaTexto(r.oc, 60).replace(/\s*-\s*/g, "-"), cotizacion: limpiaTexto(r.cotizacion, 80), tipoServicio, detalle,
-      tipoDTE: r.tipoDTE ? String(r.tipoDTE) : "", filaExcel: r.fila, fechaCorte: corte,
+      tipoDTE: r.tipoDTE ? String(r.tipoDTE) : "", filaExcel: r.fila,
       ...(conRet > 0 && conRet < total ? { montoConRetencion: conRet, retencion: total - conRet, retencionPct: Math.round((total - conRet) / neto * 1000) / 10 } : {}),
       ...(opts.quien ? { importadoPor: opts.quien.email, importadoNombre: opts.quien.name } : {}),
     };
@@ -227,11 +225,18 @@ export function prepararImportacion(registros, opts = {}) {
     else if (conRet >= total && total > 0) aviso("El monto con retención no es menor que el total: no se toma como retención.");
 
     let accion = p.some((x) => x.nivel === "error") ? "error" : "cargar";
-    if (folio && existentes.has(folio)) accion = "existe";
-    else if (accion === "cargar" && fe.iso > corte) accion = "posterior";
+    let fact = factura, pg = pago;
+    const ya = folio ? existentes.get(folio) : null;
+    if (ya) {
+      // Ya está en Finanzas. Si es del histórico, no tiene pagos registrados y el Excel ya trae la fecha de pago, se agrega.
+      if (ya.origen === ORIGEN_HISTORICO && pago && !conPagos.has(ya.id) && accion !== "error" && Math.round(Number(ya.total)) === total) {
+        accion = "pagar"; fact = ya; pg = { ...pago, facturaId: ya.id, centroId: ya.centroId || "", centro: ya.centro || "" };
+        p.length = 0; aviso(`Ya está en Finanzas: se le agrega el pago del ${fechaCorta(fechaPago)}.`);
+      } else { accion = "existe"; p.length = 0; }
+    }
     return { fila: r.fila, folio, cliente, clienteId: cli?.id || "", emision: fe.iso || "", emisionTexto: fe.iso ? "" : String(r.emision ?? ""), total: total > 0 ? total : 0,
       retencion: e?.retencion || 0, fechaPagoTexto: fp.iso === null ? String(r.fechaPago ?? "") : "",
-      fechaPago, estadoExcel: estExcel, estado: e?.estado || "", diasVencida: e?.diasVencida || 0, accion, problemas: p, factura, pago };
+      fechaPago, estadoExcel: estExcel, estado: e?.estado || "", diasVencida: e?.diasVencida || 0, accion, problemas: p, factura: fact, pago: pg };
   });
 
   // Cuadre: lo que dice el Excel (columna de estado) contra lo que calcula Finanzas con las fechas.
@@ -243,7 +248,7 @@ export function prepararImportacion(registros, opts = {}) {
     pendiente: suma(ok.filter((x) => x.estado === ESTADOS_FACT.EMITIDA)), vencida: suma(ok.filter((x) => x.estado === ESTADOS_FACT.VENCIDA)),
     retencion: ok.reduce((s, x) => s + x.retencion, 0) };
   const cuenta = (a) => filas.filter((x) => x.accion === a).length;
-  return { filas, cuadre: { excel, app }, conteo: { cargar: cuenta("cargar"), error: cuenta("error"), existe: cuenta("existe"), posterior: cuenta("posterior"),
+  return { filas, cuadre: { excel, app }, conteo: { cargar: cuenta("cargar"), pagar: cuenta("pagar"), error: cuenta("error"), existe: cuenta("existe"),
     avisos: filas.filter((x) => x.accion === "cargar" && x.problemas.length).length }, clientes: Object.values(porNombre).sort((a, b) => b.total - a.total) };
 }
 
