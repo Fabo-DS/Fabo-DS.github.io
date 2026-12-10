@@ -42,8 +42,10 @@ Pestaña **Importar histórico** (`#/importar`): carga la planilla Excel de fact
 - Cada fila entra a `FacturasCC` con `Origen = Histórico`, sin centro de costo (se puede asignar después desde la
   factura) y con el cliente de la cartera (`/clientes/`) que calza con la razón social; el RUT del Excel no se usa.
   Si tiene fecha de recepción del pago, se crea su pago en `PagosCC` (medio «Carga histórica»).
-- El estado no se copia: se calcula con las fechas. Lo vencido queda **por revisar** (las vencidas se concilian a
-  mano) y se ve en el filtro «Por revisar» y en el Resumen.
+- El estado no se copia: se calcula con las fechas. Las vencidas se concilian a mano: las emitidas **desde 2026** son
+  deuda a cobrar y entran al correo diario; las **anteriores** quedan **por revisar** (columna `Avisar = No`, sin
+  aviso ni en «Requiere atención») mientras finanzas busca esos pagos. Se ven en el filtro «Por revisar» y en el
+  Resumen; al desmarcar «Por revisar» en la factura vuelve a avisarse.
 - **Sin fecha de corte** (Ignacio): se carga todo lo que trae la planilla y se puede volver a importar a diario
   mientras se siga usando. No duplica (folio único): agrega las facturas nuevas y, a las del histórico que aún no tienen
   pagos en Finanzas, el pago anotado después en el Excel. Antes de cargar se ve el cuadre contra la columna de estado

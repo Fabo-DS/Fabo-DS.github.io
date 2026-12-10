@@ -16,13 +16,17 @@
 //   - Sin fecha de corte (Ignacio, 2026-12-10): se carga todo lo que trae la planilla y se puede volver a importar a
 //     diario mientras se siga usando. No duplica (folio único): agrega las facturas nuevas y, en las del histórico ya
 //     cargadas que aún no tienen pagos en Finanzas, el pago que se haya anotado después en el Excel.
-//   - Las vencidas se concilian a mano: quedan "por revisar" hasta que finanzas las revise.
+//   - Las vencidas se concilian a mano (Ignacio, 2026-12-10): las emitidas desde 2026 son deuda a cobrar y entran al
+//     correo diario; las anteriores quedan "por revisar", sin aviso, mientras finanzas busca esos pagos
+//     (opts.revisarAntesDe, por defecto "2026-01-01").
 
 import { normNombre } from "../clientes/datos.js";
 import { estadoFactura, vencimientoFactura, ESTADOS_FACT, FIN_DEFAULTS } from "./datos.js";
 
 export const ORIGEN_HISTORICO = "Histórico";
 export const MEDIO_HISTORICO = "Carga histórica";
+// Vencidas emitidas antes de esta fecha: "por revisar" y sin aviso por correo (hay que buscar esos pagos).
+export const REVISAR_ANTES_DE = "2026-01-01";
 
 // ---------- lectura del .xlsx ----------
 const ent = (s) => String(s).replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, (m, e) => {
@@ -217,7 +221,10 @@ export function prepararImportacion(registros, opts = {}) {
       verificado: true, historico: true, ...(opts.quien ? { confirmadoPor: opts.quien.email, confirmadoNombre: opts.quien.name } : {}) } : null;
 
     const e = fe.iso && total > 0 ? estadoFactura({ ...factura, id: "x" }, pago ? [{ ...pago, facturaId: "x" }] : [], hoy) : null;
-    if (e?.estado === ESTADOS_FACT.VENCIDA) { factura.porRevisar = true; aviso(`Vencida hace ${e.diasVencida} días: queda «por revisar» hasta conciliarla.`); }
+    if (e?.estado === ESTADOS_FACT.VENCIDA) {
+      if (fe.iso < (opts.revisarAntesDe || REVISAR_ANTES_DE)) { factura.porRevisar = true; aviso(`Vencida hace ${e.diasVencida} días: queda «por revisar», sin aviso por correo, hasta encontrar el pago.`); }
+      else aviso(`Vencida hace ${e.diasVencida} días: entra en el correo diario de avisos.`);
+    }
     const estExcel = String(r.estadoExcel || "").trim().toUpperCase();
     const estApp = !e ? "" : e.estado === ESTADOS_FACT.PAGADA ? "PAGADA" : e.estado === ESTADOS_FACT.VENCIDA ? "VENCIDA" : "PENDIENTE";
     if (estExcel && estApp && estExcel !== estApp) aviso(`En el Excel dice ${estExcel}; con las fechas queda ${estApp}.`);

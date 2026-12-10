@@ -325,7 +325,7 @@ function abrirFactura(f = null, { emitir = false, ccId = "" } = {}) {
       <label>OC del cliente<input name="oc" value="${esc(d.oc || "")}" placeholder="OCE-000001"></label>
       <label class="span2">Nota<input name="nota" value="${esc(d.nota || "")}" placeholder="HES, observaciones…"></label>
     </div>
-    ${esHistorica(f) ? `<label class="check"><input type="checkbox" name="porRevisar"${f.porRevisar ? " checked" : ""}> Por revisar: falta conciliar esta factura contra el banco</label>` : ""}
+    ${esHistorica(f) ? `<label class="check"><input type="checkbox" name="porRevisar"${f.porRevisar ? " checked" : ""}> Por revisar: hay que buscar el pago (mientras tanto no se avisa por correo)</label>` : ""}
     <p class="note err" id="facturaMsg" role="status"></p>`;
   const form = $("formFactura");
   if (d.neto) form.elements.neto.dataset.manual = "1";

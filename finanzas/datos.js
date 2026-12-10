@@ -230,10 +230,13 @@ const COT_ABIERTAS = [ESTADOS_COT.ENVIADA, ESTADOS_COT.NEGOCIACION];
 
 // Lo que vence o está vencido, para la pantalla (todo lo pendiente, no sólo lo que toca avisar hoy).
 //   [{ tipo: "factura" | "oferta", nivel: "vencida" | "proxima", dias, fecha, monto, moneda, ref, titulo, detalle }]
+// Las facturas "por revisar" (vencidas antiguas del histórico cuyo pago se está buscando) no se avisan.
+export const avisar = (f) => !f.porRevisar;
 export function pendientes(facturas = [], pagos = [], cots = [], conf = {}, hoy = hoyISO()) {
   const antes = Number(conf.diasAntes ?? FIN_DEFAULTS.avisos.diasAntes);
   const out = [];
   for (const f of facturas) {
+    if (!avisar(f)) continue;
     const e = estadoFactura(f, pagos, hoy);
     if (e.estado === ESTADOS_FACT.VENCIDA) out.push({ tipo: "factura", nivel: "vencida", dias: e.diasVencida, fecha: e.vence, monto: e.saldo, moneda: "CLP", ref: f,
       titulo: `Factura ${f.folio} vencida hace ${e.diasVencida} día${e.diasVencida === 1 ? "" : "s"}`, detalle: `${centroTxt(f)} · ${f.cliente} · ${nombreEP(f)}` });
@@ -283,7 +286,7 @@ export function correoResumen(avisos, { hoy = hoyISO(), url = "https://documento
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
 const S = (v) => (v === null || v === undefined ? "" : String(v));
 export const COLS_FACTURAS = ["CentroId", "Centro", "Cliente", "EstadoPago", "Porcentaje", "Folio", "FechaEmision", "PlazoDias", "FechaVencimiento", "Moneda",
-  "NetoCentro", "Neto", "IVA", "Total", "Pagado", "Saldo", "Estado", "PDF", "JefeProyecto", "Origen", "OC", "Retencion", { name: "Datos", multi: true }];
+  "NetoCentro", "Neto", "IVA", "Total", "Pagado", "Saldo", "Estado", "PDF", "JefeProyecto", "Origen", "OC", "Retencion", "Avisar", { name: "Datos", multi: true }];
 export const COLS_PAGOS = ["FacturaId", "Factura", "CentroId", "Centro", "Fecha", "Monto", "Medio", "Referencia", "Comprobante", "ConfirmadoPor", { name: "Datos", multi: true }];
 export const COLS_CONFIG = ["Destinatarios", "Acceso", "DiasAntes", "RepetirCadaDias", "AvisarFacturas", "AvisarCotizaciones", "CopiarJefe", { name: "Datos", multi: true }];
 
@@ -294,7 +297,7 @@ export function facturaACampos(f, pagos = [], hoy = hoyISO()) {
   return { Title: `${f.centro || f.cliente || "Factura"} · ${nombreEP(f)}`, CentroId: S(f.centroId), Centro: S(f.centro), Cliente: S(f.cliente), EstadoPago: nombreEP(f), Porcentaje: S(f.porcentaje),
     Folio: S(f.folio), FechaEmision: S(f.fechaEmision), PlazoDias: S(f.plazoDias), FechaVencimiento: emitida(f) ? e.vence : "", Moneda: S(f.moneda),
     NetoCentro: S(f.netoCentro), Neto: S(f.neto), IVA: S(f.iva), Total: S(f.total), Pagado: S(e.pagado), Saldo: S(e.saldo), Estado: e.estado,
-    PDF: f.pdf?.url || "", JefeProyecto: S(f.jefe), Origen: S(f.origen || "App"), OC: S(f.oc), Retencion: S(e.retencion), Datos: JSON.stringify(datos) };
+    PDF: f.pdf?.url || "", JefeProyecto: S(f.jefe), Origen: S(f.origen || "App"), OC: S(f.oc), Retencion: S(e.retencion), Avisar: avisar(f) ? "Sí" : "No", Datos: JSON.stringify(datos) };
 }
 const facturaDeItem = (it) => { const f = it.fields || {};
   return { ...parse(f.Datos, {}), id: it.id, estadoGuardado: f.Estado || "", creado: it.createdDateTime || "" }; };

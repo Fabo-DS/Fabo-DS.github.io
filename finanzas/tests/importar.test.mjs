@@ -114,3 +114,15 @@ test("volver a importar a diario: agrega el pago anotado después en el Excel a 
   assert.equal(r.filas[0].pago.facturaId, "h9"); assert.equal(r.filas[0].factura.id, "h9");
   assert.equal(r.conteo.pagar, 1);
 });
+
+test("vencidas: las de 2026 se avisan; las anteriores quedan por revisar y fuera del correo", async () => {
+  const { pendientes, avisosDelDia, facturaACampos } = await import("../datos.js");
+  // 46030 = 08-01-2026; 45900 = 01-09-2025.
+  const regs = [{ fila: 6, folio: 1, cliente: "A", emision: 46030, total: 1190000 }, { fila: 7, folio: 2, cliente: "A", emision: 45900, total: 1190000 }];
+  const r = prepararImportacion(regs, { hoy });
+  const [nueva, vieja] = r.filas.map((x) => ({ ...x.factura, id: `f${x.folio}` }));
+  assert.equal(nueva.porRevisar, undefined); assert.equal(vieja.porRevisar, true);
+  assert.deepEqual(pendientes([nueva, vieja], [], [], {}, hoy).map((a) => a.ref.folio), ["1"]);
+  assert.equal(facturaACampos(vieja, [], hoy).Avisar, "No"); assert.equal(facturaACampos(nueva, [], hoy).Avisar, "Sí");
+  assert.ok(avisosDelDia([vieja], [], [], { repetirCadaDias: 1 }, hoy).length === 0);
+});
