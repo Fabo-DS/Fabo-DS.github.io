@@ -14,7 +14,7 @@ import {
   tocaTrazo, tocaTexto, abrirEspacio, fondoContenido, altoTexto,
 } from "./notas.js";
 import { trazoSuave } from "/compartido/pdf-comentarios.js";
-import { Transcriptor, soportaTranscripcion, fuentesDisponibles, FUENTES } from "/compartido/transcribir.js";
+import { Transcriptor, soportaTranscripcion, fuentesDisponibles, entradasAudio, FUENTES } from "/compartido/transcribir.js";
 
 const ic = (n) => window.absIc(n);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -52,6 +52,7 @@ const HERRAMIENTAS = [
 const PREFS_KEY = "notas.prefs";
 const PEN_KEY = "notas.lapiz";
 const FUENTE_KEY = "notas.fuente";
+const MIC_KEY = "notas.micId";
 const ZOOMS = [1, 1.25, 1.5, 2, 2.5, 3];
 
 function cargarPrefs() {
@@ -137,7 +138,8 @@ export class NotaLienzo {
             </div>
             <div class="nl-plist" aria-live="polite"></div>
             <div class="nl-pmsg" role="status"></div>
-            ${ed && fuentesDisponibles().length > 1 ? `<label class="nl-fuente">Audio <select data-fuente aria-label="Fuente de audio">${fuentesDisponibles().map((f) => `<option value="${f}">${FUENTES[f]}</option>`).join("")}</select></label>` : ""}
+            ${ed && fuentesDisponibles().length > 1 ? `<label class="nl-fuente">Audio <select data-fuente aria-label="Fuente de audio">${fuentesDisponibles().map((f) => `<option value="${f}">${FUENTES[f]}</option>`).join("")}</select></label>
+              <label class="nl-fuente nl-entrada" hidden>Entrada <select data-mic aria-label="Entrada de audio"><option value="">Micrófono predeterminado</option></select></label>` : ""}
             <div class="nl-pacts">
               ${ed ? `<button type="button" class="btn primary nl-startstop" data-act="toggle-rec">${ic("mic")} Empezar</button>` : ""}
               <button type="button" class="btn ghost" data-act="copy">Copiar</button>
@@ -161,7 +163,16 @@ export class NotaLienzo {
       fuente.addEventListener("change", () => {
         try { localStorage.setItem(FUENTE_KEY, fuente.value); } catch { /* sin almacenamiento */ }
         this.el.pmsg.textContent = this._ayudaFuente(fuente.value);
+        this._verEntrada();
       });
+      const mic = this.host.querySelector("[data-mic]");
+      mic.addEventListener("change", () => {
+        try { localStorage.setItem(MIC_KEY, mic.value); } catch { /* sin almacenamiento */ }
+        const op = mic.selectedOptions[0];
+        if (op?.dataset.salida) this.el.pmsg.textContent = "Esta entrada trae lo que suena en el notebook: se transcribe la reunión aunque uses la app de Teams.";
+      });
+      this._llenarEntradas();
+      navigator.mediaDevices?.addEventListener?.("devicechange", () => this._llenarEntradas());
     }
     this.el.sheet.addEventListener("pointerdown", (e) => { if (e.pointerType === "pen") this.penDown = true; this._down(e); });
     for (const t of ["pointerup", "pointercancel"]) this.el.sheet.addEventListener(t, (e) => { if (e.pointerType === "pen") this.penDown = false; });
@@ -607,15 +618,31 @@ export class NotaLienzo {
     else panel.hidden = true;
     this._estadoTransBtn();
   }
+  _micId() { try { return localStorage.getItem(MIC_KEY) || ""; } catch { return ""; } }
+  _verEntrada() {
+    const w = this.host.querySelector(".nl-entrada");
+    if (w) w.hidden = !["mic", "ambos"].includes(this._fuente());
+  }
+  // Lista las entradas de audio del notebook; las que devuelven la salida (Mezcla estéreo, CABLE…) van marcadas.
+  async _llenarEntradas() {
+    const sel = this.host.querySelector("[data-mic]");
+    if (!sel) return;
+    const lista = await entradasAudio(), elegido = this._micId();
+    sel.innerHTML = `<option value="">Micrófono predeterminado</option>` + lista.map((d) =>
+      `<option value="${esc(d.id)}"${d.salida ? ' data-salida="1"' : ""}>${esc(d.salida ? `${d.nombre} · salida del notebook` : d.nombre)}</option>`).join("");
+    sel.value = lista.some((d) => d.id === elegido) ? elegido : "";
+    this._verEntrada();
+  }
   _fuente() {
     let f = "mic";
     try { f = localStorage.getItem(FUENTE_KEY) || "mic"; } catch { /* sin almacenamiento */ }
     return fuentesDisponibles().includes(f) ? f : "mic";
   }
   _ayudaFuente(f) {
-    return f === "mic" ? "Habla cerca del micrófono. El texto aparece aquí a medida que se reconoce."
-      : "Al tocar Empezar, Chrome pregunta qué compartir: elige la pestaña de Teams (o la pantalla completa si usas la app de Teams) y activa \"Compartir audio\". Sólo se usa el audio; no se graba nada."
-        + (f === "ambos" ? " Tu micrófono se suma para que también quede lo que dices tú." : "");
+    if (f === "mic") return "Habla cerca del micrófono. El texto aparece aquí a medida que se reconoce. En \"Entrada\" puedes elegir otro micrófono o la salida del notebook (Mezcla estéreo) si está activada.";
+    if (f === "sistema") return "Al tocar Empezar, elige la pantalla completa y activa \"Compartir audio del sistema\": se transcribe todo lo que suena en el notebook (sirve para la app de Teams). En Windows; en Mac usa la pestaña de Teams. Sólo se usa el audio; no se graba nada.";
+    return "Al tocar Empezar, Chrome pregunta qué compartir: elige la pestaña de Teams, o la pantalla completa con \"Compartir audio del sistema\" para todo lo que suena en el notebook. Sólo se usa el audio; no se graba nada."
+      + (f === "ambos" ? " Tu micrófono (el de \"Entrada\") se suma para que también quede lo que dices tú." : "");
   }
   _empezarTrans() {
     if (!this.editable) return;
@@ -630,8 +657,10 @@ export class NotaLienzo {
       onEstado: () => this._estadoTransBtn(),
       onError: (m) => { this.el.pmsg.textContent = m; this.onError(m); },
     });
-    this.tr.fuente = this._fuente();
+    this.tr.fuente = this._fuente(); this.tr.micId = this._micId();
+    this.tr.micSalida = !!this.host.querySelector("[data-mic]")?.selectedOptions[0]?.dataset.salida;
     if (this.tr.iniciar()) this.el.pmsg.textContent = this._ayudaFuente(this.tr.fuente);
+    setTimeout(() => this._llenarEntradas(), 2500); // con el permiso ya dado aparecen los nombres
     this._estadoTransBtn();
   }
   _estadoTransBtn() {
@@ -641,8 +670,7 @@ export class NotaLienzo {
     this.el.mic.querySelector(".nl-micl").textContent = on ? "Detener" : this.editable ? "Transcribir" : `Transcripción (${this.t.length})`;
     this.el.mic.setAttribute("aria-pressed", String(!this.el.panel.hidden));
     this.el.rec.hidden = !on;
-    const sel = this.host.querySelector("[data-fuente]");
-    if (sel) sel.disabled = on;
+    for (const sel of this.host.querySelectorAll("[data-fuente], [data-mic]")) sel.disabled = on;
     if (this.el.startstop) this.el.startstop.innerHTML = on ? `${ic("x")} Detener` : `${ic("mic")} ${this.t.length ? "Seguir transcribiendo" : "Empezar"}`;
   }
   _renderTrans() {

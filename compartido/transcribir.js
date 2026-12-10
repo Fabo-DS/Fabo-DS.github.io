@@ -23,12 +23,24 @@ export const soportaTranscripcion = () => vozNativa() || !!Rec();
 // Fuentes de audio. "mic" = micrófono (en todas partes). En Chrome/Edge de PC además se puede transcribir
 // el audio de una reunión de Teams compartiendo la pestaña de Teams (o la pantalla con el audio del
 // sistema): Chrome 139+ acepta una pista de audio en SpeechRecognition.start(pista).
-//   "reunion" = sólo lo que se escucha de la reunión; "ambos" = reunión + mi micrófono (mezclados).
+//   "sistema" = todo lo que suena en el notebook (pantalla completa + "Compartir audio del sistema"; Windows),
+//   "reunion" = sólo la pestaña de Teams; "ambos" = reunión o notebook + mi micrófono (mezclados).
+// Además se puede elegir el dispositivo de entrada (micId): un micrófono externo o una entrada que
+// devuelve la salida del notebook ("Mezcla estéreo"/Stereo Mix, CABLE Output de VB-Audio…).
 export const FUENTES = {
   mic: "Micrófono",
-  reunion: "Audio de la reunión (Teams)",
-  ambos: "Reunión + mi micrófono",
+  sistema: "Audio del notebook (todo lo que suena)",
+  reunion: "Pestaña de Teams en el navegador",
+  ambos: "Audio del notebook o Teams + mi micrófono",
 };
+// Entradas de audio del equipo (los nombres aparecen después de dar permiso al micrófono una vez).
+export async function entradasAudio() {
+  try {
+    const ds = await navigator.mediaDevices.enumerateDevices();
+    return ds.filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications")
+      .map((d, i) => ({ id: d.deviceId, nombre: d.label || `Entrada de audio ${i + 1}`, salida: /est[eé]reo|stereo mix|what u hear|loopback|cable output|voicemeeter|blackhole|monitor of/i.test(d.label || "") }));
+  } catch { return []; }
+}
 const versionChromium = () => {
   const ua = navigator.userAgentData?.brands?.find((b) => /Chromium|Google Chrome|Microsoft Edge/.test(b.brand));
   if (ua) return +ua.version || 0;
@@ -39,7 +51,7 @@ export function fuentesDisponibles() {
   if (typeof window === "undefined" || vozNativa() || !Rec()) return ["mic"];
   const movil = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "");
   if (movil || !navigator.mediaDevices?.getDisplayMedia || versionChromium() < 139) return ["mic"];
-  return ["mic", "reunion", "ambos"];
+  return ["mic", "sistema", "reunion", "ambos"];
 }
 
 const ERRORES = {
@@ -51,8 +63,8 @@ const ERRORES = {
 };
 
 export class Transcriptor {
-  constructor({ idioma = "es-CL", fuente = "mic", onParcial = () => {}, onFinal = () => {}, onEstado = () => {}, onError = () => {} } = {}) {
-    Object.assign(this, { idioma, fuente, onParcial, onFinal, onEstado, onError });
+  constructor({ idioma = "es-CL", fuente = "mic", micId = "", onParcial = () => {}, onFinal = () => {}, onEstado = () => {}, onError = () => {} } = {}) {
+    Object.assign(this, { idioma, fuente, micId, onParcial, onFinal, onEstado, onError });
     this.activo = false; this.rec = null; this.fallos = 0;
   }
 
@@ -62,6 +74,7 @@ export class Transcriptor {
     if (!R) { this.onError("Este navegador no puede transcribir. Abre la nota en Chrome o Edge (en el celular, en Chrome)."); return false; }
     if (this.activo) return true;
     if (this.fuente !== "mic" && fuentesDisponibles().includes(this.fuente)) { this._iniciarCaptura(R); return true; }
+    if (this.micId && fuentesDisponibles().length > 1) { this._iniciarEntrada(R); return true; }
     this.activo = true; this.fallos = 0; this.pista = null;
     this._encender(R);
     this.onEstado(true);
@@ -80,18 +93,43 @@ export class Transcriptor {
 
   // Audio de la reunión: la persona elige en Chrome la pestaña de Teams (o la pantalla) y marca
   // "Compartir audio". Sólo se usa el audio (el video se descarta al tiro); no se graba nada.
+  // Micrófono elegido (o entrada que devuelve la salida del notebook).
+  _pedirMic() {
+    const extra = this.micId ? { deviceId: { exact: this.micId } } : {};
+    // Una entrada que devuelve la salida del notebook se usa tal cual (sin cancelar eco ni ruido).
+    const limpio = !this.micSalida;
+    return navigator.mediaDevices.getUserMedia({ audio: { ...extra, echoCancellation: limpio, noiseSuppression: limpio, autoGainControl: limpio } });
+  }
+  async _iniciarEntrada(R) {
+    this.activo = true; this.fallos = 0; this.onEstado(true);
+    let mic;
+    try { mic = await this._pedirMic(); }
+    catch (e) {
+      this.onError(e?.name === "OverconstrainedError" || e?.name === "NotFoundError"
+        ? "No se encontró la entrada de audio elegida. Elige otra en \"Entrada\"."
+        : "No hay permiso para usar el micrófono. Actívalo en el candado de la barra de direcciones.");
+      this.activo = false; this.onEstado(false); return;
+    }
+    this.pistas = mic.getAudioTracks();
+    if (!this.activo) { this._soltarCaptura(); return; }
+    this.pista = this.pistas[0];
+    this._encender(R);
+  }
+
   async _iniciarCaptura(R) {
     this.activo = true; this.fallos = 0; this.onEstado(true);
     const md = navigator.mediaDevices;
     let pantalla;
     try {
       pantalla = await md.getDisplayMedia({
-        video: true,
+        // "sistema": Chrome abre directo en Pantalla completa, donde está "Compartir audio del sistema".
+        video: this.fuente === "sistema" ? { displaySurface: "monitor" } : this.fuente === "reunion" ? { displaySurface: "browser" } : true,
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
         systemAudio: "include", selfBrowserSurface: "exclude", surfaceSwitching: "include",
       });
     } catch {
-      this.onError("No se compartió el audio de la reunión. Vuelve a tocar Empezar y elige la pestaña de Teams.");
+      this.onError(this.fuente === "reunion" ? "No se compartió el audio de la reunión. Vuelve a tocar Empezar y elige la pestaña de Teams."
+        : "No se compartió el audio. Vuelve a tocar Empezar, elige la pantalla completa y activa \"Compartir audio del sistema\".");
       this.activo = false; this.onEstado(false); return;
     }
     const audio = pantalla.getAudioTracks()[0];
@@ -109,7 +147,7 @@ export class Transcriptor {
     let pista = audio;
     if (this.fuente === "ambos") {
       try {
-        const mic = await md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        const mic = await this._pedirMic();
         this.pistas.push(...mic.getAudioTracks());
         const ctx = (this.ctx = new AudioContext());
         const dest = ctx.createMediaStreamDestination();
