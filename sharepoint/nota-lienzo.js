@@ -14,7 +14,7 @@ import {
   tocaTrazo, tocaTexto, abrirEspacio, fondoContenido, altoTexto,
 } from "./notas.js";
 import { trazoSuave } from "/compartido/pdf-comentarios.js";
-import { Transcriptor, soportaTranscripcion } from "/compartido/transcribir.js";
+import { Transcriptor, soportaTranscripcion, fuentesDisponibles, FUENTES } from "/compartido/transcribir.js";
 
 const ic = (n) => window.absIc(n);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -51,6 +51,7 @@ const HERRAMIENTAS = [
 ];
 const PREFS_KEY = "notas.prefs";
 const PEN_KEY = "notas.lapiz";
+const FUENTE_KEY = "notas.fuente";
 const ZOOMS = [1, 1.25, 1.5, 2, 2.5, 3];
 
 function cargarPrefs() {
@@ -136,6 +137,7 @@ export class NotaLienzo {
             </div>
             <div class="nl-plist" aria-live="polite"></div>
             <div class="nl-pmsg" role="status"></div>
+            ${ed && fuentesDisponibles().length > 1 ? `<label class="nl-fuente">Audio <select data-fuente aria-label="Fuente de audio">${fuentesDisponibles().map((f) => `<option value="${f}">${FUENTES[f]}</option>`).join("")}</select></label>` : ""}
             <div class="nl-pacts">
               ${ed ? `<button type="button" class="btn primary nl-startstop" data-act="toggle-rec">${ic("mic")} Empezar</button>` : ""}
               <button type="button" class="btn ghost" data-act="copy">Copiar</button>
@@ -153,6 +155,14 @@ export class NotaLienzo {
     this.el.bar.addEventListener("click", (e) => this._clicBarra(e));
     this.el.panel.addEventListener("click", (e) => this._clicBarra(e));
     this.host.querySelector(".nl-more")?.addEventListener("click", () => this._masHoja());
+    const fuente = this.host.querySelector("[data-fuente]");
+    if (fuente) {
+      fuente.value = this._fuente();
+      fuente.addEventListener("change", () => {
+        try { localStorage.setItem(FUENTE_KEY, fuente.value); } catch { /* sin almacenamiento */ }
+        this.el.pmsg.textContent = this._ayudaFuente(fuente.value);
+      });
+    }
     this.el.sheet.addEventListener("pointerdown", (e) => { if (e.pointerType === "pen") this.penDown = true; this._down(e); });
     for (const t of ["pointerup", "pointercancel"]) this.el.sheet.addEventListener(t, (e) => { if (e.pointerType === "pen") this.penDown = false; });
     this.el.sheet.addEventListener("contextmenu", (e) => { if (e.pointerType === "pen" || this.ultimo === "pen") e.preventDefault(); });
@@ -597,6 +607,16 @@ export class NotaLienzo {
     else panel.hidden = true;
     this._estadoTransBtn();
   }
+  _fuente() {
+    let f = "mic";
+    try { f = localStorage.getItem(FUENTE_KEY) || "mic"; } catch { /* sin almacenamiento */ }
+    return fuentesDisponibles().includes(f) ? f : "mic";
+  }
+  _ayudaFuente(f) {
+    return f === "mic" ? "Habla cerca del micrófono. El texto aparece aquí a medida que se reconoce."
+      : "Al tocar Empezar, Chrome pregunta qué compartir: elige la pestaña de Teams (o la pantalla completa si usas la app de Teams) y activa \"Compartir audio\". Sólo se usa el audio; no se graba nada."
+        + (f === "ambos" ? " Tu micrófono se suma para que también quede lo que dices tú." : "");
+  }
   _empezarTrans() {
     if (!this.editable) return;
     this.el.pmsg.textContent = "";
@@ -610,7 +630,8 @@ export class NotaLienzo {
       onEstado: () => this._estadoTransBtn(),
       onError: (m) => { this.el.pmsg.textContent = m; this.onError(m); },
     });
-    if (this.tr.iniciar()) this.el.pmsg.textContent = "Habla cerca del micrófono. El texto aparece aquí a medida que se reconoce.";
+    this.tr.fuente = this._fuente();
+    if (this.tr.iniciar()) this.el.pmsg.textContent = this._ayudaFuente(this.tr.fuente);
     this._estadoTransBtn();
   }
   _estadoTransBtn() {
@@ -620,6 +641,8 @@ export class NotaLienzo {
     this.el.mic.querySelector(".nl-micl").textContent = on ? "Detener" : this.editable ? "Transcribir" : `Transcripción (${this.t.length})`;
     this.el.mic.setAttribute("aria-pressed", String(!this.el.panel.hidden));
     this.el.rec.hidden = !on;
+    const sel = this.host.querySelector("[data-fuente]");
+    if (sel) sel.disabled = on;
     if (this.el.startstop) this.el.startstop.innerHTML = on ? `${ic("x")} Detener` : `${ic("mic")} ${this.t.length ? "Seguir transcribiendo" : "Empezar"}`;
   }
   _renderTrans() {
