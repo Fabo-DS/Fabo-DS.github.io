@@ -20,6 +20,28 @@ const vozNativa = () => {
 };
 export const soportaTranscripcion = () => vozNativa() || !!Rec();
 
+// Fuentes de audio. "mic" = micrófono (en todas partes). En Chrome/Edge de PC además se puede transcribir
+// el audio de una reunión de Teams compartiendo la pestaña de Teams (o la pantalla con el audio del
+// sistema): Chrome 139+ acepta una pista de audio en SpeechRecognition.start(pista).
+//   "reunion" = sólo lo que se escucha de la reunión; "ambos" = reunión + mi micrófono (mezclados).
+export const FUENTES = {
+  mic: "Micrófono",
+  reunion: "Audio de la reunión (Teams)",
+  ambos: "Reunión + mi micrófono",
+};
+const versionChromium = () => {
+  const ua = navigator.userAgentData?.brands?.find((b) => /Chromium|Google Chrome|Microsoft Edge/.test(b.brand));
+  if (ua) return +ua.version || 0;
+  const m = /(?:Chrome|Edg)\/(\d+)/.exec(navigator.userAgent || "");
+  return m ? +m[1] : 0;
+};
+export function fuentesDisponibles() {
+  if (typeof window === "undefined" || vozNativa() || !Rec()) return ["mic"];
+  const movil = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "");
+  if (movil || !navigator.mediaDevices?.getDisplayMedia || versionChromium() < 139) return ["mic"];
+  return ["mic", "reunion", "ambos"];
+}
+
 const ERRORES = {
   "not-allowed": "No hay permiso para usar el micrófono. Actívalo en el candado de la barra de direcciones y vuelve a intentarlo.",
   "service-not-allowed": "El navegador no permite el reconocimiento de voz en esta página.",
@@ -29,8 +51,8 @@ const ERRORES = {
 };
 
 export class Transcriptor {
-  constructor({ idioma = "es-CL", onParcial = () => {}, onFinal = () => {}, onEstado = () => {}, onError = () => {} } = {}) {
-    Object.assign(this, { idioma, onParcial, onFinal, onEstado, onError });
+  constructor({ idioma = "es-CL", fuente = "mic", onParcial = () => {}, onFinal = () => {}, onEstado = () => {}, onError = () => {} } = {}) {
+    Object.assign(this, { idioma, fuente, onParcial, onFinal, onEstado, onError });
     this.activo = false; this.rec = null; this.fallos = 0;
   }
 
@@ -39,7 +61,8 @@ export class Transcriptor {
     const R = Rec();
     if (!R) { this.onError("Este navegador no puede transcribir. Abre la nota en Chrome o Edge (en el celular, en Chrome)."); return false; }
     if (this.activo) return true;
-    this.activo = true; this.fallos = 0;
+    if (this.fuente !== "mic" && fuentesDisponibles().includes(this.fuente)) { this._iniciarCaptura(R); return true; }
+    this.activo = true; this.fallos = 0; this.pista = null;
     this._encender(R);
     this.onEstado(true);
     return true;
@@ -50,8 +73,61 @@ export class Transcriptor {
     this.activo = false;
     if (this.nativo) window.Capacitor.nativePromise("VozNativa", "detener", {}).catch(() => {});
     try { this.rec?.stop(); } catch { /* ya detenido */ }
+    this._soltarCaptura();
     this.onParcial("");
     this.onEstado(false);
+  }
+
+  // Audio de la reunión: la persona elige en Chrome la pestaña de Teams (o la pantalla) y marca
+  // "Compartir audio". Sólo se usa el audio (el video se descarta al tiro); no se graba nada.
+  async _iniciarCaptura(R) {
+    this.activo = true; this.fallos = 0; this.onEstado(true);
+    const md = navigator.mediaDevices;
+    let pantalla;
+    try {
+      pantalla = await md.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
+        systemAudio: "include", selfBrowserSurface: "exclude", surfaceSwitching: "include",
+      });
+    } catch {
+      this.onError("No se compartió el audio de la reunión. Vuelve a tocar Empezar y elige la pestaña de Teams.");
+      this.activo = false; this.onEstado(false); return;
+    }
+    const audio = pantalla.getAudioTracks()[0];
+    pantalla.getVideoTracks().forEach((t) => t.stop());
+    if (!audio) {
+      this.onError("No llegó audio. Al compartir, activa \"Compartir audio de la pestaña\" (o \"Compartir audio del sistema\" si eliges la pantalla completa).");
+      this.activo = false; this.onEstado(false); return;
+    }
+    this.pistas = [audio];
+    audio.addEventListener("ended", () => {
+      if (!this.activo) return;
+      this.onError("Se dejó de compartir el audio de la reunión: la transcripción se detuvo.");
+      this.detener();
+    });
+    let pista = audio;
+    if (this.fuente === "ambos") {
+      try {
+        const mic = await md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        this.pistas.push(...mic.getAudioTracks());
+        const ctx = (this.ctx = new AudioContext());
+        const dest = ctx.createMediaStreamDestination();
+        ctx.createMediaStreamSource(new MediaStream([audio])).connect(dest);
+        ctx.createMediaStreamSource(mic).connect(dest);
+        pista = dest.stream.getAudioTracks()[0];
+      } catch {
+        this.onError("No hay permiso para el micrófono: se transcribe sólo el audio de la reunión.");
+      }
+    }
+    if (!this.activo) { this._soltarCaptura(); return; }
+    this.pista = pista;
+    this._encender(R);
+  }
+  _soltarCaptura() {
+    for (const t of this.pistas || []) { try { t.stop(); } catch { /* ya detenida */ } }
+    this.pistas = []; this.pista = null;
+    if (this.ctx) { this.ctx.close().catch(() => {}); this.ctx = null; }
   }
 
   // App de Android: el plugin reconoce frase por frase y se vuelve a encender solo hasta detener().
@@ -119,7 +195,7 @@ export class Transcriptor {
       setTimeout(() => { if (this.activo) this._encender(R); }, this.fallos ? Math.min(2000, 150 * this.fallos) : 60);
     };
     this.rec = rec; this.inicio = Date.now();
-    try { rec.start(); }
+    try { if (this.pista) rec.start(this.pista); else rec.start(); }
     catch (e) {
       // El anterior aún no termina de cerrarse: se reintenta en un momento.
       this.fallos++;
