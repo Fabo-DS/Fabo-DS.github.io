@@ -82,6 +82,18 @@
     </form>
   </dialog>
 
+  <!-- Asignar centros de costo a facturas del histórico -->
+  <dialog id="dlgAsignar" class="dlg wide" aria-labelledby="dlgAsignarT">
+    <form id="formAsignar" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgAsignarT">Asignar centros de costo</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="asignarBody"></div>
+      <div class="dlg-foot"><span class="note" id="asignarMsg" role="status"></span><span class="grow"></span>
+        <button type="button" class="btn" data-close>Cerrar</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" hidden></div>
   <script type="module" src="app.js?v=3"></script>
 </body>

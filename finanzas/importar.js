@@ -157,6 +157,39 @@ export function buscarCliente(nombre, clientes = []) {
     || null;
 }
 
+// ---------- centros de costo ----------
+// La OC sin espacios, guiones ni la palabra "OC" ("OCE - 000009089" → "OCE000009089"); y sus dígitos sin ceros a la izquierda.
+const claveOC = (s) => String(s || "").toUpperCase().replace(/\bOC\b|N°|Nº/g, "").replace(/[^A-Z0-9]/g, "");
+const digitosOC = (s) => (/(\d{4,})/.exec(claveOC(s))?.[1] || "").replace(/^0+/, "");
+// Números de cotización escritos en un texto ("7026P", "6926VPE_INTEGRACIÓN…", "0526P_M4TS") → ["7026", "6926", "0526"].
+export function numerosCotizacion(...textos) {
+  const out = new Set();
+  for (const t of textos) for (const m of String(t || "").toUpperCase().matchAll(/(?<![0-9A-Z])(\d{3,4})([VPME]{1,4})(?![A-Z])/g)) out.add(m[1].padStart(4, "0"));
+  return [...out];
+}
+const digitosNumero = (n) => (/^(\d{3,4})/.exec(String(n || "").trim())?.[1] || "").padStart(4, "0");
+// Centro de costo probable de una factura del histórico: por la OC del centro, o por el número de la cotización
+// ganada (escrito en la columna de cotización, el detalle o la OC). Si calza más de uno, se prefiere el del mismo
+// cliente; si sigue habiendo más de uno, no se sugiere. → { centro, por: "OC" | "cotización" } | null
+export function sugerirCentro({ oc, cotizacion, detalle, tipoServicio, clienteId, cliente } = {}, centros = [], cots = []) {
+  const elegir = (lista, por) => {
+    if (lista.length > 1) { const mismo = lista.filter((c) => (clienteId && c.clienteId === clienteId) || (cliente && normNombre(c.clienteNombre) === normNombre(cliente))); if (mismo.length) lista = mismo; }
+    return lista.length === 1 ? { centro: lista[0], por } : null;
+  };
+  const k = claveOC(oc), d = digitosOC(oc);
+  if (k) {
+    const r = elegir(centros.filter((c) => c.oc && (claveOC(c.oc) === k || (d && d.length >= 4 && digitosOC(c.oc) === d))), "OC");
+    if (r) return r;
+  }
+  const nums = numerosCotizacion(cotizacion, detalle, oc, tipoServicio);
+  if (nums.length) {
+    const numeroDe = (c) => c.numero || cots.find((q) => q.id === c.cotId)?.numero || String(c.codigo || "").replace(/^CC-/i, "");
+    return elegir(centros.filter((c) => nums.includes(digitosNumero(numeroDe(c)))), "cotización");
+  }
+  return null;
+}
+export const datosCentro = (cc) => (cc ? { centroId: cc.id, centro: cc.codigo || "", centroNombre: cc.nombre || "", jefe: cc.jefe || "" } : { centroId: "", centro: "", centroNombre: "", jefe: "" });
+
 // ---------- preparación ----------
 const fmtPesos = (n) => "$ " + new Intl.NumberFormat("es-CL").format(Math.round(n));
 const limpiaTexto = (v, max = 200) => String(v ?? "").replace(/["“”]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -164,7 +197,8 @@ const entero = (v) => (typeof v === "number" ? v : Number(String(v ?? "").replac
 
 // Registros del Excel → lo que se cargaría, con los problemas de cada fila y el cuadre contra el Excel.
 //   opts: { hoy, plazoDias, iva, clientes (cartera), asignar ({ razón social → id de cliente | "" }),
-//           existentes (facturas ya en Finanzas), pagos (pagos ya en Finanzas), correcciones ({ fila: { emision, fechaPago } }), quien ({ email, name }) }
+//           existentes (facturas ya en Finanzas), pagos (pagos ya en Finanzas), correcciones ({ fila: { emision, fechaPago } }), quien ({ email, name }),
+//           centros, cots (para sugerir el centro de costo), centroElegido ({ fila: id de centro | "" }: lo que eligieron a mano) }
 // → { filas: [{ fila, folio, cliente, clienteId, emision, total, fechaPago, estado, accion, problemas, factura, pago }], cuadre, clientes }
 //   accion: "cargar" | "pagar" (factura del histórico ya cargada a la que se le agrega el pago) | "error" | "existe"
 //   En "pagar", factura es la que ya está en Finanzas y pago trae su facturaId.
@@ -217,7 +251,11 @@ export function prepararImportacion(registros, opts = {}) {
       ...(conRet > 0 && conRet < total ? { montoConRetencion: conRet, retencion: total - conRet, retencionPct: Math.round((total - conRet) / neto * 1000) / 10 } : {}),
       ...(opts.quien ? { importadoPor: opts.quien.email, importadoNombre: opts.quien.name } : {}),
     };
-    const pago = fechaPago ? { folio, centroId: "", centro: "", fecha: fechaPago, monto: factura.retencion ? total - factura.retencion : total, medio: MEDIO_HISTORICO, referencia: `Excel histórico, fila ${r.fila}`,
+    // Centro de costo: el elegido a mano, o el sugerido por OC o número de cotización.
+    const sug = sugerirCentro({ oc: r.oc, cotizacion: r.cotizacion, detalle: r.detalle, tipoServicio: r.tipoServicio, clienteId: cli?.id, cliente }, opts.centros || [], opts.cots || []);
+    const elegido = opts.centroElegido && r.fila in opts.centroElegido ? (opts.centros || []).find((c) => c.id === opts.centroElegido[r.fila]) || null : sug?.centro || null;
+    Object.assign(factura, datosCentro(elegido));
+    const pago = fechaPago ? { folio, centroId: factura.centroId, centro: factura.centro, fecha: fechaPago, monto: factura.retencion ? total - factura.retencion : total, medio: MEDIO_HISTORICO, referencia: `Excel histórico, fila ${r.fila}`,
       verificado: true, historico: true, ...(opts.quien ? { confirmadoPor: opts.quien.email, confirmadoNombre: opts.quien.name } : {}) } : null;
 
     const e = fe.iso && total > 0 ? estadoFactura({ ...factura, id: "x" }, pago ? [{ ...pago, facturaId: "x" }] : [], hoy) : null;
@@ -241,7 +279,7 @@ export function prepararImportacion(registros, opts = {}) {
         p.length = 0; aviso(`Ya está en Finanzas: se le agrega el pago del ${fechaCorta(fechaPago)}.`);
       } else { accion = "existe"; p.length = 0; }
     }
-    return { fila: r.fila, folio, cliente, clienteId: cli?.id || "", emision: fe.iso || "", emisionTexto: fe.iso ? "" : String(r.emision ?? ""), total: total > 0 ? total : 0,
+    return { fila: r.fila, folio, cliente, clienteId: cli?.id || "", centroId: factura.centroId, sugerido: sug ? { id: sug.centro.id, por: sug.por } : null, emision: fe.iso || "", emisionTexto: fe.iso ? "" : String(r.emision ?? ""), total: total > 0 ? total : 0,
       retencion: e?.retencion || 0, fechaPagoTexto: fp.iso === null ? String(r.fechaPago ?? "") : "",
       fechaPago, estadoExcel: estExcel, estado: e?.estado || "", diasVencida: e?.diasVencida || 0, accion, problemas: p, factura: fact, pago: pg };
   });

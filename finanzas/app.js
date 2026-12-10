@@ -19,7 +19,7 @@ import {
   puedeFinanzas, puedeConfigurarAcceso, normalizarCorreos, nombreEP, rutaArchivoFin, fmtCLP, hoyISO,
   esHistorica, centroTxt, deudaPorCliente, facturadoPorMes, diasCobro,
 } from "./datos.js";
-import { leerLibro, registrosHistorico, prepararImportacion, foliosFaltantes, fechaCorta } from "./importar.js";
+import { leerLibro, registrosHistorico, prepararImportacion, foliosFaltantes, fechaCorta, sugerirCentro, datosCentro } from "./importar.js";
 import { cargarJSZip } from "/cotizaciones/word.js";
 import { datosDemo, VALORES_DEMO } from "./demo.js";
 
@@ -47,7 +47,7 @@ const state = {
   facturas: [], pagos: [], centros: [], cots: [], gastos: [],
   hoy: hoyISO(), filtro: { estado: "pendientes", q: "", centro: "" },
   // Importación del histórico (Excel): se lee en el navegador; el archivo no se modifica.
-  imp: { nombre: "", registros: null, plazo: null, asignar: {}, correcciones: {}, ver: "problemas", cargando: false, progreso: "", hecho: null },
+  imp: { nombre: "", registros: null, plazo: null, asignar: {}, correcciones: {}, centroElegido: {}, ver: "problemas", cargando: false, progreso: "", hecho: null },
   clientes: null, clientesError: "",
 };
 
@@ -208,6 +208,7 @@ function vistaFacturas() {
       <label class="search">${ic("search")}<input id="fQ" type="search" placeholder="Buscar folio, centro o cliente" value="${esc(f.q)}" aria-label="Buscar"></label>
       <select id="fCentro" aria-label="Centro de costo">${opciones(centros, f.centro, "Todos los centros")}</select>
       <button type="button" class="btn" id="btnExcel">${ic("download")} Exportar a Excel</button>
+      ${state.facturas.some((x) => esHistorica(x) && !x.centroId) && state.centros.length ? `<button type="button" class="btn" id="btnAsignar">Asignar centros</button>` : ""}
       <button type="button" class="btn primary" id="btnNueva">${ic("plus")} Nueva factura</button>
     </div>
     ${tablaFacturas(lista) || `<div class="empty">${state.facturas.length ? "No hay facturas con ese filtro." : "Aún no hay facturas. Ábrelas desde un centro de costo con “Preparar facturas”, o con “Nueva factura”."}</div>`}
@@ -277,6 +278,58 @@ async function preparar(ccId, btn) {
     for (const f of nuevas) state.facturas.push(await state.fin.guardarFactura(validarFactura(f, state.facturas, state.hoy), state.pagos, state.hoy));
     render(); toast(`${nuevas.length} factura${nuevas.length === 1 ? "" : "s"} por emitir en ${cc.codigo}.`);
   } catch (e) { if (btn) btn.disabled = false; banner("No se pudieron preparar las facturas: " + e.message, true); }
+}
+
+// ---------- asignar centros a facturas del histórico ----------
+// Las del histórico sin centro: se buscan por OC, cliente o detalle, se marcan y se asignan a un centro de una vez.
+// La app sugiere el centro por la OC del centro o por el número de la cotización ganada.
+const asig = { q: "", marcadas: new Set() };
+const sugDe = (f) => sugerirCentro({ oc: f.oc, cotizacion: f.cotizacion, detalle: f.detalle || f.estadoPago, tipoServicio: f.tipoServicio, clienteId: f.clienteId, cliente: f.cliente }, state.centros, state.cots);
+function abrirAsignar() { asig.q = ""; asig.marcadas = new Set(); renderAsignar(); $("dlgAsignar").showModal(); }
+function renderAsignar() {
+  const q = asig.q.trim().toLowerCase();
+  const sin = state.facturas.filter((f) => esHistorica(f) && !f.centroId && !f.anulada)
+    .filter((f) => !q || [f.folio, f.oc, f.cliente, f.estadoPago, f.detalle, f.cotizacion].some((x) => String(x || "").toLowerCase().includes(q)))
+    .sort((a, b) => String(b.fechaEmision).localeCompare(String(a.fechaEmision)));
+  const conSug = sin.map((f) => [f, sugDe(f)]);
+  const nSug = conSug.filter(([, s]) => s).length;
+  const optsCC = state.centros.map((x) => [x.id, `${x.codigo} · ${x.nombre || ""} · ${x.clienteNombre || ""}`]);
+  $("asignarBody").innerHTML = `
+    <p class="note">Facturas del histórico sin centro de costo. Busca por OC, cliente o detalle, marca las del mismo proyecto y asígnales un centro. Al asignarlas cuentan en la facturación y la caja de ese centro.</p>
+    <div class="filters">
+      <label class="search">${ic("search")}<input id="asigQ" type="search" placeholder="OC, cliente, detalle o folio" value="${esc(asig.q)}" aria-label="Buscar"></label>
+      <button type="button" class="btn" id="asigSug"${nSug ? "" : " disabled"}>Aplicar ${nSug} sugerencia${nSug === 1 ? "" : "s"}</button>
+    </div>
+    <div class="g3 mt">
+      <label class="span2">Centro de costo<select id="asigCC">${opciones(optsCC, "", "Elige el centro")}</select></label>
+      <label>&nbsp;<button type="button" class="btn primary" id="asigOk">Asignar a ${asig.marcadas.size} marcada${asig.marcadas.size === 1 ? "" : "s"}</button></label>
+    </div>
+    ${sin.length ? `<div class="table-wrap mt"><table class="grid cots asignar"><thead><tr><th><input type="checkbox" id="asigTodas" aria-label="Marcar todas"${sin.length && sin.every((f) => asig.marcadas.has(f.id)) ? " checked" : ""}></th><th>Factura</th><th>Cliente y detalle</th><th class="num">Total</th><th>Sugerido</th></tr></thead><tbody>
+      ${conSug.map(([f, sg]) => `<tr><td><input type="checkbox" data-asig="${esc(f.id)}"${asig.marcadas.has(f.id) ? " checked" : ""} aria-label="Marcar factura ${esc(f.folio)}"></td>
+        <td data-label="Factura"><b>N° ${esc(f.folio)}</b><span class="sub">${esc(fechaNum(f.fechaEmision))}${f.oc ? ` · OC ${esc(f.oc)}` : ""}</span></td>
+        <td data-label="Cliente"><b>${esc(f.cliente)}</b><span class="sub">${esc(f.estadoPago)}</span></td>
+        <td class="num" data-label="Total">${clp(f.total)}</td>
+        <td data-label="Sugerido">${sg ? `${esc(sg.centro.codigo)}<span class="sub">por ${esc(sg.por)}</span>` : '<span class="muted">—</span>'}</td></tr>`).join("")}
+    </tbody></table></div>` : `<p class="empty">${q ? "Nada calza con la búsqueda." : "Todas las facturas del histórico tienen centro."}</p>`}`;
+}
+async function asignarCentros(pares) {
+  const msg = $("asignarMsg");
+  let n = 0;
+  for (const [f, cc] of pares) {
+    try {
+      const datos = { ...f, ...datosCentro(cc) };
+      const g = await state.fin.guardarFactura(datos, state.pagos, state.hoy);
+      state.facturas = state.facturas.map((x) => (x.id === g.id ? g : x));
+      for (const p of state.pagos.filter((x) => x.facturaId === f.id)) {
+        const gp = await state.fin.guardarPago({ ...p, centroId: cc.id, centro: cc.codigo });
+        state.pagos = state.pagos.map((x) => (x.id === gp.id ? gp : x));
+      }
+      n++; msg.textContent = `Asignando… ${n} de ${pares.length}`;
+    } catch (e) { msg.textContent = `Factura ${f.folio}: ${e.message}`; break; }
+  }
+  asig.marcadas = new Set();
+  renderAsignar(); render();
+  toast(`${n} factura${n === 1 ? "" : "s"} asignada${n === 1 ? "" : "s"} a su centro de costo.`);
 }
 
 // Carpeta de archivos de una factura del histórico sin centro: "Histórico - <cliente>".
@@ -499,7 +552,7 @@ const imp = () => state.imp;
 function preparar_() {
   const i = imp();
   if (!i.registros) return null;
-  return prepararImportacion(i.registros, { hoy: state.hoy, pagos: state.pagos, plazoDias: i.plazo, iva: cfg.iva, clientes: state.clientes || [], asignar: i.asignar,
+  return prepararImportacion(i.registros, { hoy: state.hoy, pagos: state.pagos, centros: state.centros, cots: state.cots, centroElegido: i.centroElegido, plazoDias: i.plazo, iva: cfg.iva, clientes: state.clientes || [], asignar: i.asignar,
     existentes: state.facturas, correcciones: i.correcciones, quien: { email: state.me.email, name: state.me.name } });
 }
 const ACCION = { cargar: ["Se carga", "emitida"], error: ["Con error", "vencida"], existe: ["Ya está en Finanzas", "por-emitir"], pagar: ["Se agrega el pago", "pagada"] };
@@ -524,11 +577,13 @@ function vistaImportar() {
   const c = r.conteo, q = r.cuadre;
   const fila = (t, a, b) => `<div class="row"><span>${t}<span class="sub">Excel ${a}</span></span><span>${b}<span class="sub ${a === b ? "pos" : "neg"}">${a === b ? "Cuadra" : "Distinto"}</span></span></div>`;
   const faltan = foliosFaltantes(r.filas);
-  const filas = r.filas.filter((x) => i.ver === "todas" || (i.ver === "errores" ? x.accion === "error" : x.problemas.length || x.accion !== "cargar"));
+  const filas = r.filas.filter((x) => i.ver === "todas" || (i.ver === "errores" ? x.accion === "error" : i.ver === "centros" ? x.centroId && x.accion === "cargar" : x.problemas.length || x.accion !== "cargar"));
+  const nCentro = r.filas.filter((x) => x.centroId && x.accion === "cargar").length;
+  const optsCC = state.centros.map((x) => [x.id, `${x.codigo} · ${x.nombre || ""}`]);
   const optsCli = (state.clientes || []).map((x) => [x.id, x.nombre]);
   return `${cab}
     <div class="kpis kpis-4 mt">
-      <div class="kpi"><div class="kpi-n">${c.cargar}</div><div class="kpi-t">Se cargan</div><div class="kpi-s">${c.avisos} con avisos</div></div>
+      <div class="kpi"><div class="kpi-n">${c.cargar}</div><div class="kpi-t">Se cargan</div><div class="kpi-s">${c.avisos} con avisos · ${nCentro} con centro de costo</div></div>
       <div class="kpi"><div class="kpi-n ${c.error ? "neg" : ""}">${c.error}</div><div class="kpi-t">Con error</div><div class="kpi-s">corrígelas abajo o quedan fuera</div></div>
       <div class="kpi"><div class="kpi-n">${c.existe}</div><div class="kpi-t">Ya están en Finanzas</div><div class="kpi-s">mismo folio</div></div>
       <div class="kpi"><div class="kpi-n">${c.pagar}</div><div class="kpi-t">Pagos nuevos</div><div class="kpi-s">de facturas ya cargadas</div></div>
@@ -558,13 +613,14 @@ function vistaImportar() {
     </div>
     <section class="card mt">
       <div class="card-head"><h2 class="section-title">Filas</h2><span class="grow"></span>
-        <div class="seg" role="radiogroup" aria-label="Ver filas" id="segImp">${[["problemas", "Con avisos o errores"], ["errores", "Sólo errores"], ["todas", "Todas"]].map(([v, t]) => `<button type="button" role="radio" data-ver="${v}" aria-checked="${i.ver === v}">${t}</button>`).join("")}</div></div>
-      ${filas.length ? `<div class="table-wrap"><table class="grid cots imp-filas"><thead><tr><th>Fila</th><th>Folio</th><th>Cliente</th><th>Emisión</th><th class="num">Total</th><th>Pago</th><th>Resultado</th><th>Revisión</th></tr></thead><tbody>
+        <div class="seg" role="radiogroup" aria-label="Ver filas" id="segImp">${[["problemas", "Con avisos o errores"], ["errores", "Sólo errores"], ["centros", `Con centro (${nCentro})`], ["todas", "Todas"]].map(([v, t]) => `<button type="button" role="radio" data-ver="${v}" aria-checked="${i.ver === v}">${t}</button>`).join("")}</div></div>
+      ${filas.length ? `<div class="table-wrap"><table class="grid cots imp-filas"><thead><tr><th>Fila</th><th>Folio</th><th>Cliente</th><th>Emisión</th><th class="num">Total</th><th>Pago</th><th>Centro de costo</th><th>Resultado</th><th>Revisión</th></tr></thead><tbody>
         ${filas.map((x) => { const [txt, cls] = ACCION[x.accion]; const corr = !!i.correcciones[x.fila] || x.problemas.some((p) => /fecha|pago/i.test(p.msg) && !/^Vencida/.test(p.msg));
           return `<tr><td data-label="Fila">${x.fila}</td><td data-label="Folio"><b>${esc(x.folio || "—")}</b></td><td data-label="Cliente">${esc(x.cliente)}</td>
           <td data-label="Emisión">${corr ? `<input type="date" data-corr="emision" data-fila="${x.fila}" value="${esc(x.emision)}" aria-label="Emisión fila ${x.fila}">` : esc(fechaCorta(x.emision) || x.emisionTexto)}</td>
           <td class="num" data-label="Total">${clp(x.total)}</td>
           <td data-label="Pago">${corr ? `<input type="date" data-corr="fechaPago" data-fila="${x.fila}" value="${esc(x.fechaPago)}" aria-label="Pago fila ${x.fila}">` : esc(fechaCorta(x.fechaPago) || "—")}</td>
+          <td data-label="Centro">${x.accion === "cargar" ? `<select data-centro-fila="${x.fila}" aria-label="Centro fila ${x.fila}">${opciones(optsCC, x.centroId, "Sin centro")}</select>${x.sugerido && x.sugerido.id === x.centroId ? `<span class="sub">sugerido por ${esc(x.sugerido.por)}</span>` : ""}` : '<span class="muted">—</span>'}</td>
           <td data-label="Resultado"><span class="fpill ${cls}">${esc(txt)}</span>${x.estado ? `<span class="sub">${esc(x.estado)}${x.diasVencida ? ` hace ${x.diasVencida} días` : ""}</span>` : ""}</td>
           <td data-label="Revisión">${x.problemas.length ? `<ul class="imp-prob">${x.problemas.map((p) => `<li class="${p.nivel}">${esc(p.msg)}</li>`).join("")}</ul>` : '<span class="muted">—</span>'}</td></tr>`; }).join("")}
       </tbody></table></div>` : '<p class="empty">No hay filas con avisos ni errores.</p>'}
@@ -745,6 +801,7 @@ function wire() {
     if (t.id === "impArchivo") { leerArchivo(t); return; }
     if (t.id === "impPlazo") { imp().plazo = Math.max(0, Math.round(num(t.value))); render(); return; }
     if (t.dataset.asignar !== undefined) { imp().asignar[t.dataset.asignar] = t.value; render(); return; }
+    if (t.dataset.centroFila) { imp().centroElegido[t.dataset.centroFila] = t.value; render(); return; }
     if (t.dataset.corr) { const c = (imp().correcciones[t.dataset.fila] ||= {}); c[t.dataset.corr] = t.value; render(); }
   });
   v.addEventListener("submit", (e) => { if (e.target.id === "formAvisos") { e.preventDefault(); guardarAvisos(e.target); } });
@@ -760,11 +817,31 @@ function wire() {
     const nc = t.closest("[data-nueva-cc]"); if (nc) { abrirFactura(null, { ccId: nc.dataset.nuevaCc }); return; }
     if (t.closest("#btnNueva")) { abrirFactura(null, { ccId: state.filtro.centro }); return; }
     if (t.closest("#btnExcel")) { exportar(); return; }
+    if (t.closest("#btnAsignar")) { abrirAsignar(); return; }
     const be = t.closest("#btnEnviar"); if (be) { enviarAhora(be); return; }
     const tr = t.closest("tr[data-factura]"); if (tr && !t.closest("a, button")) abrirFactura(state.facturas.find((f) => f.id === tr.dataset.factura));
   });
   $("btnQuitarFactura").addEventListener("click", quitarFactura);
   $("btnAnular").addEventListener("click", anular);
+  const ab = $("asignarBody");
+  ab.addEventListener("input", (e) => { if (e.target.id === "asigQ") { asig.q = e.target.value; const pos = e.target.selectionStart; renderAsignar(); const q = $("asigQ"); q.focus(); q.setSelectionRange(pos, pos); } });
+  ab.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.asig) { t.checked ? asig.marcadas.add(t.dataset.asig) : asig.marcadas.delete(t.dataset.asig); renderAsignar(); }
+    if (t.id === "asigTodas") { ab.querySelectorAll("[data-asig]").forEach((c) => (t.checked ? asig.marcadas.add(c.dataset.asig) : asig.marcadas.delete(c.dataset.asig))); renderAsignar(); }
+  });
+  ab.addEventListener("click", (e) => {
+    if (e.target.closest("#asigOk")) {
+      const cc = centroDe($("asigCC").value);
+      if (!cc) { $("asignarMsg").textContent = "Elige el centro de costo."; return; }
+      if (!asig.marcadas.size) { $("asignarMsg").textContent = "Marca las facturas que van a ese centro."; return; }
+      asignarCentros(state.facturas.filter((f) => asig.marcadas.has(f.id)).map((f) => [f, cc]));
+    }
+    if (e.target.closest("#asigSug")) {
+      const pares = state.facturas.filter((f) => esHistorica(f) && !f.centroId && !f.anulada).map((f) => [f, sugDe(f)?.centro]).filter(([, c]) => c);
+      if (pares.length && confirm(`¿Asignar ${pares.length} facturas al centro sugerido (por OC o número de cotización)?`)) asignarCentros(pares);
+    }
+  });
   $("pagoBody").addEventListener("click", (e) => { const b = e.target.closest("[data-quitar-pago]"); if (b) quitarPago(b.dataset.quitarPago); });
   $("setup").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-setup]"); if (!b) return;

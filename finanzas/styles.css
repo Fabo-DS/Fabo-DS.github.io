@@ -87,3 +87,9 @@ table.imp-filas input[type=date] { padding: 5px 6px; border: 1px solid var(--rev
 .wf.cuadre .sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
 .wf.cuadre .sub.pos { color: var(--ok); } .wf.cuadre .sub.neg { color: var(--rej); }
 .aging.meses .ag-row { grid-template-columns: 70px minmax(0, 1fr) 130px; }
+table.asignar td .sub, table.imp-filas td .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+table.imp-filas select { max-width: 220px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+#asignarBody select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+#asignarBody .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#asignarBody .search { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+#asignarBody .search input { flex: 1; border: 0; background: transparent; padding: 9px 0; font: inherit; color: var(--text); outline: none; min-width: 0; }

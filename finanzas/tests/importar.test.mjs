@@ -126,3 +126,24 @@ test("vencidas: las de 2026 se avisan; las anteriores quedan por revisar y fuera
   assert.equal(facturaACampos(vieja, [], hoy).Avisar, "No"); assert.equal(facturaACampos(nueva, [], hoy).Avisar, "Sí");
   assert.ok(avisosDelDia([vieja], [], [], { repetirCadaDias: 1 }, hoy).length === 0);
 });
+
+test("sugerirCentro: por OC del centro o por el número de la cotización escrito en el detalle", async () => {
+  const { sugerirCentro, numerosCotizacion } = await import("../importar.js");
+  const centros = [{ id: "a", codigo: "CC-7026VP", numero: "7026VP", oc: "OCE-000010108", clienteNombre: "Minera Sur" },
+    { id: "b", codigo: "CC-6926VPE", numero: "6926VPE", oc: "OC 4500123987", clienteNombre: "Aguas del Valle" },
+    { id: "c", codigo: "CC-0526P", cotId: "q1", oc: "", clienteNombre: "Minera Sur" }, { id: "d", codigo: "CC-0526PM", numero: "0526PM", clienteNombre: "Otra" }];
+  assert.deepEqual(numerosCotizacion("6926VPE_INTEGRACIÓN 12 FILTROS", "MTTO / OCT 2026", "0526P_M4TS.REV2", "200CV08"), ["6926", "0526"]);
+  assert.equal(sugerirCentro({ oc: "OCE - 000010108" }, centros)?.centro.id, "a");
+  assert.equal(sugerirCentro({ oc: "4500123987" }, centros)?.por, "OC");
+  assert.equal(sugerirCentro({ detalle: "6926VPE_INTEGRACIÓN" }, centros)?.centro.id, "b");
+  assert.equal(sugerirCentro({ cotizacion: "7026P", oc: "OCE-1" }, centros)?.por, "cotización");
+  // Dos centros con 0526: gana el del mismo cliente; sin cliente, no se sugiere.
+  assert.equal(sugerirCentro({ oc: "0526P_M4TS.REV2", cliente: "MINERA SUR" }, centros)?.centro.id, "c");
+  assert.equal(sugerirCentro({ oc: "0526P_M4TS.REV2" }, centros), null);
+  assert.equal(sugerirCentro({ detalle: "MANTENCION SIST DE CONTROL OCT 2026" }, centros), null);
+  // En la importación, la factura y su pago quedan con el centro sugerido, salvo que elijan otro.
+  const regs = [{ fila: 6, folio: 1, cliente: "Minera Sur", emision: 46000, total: 1190000, oc: "OCE-000010108", fechaPago: 46020 }];
+  const r = prepararImportacion(regs, { hoy, centros });
+  assert.equal(r.filas[0].factura.centroId, "a"); assert.equal(r.filas[0].factura.centro, "CC-7026VP"); assert.equal(r.filas[0].pago.centroId, "a");
+  assert.equal(prepararImportacion(regs, { hoy, centros, centroElegido: { 6: "" } }).filas[0].factura.centroId, "");
+});

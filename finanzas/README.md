@@ -54,6 +54,10 @@ Pestaña **Importar histórico** (`#/importar`): carga la planilla Excel de fact
 - **Retención del mandante:** el % que el mandante retiene según sus condiciones («monto con retención» en el Excel).
   No vence con la factura: el saldo exigible es total − pagado − retención y la retención queda «por cobrar» aparte
   hasta que su devolución se registre como pago. También se puede poner en facturas nuevas (% del neto).
+- **Centros de costo:** al importar, cada factura trae el centro sugerido por la OC del centro o por el número de la
+  cotización ganada escrito en la planilla («7026P», «6926VPE_…»); se puede cambiar fila por fila. Las que quedan sin
+  centro se asignan después con **Asignar centros** (Facturas): búsqueda por OC, cliente o detalle, marcar y asignar,
+  o «Aplicar sugerencias». Al asignarlas cuentan en la facturación y la caja de ese centro.
 - Supuesto: «monto total» del Excel incluye IVA (factura tipo 33); neto = total / 1,19.
 - El Resumen agrega deuda por cliente, facturado por mes, días promedio de cobro y retenciones por cobrar
   (lo que mostraba el dashboard del Excel).
