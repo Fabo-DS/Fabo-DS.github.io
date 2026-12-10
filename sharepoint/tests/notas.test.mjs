@@ -123,3 +123,13 @@ test("planBloques: el destacador sobre un texto lo resalta (sigue siendo texto)"
   const b = planBloques(doc);
   assert.equal(b.length, 1); assert.equal(b[0].tipo, "texto"); assert.equal(b[0].resalte, "#facc15");
 });
+
+test("leerVtt: nombres de Teams y frases seguidas de la misma persona juntas", async () => {
+  const { leerVtt } = await import("../teams-transcripcion.js");
+  const v = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v Ana>Hola.</v>\n\n00:00:04.000 --> 00:00:05.000\n<v Ana>Partimos.</v>\n\n00:01:00.000 --> 00:01:02.000\n<v Luis>Ok &amp; listo.</v>\n";
+  const r = leerVtt(v, "2026-12-10T15:00:00Z");
+  assert.deepEqual(r, [
+    { t: "2026-12-10T15:00:01.000Z", n: "Ana", s: "Hola. Partimos." },
+    { t: "2026-12-10T15:01:00.000Z", n: "Luis", s: "Ok & listo." },
+  ]);
+});

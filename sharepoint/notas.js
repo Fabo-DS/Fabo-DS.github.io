@@ -118,7 +118,7 @@ export function textoPlano(doc) {
   return [...(doc?.textos || [])].filter((t) => String(t.t || "").trim())
     .sort((a, b) => (Math.abs(a.y - b.y) < 8 ? a.x - b.x : a.y - b.y)).map((t) => t.t.trim()).join("\n");
 }
-export const textoTranscripcion = (trans) => (trans || []).map((s) => s.s).join(" ").replace(/\s+/g, " ").trim();
+export const textoTranscripcion = (trans) => (trans || []).map((s) => (s.n ? s.n + ": " : "") + s.s).join(" ").replace(/\s+/g, " ").trim();
 
 // Título: el escrito, o la primera línea de la hoja, o "Nota del <fecha>".
 export function tituloNota(titulo, doc, fecha = new Date()) {

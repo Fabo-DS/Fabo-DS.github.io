@@ -932,6 +932,14 @@ body { -webkit-font-smoothing: antialiased; }
 .nl-recdot { width: 8px; height: 8px; border-radius: 50%; background: var(--rej); animation: nl-pulse 1.2s ease-in-out infinite; }
 .nl-plist { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; font-size: 14px; line-height: 1.5; }
 .nl-plist p { margin: 0 0 8px; }
+.nl-plist .nl-quien { color: var(--accent); font-weight: 600; }
+.nl-teams { display: flex; flex-direction: column; gap: 4px; max-height: 40%; overflow-y: auto; padding: 6px 14px; }
+.nl-teams button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.nl-teams button:hover { border-color: var(--accent); }
+.nl-teams small { color: var(--muted); font-size: 11px; }
+.nl-teams .nl-teams-x { align-items: center; color: var(--muted); }
+.nl-pmsg a { color: var(--accent); font-weight: 600; }
 .nl-plist time { display: inline-block; min-width: 46px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .nl-plist .nl-parcial { color: var(--muted); font-style: italic; }
 .nl-plist .nl-parcial:empty { display: none; }
