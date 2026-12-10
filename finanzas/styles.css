@@ -93,3 +93,5 @@ table.imp-filas select { max-width: 220px; padding: 5px 6px; border: 1px solid v
 #asignarBody .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 #asignarBody .search { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 #asignarBody .search input { flex: 1; border: 0; background: transparent; padding: 9px 0; font: inherit; color: var(--text); outline: none; min-width: 0; }
+table.imp-filas input[type=date], table.imp-filas select { max-width: 100%; min-width: 0; box-sizing: border-box; }
+@media (max-width: 720px) { table.imp-filas td { min-width: 0; overflow-wrap: anywhere; } table.imp-filas input[type=date] { width: 100%; } }
