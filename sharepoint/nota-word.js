@@ -139,7 +139,7 @@ export async function notaADocx({ titulo, doc, trans = [], autor = "", proyecto 
   }
   if (trans.length) {
     cuerpo.push(parrafo(runs("Transcripción", { sz: 28, color: "1F2937", bold: true }), { antes: 360, despues: 120 }));
-    for (const s of trans) cuerpo.push(parrafo(runs(`${horaCorta(s.t)}  `, { sz: 18, color: "6B7280" }) + runs(s.s, { sz: 22, color: "1F2937" }), { despues: 80 }));
+    for (const s of trans) cuerpo.push(parrafo(runs(`${horaCorta(s.t)}  `, { sz: 18, color: "6B7280" }) + (s.n ? runs(`${s.n}: `, { sz: 22, color: "1F2937", bold: true }) : "") + runs(s.s, { sz: 22, color: "1F2937" }), { despues: 80 }));
   }
   const datos = await codificar({ v: 2, titulo: titulo || "", doc, trans });
   const docXml = `${XML}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${cuerpo.join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;

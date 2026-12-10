@@ -3024,7 +3024,8 @@ async function openNote(item = null) {
   $("noteTitle").readOnly = !editable;
   $("noteSave").hidden = !editable;
   $("notesDlg").showModal();
-  notes.hoja = new NotaLienzo($("noteHost"), { editable, onCambio: noteChanged, onError: (m) => toast(m) });
+  notes.hoja = new NotaLienzo($("noteHost"), { editable, onCambio: noteChanged, onError: (m) => toast(m),
+    teams: DEMO ? null : (scopes) => state.auth.getToken(scopes) });
   notes.hoja.cargar(doc, trans);
   renderNoteFoot();
   if (recuperar) { notes.sucia = true; setNoteState("Borrador recuperado, sin guardar"); }
