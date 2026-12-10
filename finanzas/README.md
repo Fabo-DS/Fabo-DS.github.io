@@ -34,11 +34,32 @@ Página: `/finanzas/` (demo sin SharePoint: `/finanzas/?demo=1`; como persona de
 - **Acceso:** administradores de la plataforma y los correos de `ConfigFinanzas.Acceso`. Es lo que muestra la
   interfaz; la protección real son los permisos de SharePoint de las listas (ver abajo).
 
+## Histórico de facturas (Ignacio, 2026-12-10)
+
+Pestaña **Importar histórico** (`#/importar`): carga la planilla Excel de facturas emitidas que se usaba antes
+(alternativa B: histórico completo en las mismas listas). El archivo se lee en el navegador y **no se modifica**.
+
+- Cada fila entra a `FacturasCC` con `Origen = Histórico`, sin centro de costo (se puede asignar después desde la
+  factura) y con el cliente de la cartera (`/clientes/`) que calza con la razón social; el RUT del Excel no se usa.
+  Si tiene fecha de recepción del pago, se crea su pago en `PagosCC` (medio «Carga histórica»).
+- El estado no se copia: se calcula con las fechas. Lo vencido queda **por revisar** (las vencidas se concilian a
+  mano) y se ve en el filtro «Por revisar» y en el Resumen.
+- **Fecha de corte:** el día 5 de cada mes. Lo emitido después del corte entra en el corte siguiente; repetir la carga
+  no duplica (folio único). Antes de cargar se ve el cuadre contra la columna de estado del Excel, los folios que
+  faltan en la secuencia y cada fila con sus avisos y errores (fechas escritas como texto, pago antes de la emisión,
+  año mal escrito); las fechas con problemas se corrigen ahí mismo.
+- **Retención del mandante:** el % que el mandante retiene según sus condiciones («monto con retención» en el Excel).
+  No vence con la factura: el saldo exigible es total − pagado − retención y la retención queda «por cobrar» aparte
+  hasta que su devolución se registre como pago. También se puede poner en facturas nuevas (% del neto).
+- Supuesto: «monto total» del Excel incluye IVA (factura tipo 33); neto = total / 1,19.
+- El Resumen agrega deuda por cliente, facturado por mes, días promedio de cobro y retenciones por cobrar
+  (lo que mostraba el dashboard del Excel).
+
 ## Datos (sitio de administración)
 
 | Lista | Qué guarda |
 | --- | --- |
-| `FacturasCC` | Una fila por factura o estado de pago por emitir. Columnas de texto `CentroId`, `Centro`, `Cliente`, `EstadoPago`, `Porcentaje`, `Folio`, `FechaEmision`, `PlazoDias`, `FechaVencimiento`, `Moneda`, `NetoCentro`, `Neto`, `IVA`, `Total`, `Pagado`, `Saldo`, `Estado`, `PDF`, `JefeProyecto`; el resto en `Datos`. |
+| `FacturasCC` | Una fila por factura o estado de pago por emitir. Columnas de texto `CentroId`, `Centro`, `Cliente`, `EstadoPago`, `Porcentaje`, `Folio`, `FechaEmision`, `PlazoDias`, `FechaVencimiento`, `Moneda`, `NetoCentro`, `Neto`, `IVA`, `Total`, `Pagado`, `Saldo` (exigible, sin la retención), `Estado`, `PDF`, `JefeProyecto`, `Origen` (App o Histórico), `OC`, `Retencion` (por cobrar); el resto en `Datos`. |
 | `PagosCC` | Cada pago: `FacturaId`, `Factura` (folio), `CentroId`, `Centro`, `Fecha`, `Monto`, `Medio`, `Referencia`, `Comprobante`, `ConfirmadoPor`, `Datos`. |
 | `ConfigFinanzas` | Una fila: `Destinatarios`, `Acceso` (correos separados por `;`), `DiasAntes`, `RepetirCadaDias`, `AvisarFacturas`, `AvisarCotizaciones`, `CopiarJefe`, `Datos`. |
 

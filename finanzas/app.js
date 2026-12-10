@@ -17,7 +17,10 @@ import {
   finConfig, FinanzasStore, MockFinanzasStore, ESTADOS_FACT, CONFIG_VACIA, estadoFactura, textoEstado, montosFactura, vencimientoFactura,
   facturasDesdeEstadosPago, validarFactura, validarPago, resumenCobranza, resumenCentroFin, pendientes, avisosDelDia, correoResumen,
   puedeFinanzas, puedeConfigurarAcceso, normalizarCorreos, nombreEP, rutaArchivoFin, fmtCLP, hoyISO,
+  esHistorica, centroTxt, deudaPorCliente, facturadoPorMes, diasCobro,
 } from "./datos.js";
+import { leerLibro, registrosHistorico, prepararImportacion, foliosFaltantes, ultimoCorte, fechaCorta } from "./importar.js";
+import { cargarJSZip } from "/cotizaciones/word.js";
 import { datosDemo, VALORES_DEMO } from "./demo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -43,6 +46,9 @@ const state = {
   auth: null, fin: null, cc: null, roles: null, me: null, tc: null, conf: { ...CONFIG_VACIA },
   facturas: [], pagos: [], centros: [], cots: [], gastos: [],
   hoy: hoyISO(), filtro: { estado: "pendientes", q: "", centro: "" },
+  // Importación del histórico (Excel): se lee en el navegador; el archivo no se modifica.
+  imp: { nombre: "", registros: null, corte: "", plazo: null, asignar: {}, correcciones: {}, ver: "problemas", cargando: false, progreso: "", hecho: null },
+  clientes: null, clientesError: "",
 };
 
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3500); }
@@ -75,7 +81,7 @@ function render() {
   $("tabs").hidden = vista === "cc";
   $("head").hidden = vista === "cc";
   try {
-    v.innerHTML = vista === "cc" ? vistaCentro(id) : vista === "facturas" ? vistaFacturas() : vista === "avisos" ? vistaAvisos() : vistaResumen();
+    v.innerHTML = vista === "cc" ? vistaCentro(id) : vista === "facturas" ? vistaFacturas() : vista === "avisos" ? vistaAvisos() : vista === "importar" ? vistaImportar() : vistaResumen();
   } catch (e) { console.error(e); v.innerHTML = `<p class="empty err">${esc(e.message)}</p>`; }
 }
 
@@ -107,6 +113,7 @@ function vistaResumen() {
         ${pend.length ? `<ul class="alertas">${pend.slice(0, 12).map(filaPendiente).join("")}</ul>` : '<p class="empty">Nada vencido ni por vencer.</p>'}
       </section>
     </div>
+    ${seccionClientesYMeses()}
     ${sinPlan.length ? `<section class="card mt">
       <div class="card-head"><h2 class="section-title">Centros sin facturas preparadas</h2></div>
       <ul class="alertas">${sinPlan.map((cc) => { const eps = facturasDesdeEstadosPago(cc, cotDe(cc));
@@ -115,43 +122,76 @@ function vistaResumen() {
           <button type="button" class="btn sm" data-preparar="${esc(cc.id)}">Preparar facturas</button></li>`; }).join("")}</ul>
     </section>` : ""}`;
 }
+// Lo que reemplaza el dashboard del Excel: deuda por cliente, facturado por mes, días de cobro y retenciones.
+function seccionClientesYMeses() {
+  const emitidas = state.facturas.filter((f) => f.folio);
+  if (!emitidas.length) return "";
+  const r = resumenCobranza(state.facturas, state.pagos, state.hoy);
+  const dc = diasCobro(state.facturas, state.pagos, state.hoy);
+  const clientes = deudaPorCliente(state.facturas, state.pagos, state.hoy);
+  const meses = facturadoPorMes(state.facturas, state.hoy, 12), maxMes = Math.max(1, ...meses.map((x) => x.total));
+  const nomMes = (k) => new Intl.DateTimeFormat("es-CL", { month: "short", year: "2-digit" }).format(new Date(`${k}-15T12:00:00`));
+  return `
+    <section class="card mt">
+        <div class="card-head"><h2 class="section-title">Deuda por cliente</h2></div>
+        <div class="table-wrap"><table class="grid cots deuda"><thead><tr><th>Cliente</th><th class="num">Al día</th><th class="num">Vencido</th><th class="num">Retenciones</th><th class="num">Facturado</th></tr></thead>
+        <tbody>${clientes.map((c) => `<tr><td data-label="Cliente"><b>${esc(c.cliente)}</b><span class="muted">${c.n} factura${c.n === 1 ? "" : "s"}${c.nVencidas ? ` · ${c.nVencidas} vencida${c.nVencidas === 1 ? "" : "s"}` : ""}</span></td>
+          <td class="num" data-label="Al día">${c.alDia ? clp(c.alDia) : "—"}</td><td class="num" data-label="Vencido">${c.vencido ? `<span class="neg">${clp(c.vencido)}</span>` : "—"}</td>
+          <td class="num" data-label="Retenciones">${c.retencion ? clp(c.retencion) : "—"}</td><td class="num" data-label="Facturado">${clp(c.facturado)}</td></tr>`).join("")}</tbody></table></div>
+    </section>
+    <section class="card mt">
+        <div class="card-head"><h2 class="section-title">Facturado por mes</h2></div>
+        <div class="aging meses">${meses.map((x) => `<div class="ag-row"><span>${esc(nomMes(x.mes))}</span><div class="meter"><div class="t"><div class="f" style="width:${(x.total / maxMes * 100).toFixed(1)}%"></div></div></div><span class="num">${x.total ? clp(x.total) : "—"}</span></div>`).join("")}</div>
+        <div class="wf mt">
+          <div class="row"><span>Días promedio de cobro <span class="muted">(pagadas en los últimos 12 meses)</span></span><span>${dc.promedio === null ? "—" : `${dc.promedio} días`}</span></div>
+          <div class="row"><span>Retenciones por cobrar <span class="muted">(${r.nRetenciones} factura${r.nRetenciones === 1 ? "" : "s"})</span></span><span>${clp(r.retenciones)}</span></div>
+          ${r.porRevisar ? `<div class="row"><span>Facturas del histórico por revisar</span><span><a href="#/facturas" data-ir-revisar>${r.porRevisar}</a></span></div>` : ""}
+        </div>
+        <p class="note">Facturado con IVA según la fecha de emisión. Las retenciones son lo que el mandante retiene según sus condiciones: no vencen con la factura y se cobran aparte.</p>
+    </section>`;
+}
 function filaPendiente(a) {
-  const href = a.tipo === "factura" ? `#/cc/${encodeURIComponent(a.ref.centroId)}` : `/cotizaciones/#/cotizacion/${encodeURIComponent(a.ref.id)}`;
+  const href = a.tipo === "factura" ? (a.ref.centroId ? `#/cc/${encodeURIComponent(a.ref.centroId)}` : "#/facturas") : `/cotizaciones/#/cotizacion/${encodeURIComponent(a.ref.id)}`;
   return `<li class="alerta" data-nivel="${a.nivel === "vencida" ? "vencida" : "hoy"}"><span class="punto"></span>
     <a class="al-txt" href="${href}"><b>${esc(a.titulo)}</b><span class="muted">${esc(a.detalle)}</span></a>
     <span class="al-cuando">${a.monto ? m(a.monto, a.moneda) : ""}</span></li>`;
 }
 
 // ---------- facturas ----------
-const FILTROS = [["pendientes", "Por cobrar"], ["vencidas", "Vencidas"], ["emitir", "Por emitir"], ["pagadas", "Pagadas"], ["", "Todas"]];
+const FILTROS = [["pendientes", "Por cobrar"], ["vencidas", "Vencidas"], ["emitir", "Por emitir"], ["pagadas", "Pagadas"], ["retenciones", "Retenciones"], ["revisar", "Por revisar"], ["", "Todas"]];
 function pasaFiltro(f, k) {
-  const e = est(f).estado;
+  const ee = est(f), e = ee.estado;
+  if (k === "retenciones") return ee.retencion > 0;
+  if (k === "revisar") return !!f.porRevisar && ee.saldo > 0;
   if (k === "pendientes") return [ESTADOS_FACT.EMITIDA, ESTADOS_FACT.PARCIAL, ESTADOS_FACT.VENCIDA].includes(e);
   if (k === "vencidas") return e === ESTADOS_FACT.VENCIDA;
   if (k === "emitir") return e === ESTADOS_FACT.POR_EMITIR;
   if (k === "pagadas") return e === ESTADOS_FACT.PAGADA;
   return true;
 }
-const ordenFact = (a, b) => String(a.centro).localeCompare(String(b.centro)) || (a.numeroEP || 0) - (b.numeroEP || 0) || String(a.fechaEmision || "9").localeCompare(String(b.fechaEmision || "9"));
+const SIN_CENTRO = "__sin";
+// Las del histórico (sin centro) van al final, de la más reciente a la más antigua.
+const ordenFact = (a, b) => (!a.centroId - !b.centroId) || (!a.centroId && !b.centroId ? String(b.fechaEmision || "").localeCompare(String(a.fechaEmision || "")) || Number(b.folio) - Number(a.folio) : 0)
+  || String(a.centro).localeCompare(String(b.centro)) || (a.numeroEP || 0) - (b.numeroEP || 0) || String(a.fechaEmision || "9").localeCompare(String(b.fechaEmision || "9"));
 function facturasFiltradas() {
   const f = state.filtro, q = f.q.trim().toLowerCase();
-  return state.facturas.filter((x) => pasaFiltro(x, f.estado)).filter((x) => !f.centro || x.centroId === f.centro)
-    .filter((x) => !q || [x.folio, x.centro, x.centroNombre, x.cliente, x.estadoPago].some((s) => String(s || "").toLowerCase().includes(q))).sort(ordenFact);
+  return state.facturas.filter((x) => pasaFiltro(x, f.estado)).filter((x) => !f.centro || (f.centro === SIN_CENTRO ? !x.centroId : x.centroId === f.centro))
+    .filter((x) => !q || [x.folio, x.centro, x.centroNombre, x.cliente, x.estadoPago, x.oc].some((s) => String(s || "").toLowerCase().includes(q))).sort(ordenFact);
 }
 function tablaFacturas(lista, { conCentro = true } = {}) {
   if (!lista.length) return "";
   const filas = lista.map((f) => { const e = est(f), cc = centroDe(f.centroId);
     const acc = e.estado === ESTADOS_FACT.POR_EMITIR ? `<button type="button" class="btn sm" data-emitir="${esc(f.id)}">Emitir</button>`
-      : e.saldo > 0 ? `<button type="button" class="btn sm primary" data-pagar="${esc(f.id)}">Registrar pago</button>`
+      : e.saldo + e.retencion > 0 ? `<button type="button" class="btn sm primary" data-pagar="${esc(f.id)}">Registrar pago</button>`
       : e.pagado ? `<button type="button" class="btn sm ghost" data-pagar="${esc(f.id)}">Ver pagos</button>` : "";
     return `<tr data-factura="${esc(f.id)}">
-      <td class="c-tit" data-label="Factura">${f.folio ? `<b>N° ${esc(f.folio)}</b>` : '<span class="muted">Sin emitir</span>'}${f.pdf?.url ? ` <a class="adj" href="${esc(f.pdf.url)}" target="_blank" rel="noopener">${ic("link")} PDF</a>` : ""}</td>
-      ${conCentro ? `<td class="c-cc" data-label="Centro"><a href="#/cc/${esc(f.centroId)}"><b>${esc(f.centro)}</b></a><span class="muted">${esc(f.cliente || cc?.clienteNombre || "")}</span></td>` : ""}
+      <td class="c-tit" data-label="Factura">${f.folio ? `<b>N° ${esc(f.folio)}</b>` : '<span class="muted">Sin emitir</span>'}${esHistorica(f) ? ' <span class="ftag">Histórico</span>' : ""}${f.porRevisar && e.saldo ? ' <span class="ftag revisar">Por revisar</span>' : ""}${f.oc ? `<span class="sub">OC ${esc(f.oc)}</span>` : ""}${f.pdf?.url ? ` <a class="adj" href="${esc(f.pdf.url)}" target="_blank" rel="noopener">${ic("link")} PDF</a>` : ""}</td>
+      ${conCentro ? `<td class="c-cc" data-label="Centro">${f.centroId ? `<a href="#/cc/${esc(f.centroId)}"><b>${esc(f.centro)}</b></a>` : `<b class="muted">${esc(centroTxt(f))}</b>`}<span class="muted">${esc(f.cliente || cc?.clienteNombre || "")}</span></td>` : ""}
       <td class="c-ep" data-label="Estado de pago">${esc(nombreEP(f))}${f.porcentaje ? ` <span class="muted">${esc(fmtNum(f.porcentaje, 2))} %</span>` : ""}</td>
       <td class="c-fecha" data-label="Emisión">${esc(fechaNum(f.fechaEmision))}</td>
       <td class="c-fecha" data-label="Vence">${esc(fechaNum(e.vence))}</td>
       <td class="num" data-label="Total">${f.folio ? clp(f.total) : `<span class="muted">${m(f.netoCentro, f.moneda)} neto</span>`}</td>
-      <td class="num" data-label="Saldo">${f.folio && e.estado !== ESTADOS_FACT.ANULADA ? clp(e.saldo) : "—"}</td>
+      <td class="num" data-label="Saldo">${f.folio && e.estado !== ESTADOS_FACT.ANULADA ? clp(e.saldo) : "—"}${e.retencion ? `<span class="sub">+ ${clp(e.retencion)} retención</span>` : ""}</td>
       <td class="c-est" data-label="Estado">${pillCorto(e)}</td>
       <td class="c-act">${acc}</td></tr>`; }).join("");
   return `<div class="table-wrap"><table class="grid cots facturas"><thead><tr><th>Factura</th>${conCentro ? "<th>Centro</th>" : ""}<th>Estado de pago</th><th>Emisión</th><th>Vence</th>
@@ -159,8 +199,9 @@ function tablaFacturas(lista, { conCentro = true } = {}) {
 }
 function vistaFacturas() {
   const f = state.filtro, lista = facturasFiltradas();
-  const seg = FILTROS.map(([v, t]) => `<button type="button" role="radio" data-estado="${v}" aria-checked="${f.estado === v}">${t} <span class="muted">${state.facturas.filter((x) => pasaFiltro(x, v)).length}</span></button>`).join("");
+  const seg = FILTROS.filter(([v]) => !["retenciones", "revisar"].includes(v) || state.facturas.some((x) => pasaFiltro(x, v)) || f.estado === v).map(([v, t]) => `<button type="button" role="radio" data-estado="${v}" aria-checked="${f.estado === v}">${t} <span class="muted">${state.facturas.filter((x) => pasaFiltro(x, v)).length}</span></button>`).join("");
   const centros = state.centros.map((c) => [c.id, `${c.codigo} · ${c.nombre || ""}`]);
+  if (state.facturas.some((x) => !x.centroId)) centros.push([SIN_CENTRO, "Sin centro (histórico)"]);
   return `
     <div class="filters">
       <div class="seg" role="radiogroup" aria-label="Estado" id="segEstado">${seg}</div>
@@ -173,10 +214,10 @@ function vistaFacturas() {
     <p class="note">“Vencida” la pone la plataforma sola cuando pasa la fecha de vencimiento y queda saldo. Cada pago se confirma a mano al verlo en el banco.</p>`;
 }
 async function exportar() {
-  const filas = [["Centro", "Proyecto", "Cliente", "Estado de pago", "%", "Folio", "Emisión", "Vence", "Neto", "IVA", "Total", "Pagado", "Saldo", "Estado", "Días vencida"],
+  const filas = [["Centro", "Proyecto", "Cliente", "Estado de pago", "%", "Folio", "OC", "Emisión", "Vence", "Neto", "IVA", "Total", "Pagado", "Saldo", "Retención por cobrar", "Estado", "Días vencida", "Origen", "Por revisar"],
     ...facturasFiltradas().map((f) => { const e = est(f);
-      return [f.centro, f.centroNombre || centroDe(f.centroId)?.nombre || "", f.cliente, nombreEP(f), f.porcentaje || "", f.folio || "", fechaNum(f.fechaEmision), fechaNum(e.vence),
-        f.neto || "", f.iva || "", f.total || "", e.pagado, e.saldo, e.estado, e.diasVencida || ""]; })];
+      return [centroTxt(f), f.centroNombre || centroDe(f.centroId)?.nombre || "", f.cliente, nombreEP(f), f.porcentaje || "", f.folio || "", f.oc || "", fechaNum(f.fechaEmision), fechaNum(e.vence),
+        f.neto || "", f.iva || "", f.total || "", e.pagado, e.saldo, e.retencion || "", e.estado, e.diasVencida || "", f.origen || "App", f.porRevisar && e.saldo ? "Sí" : ""]; })];
   try { descargar(await libroExcel(filas, "Facturas"), `Facturas_${state.hoy}.xlsx`); } catch (e) { banner("No se pudo exportar: " + e.message, true); }
 }
 
@@ -211,6 +252,7 @@ function vistaCentro(id) {
           ${fila("Cobrado", `<span class="pos">${clp(r.cobrado)}</span>`)}
           ${fila("Por cobrar", clp(r.saldo))}
           ${r.vencido ? fila("De eso, vencido", `<span class="neg">${clp(r.vencido)}</span>`) : ""}
+          ${r.retencion ? fila("De eso, retenciones del mandante", clp(r.retencion)) : ""}
           ${fila(`Caja del proyecto <span class="muted">(cobrado − gastado ${clp(rc.gastadoCLP)})</span>`, `<span class="${r.caja < 0 ? "neg" : "pos"}">${r.caja < 0 ? "− " : ""}${clp(Math.abs(r.caja))}</span>`, "tot")}
         </div>
         <p class="note">Montos en pesos, como se emiten las facturas. La caja muestra si el proyecto ya se financia con lo cobrado.</p>
@@ -237,6 +279,9 @@ async function preparar(ccId, btn) {
   } catch (e) { if (btn) btn.disabled = false; banner("No se pudieron preparar las facturas: " + e.message, true); }
 }
 
+// Carpeta de archivos de una factura del histórico sin centro: "Histórico - <cliente>".
+const carpetaHistorico = (f) => ({ codigo: "Histórico", nombre: f?.cliente || "" });
+
 // ---------- diálogo de factura ----------
 let edit = null;
 function abrirFactura(f = null, { emitir = false, ccId = "" } = {}) {
@@ -251,8 +296,10 @@ function abrirFactura(f = null, { emitir = false, ccId = "" } = {}) {
   $("btnAnular").hidden = !f || !f.folio || !!f.anulada || e?.pagado > 0;
   $("facturaBody").innerHTML = `
     ${f?.anulada ? `<p class="banner error">Anulada${f.motivoAnulacion ? `: ${esc(f.motivoAnulacion)}` : ""}.</p>` : ""}
+    ${esHistorica(f) ? `<p class="note">Cargada del Excel histórico (fila ${esc(f.filaExcel || "")}, corte ${esc(fechaNum(f.fechaCorte))}) · ${esc(f.cliente)}${f.oc ? ` · OC ${esc(f.oc)}` : ""}${f.cotizacion ? ` · cotización ${esc(f.cotizacion)}` : ""}${f.tipoServicio ? ` · ${esc(f.tipoServicio)}` : ""}.
+      ${f.centroId ? "" : "Puedes asignarle el centro de costo del proyecto."}</p>` : ""}
     <div class="g3">
-      <label class="span2">Centro de costo<select name="centroId"${f ? " disabled" : ""} required>${opciones(centros, d.centroId, "Elige el centro")}</select></label>
+      <label class="span2">Centro de costo<select name="centroId"${f?.centroId ? " disabled" : ""}${esHistorica(f) ? "" : " required"}>${opciones(centros, d.centroId, esHistorica(f) ? "Sin centro (histórico)" : "Elige el centro")}</select></label>
       <label>Plazo de pago (días)<input name="plazoDias" inputmode="numeric" value="${esc(d.plazoDias ?? cfg.plazoPagoDias)}"></label>
       <label class="span2">Estado de pago<input name="estadoPago" value="${esc(d.estadoPago)}" placeholder="Anticipo, EP 2, Proyecto completo…" required></label>
       <label>% de lo adjudicado<input name="porcentaje" inputmode="decimal" value="${esc(d.porcentaje === "" ? "" : fmtNum(d.porcentaje, 2))}"></label>
@@ -267,11 +314,18 @@ function abrirFactura(f = null, { emitir = false, ccId = "" } = {}) {
       <label>Neto en pesos<input name="neto" inputmode="decimal" value="${esc(d.neto ? fmtNum(d.neto) : "")}" placeholder="0"></label>
       <label>IVA %<input name="ivaPct" inputmode="decimal" value="${esc(d.ivaPct ?? cfg.iva)}"></label>
       <label>Total<input name="total" readonly tabindex="-1" value=""></label>
+      <label>Retención del mandante (% del neto)<input name="retencionPct" inputmode="decimal" value="${esc(d.retencionPct ? fmtNum(d.retencionPct, 2) : "")}" placeholder="0"></label>
+      <label class="span2">Retención<input name="retencionTxt" readonly tabindex="-1" value=""></label>
     </div>
+    <p class="note">La retención es el % que el mandante retiene según sus condiciones: no vence con la factura y queda por cobrar aparte hasta que se registre su devolución como pago.</p>
     <p class="equiv" id="equivF" aria-live="polite"></p>
     <label>PDF de la factura (opcional)<input type="file" name="pdf" accept=".pdf,image/*,.xml"></label>
     ${d.pdf?.url ? `<p class="note">Actual: <a href="${esc(d.pdf.url)}" target="_blank" rel="noopener">${esc(d.pdf.nombre || "ver")}</a>. Si eliges otro, se reemplaza.</p>` : ""}
-    <label>Nota<input name="nota" value="${esc(d.nota || "")}" placeholder="OC del cliente, HES, observaciones…"></label>
+    <div class="g3">
+      <label>OC del cliente<input name="oc" value="${esc(d.oc || "")}" placeholder="OCE-000001"></label>
+      <label class="span2">Nota<input name="nota" value="${esc(d.nota || "")}" placeholder="HES, observaciones…"></label>
+    </div>
+    ${esHistorica(f) ? `<label class="check"><input type="checkbox" name="porRevisar"${f.porRevisar ? " checked" : ""}> Por revisar: falta conciliar esta factura contra el banco</label>` : ""}
     <p class="note err" id="facturaMsg" role="status"></p>`;
   const form = $("formFactura");
   if (d.neto) form.elements.neto.dataset.manual = "1";
@@ -290,6 +344,8 @@ function abrirFactura(f = null, { emitir = false, ccId = "" } = {}) {
     }
     const mt = montosFactura(num(form.elements.neto.value), num(form.elements.ivaPct.value));
     form.elements.total.value = mt.neto ? `$ ${fmtNum(mt.total)} (IVA $ ${fmtNum(mt.iva)})` : "";
+    const ret = Math.round(mt.neto * num(form.elements.retencionPct.value) / 100);
+    form.elements.retencionTxt.value = ret ? `$ ${fmtNum(ret)} · el cliente paga $ ${fmtNum(mt.total - ret)} al vencimiento` : "";
   };
   form.oninput = (ev) => { if (ev.target.name === "neto") ev.target.dataset.manual = "1"; calc(); };
   form.onchange = (ev) => { if (["fechaEmision", "centroId", "porcentaje"].includes(ev.target.name)) calc(true); };
@@ -304,15 +360,26 @@ async function guardarFactura() {
   msg.textContent = "";
   try {
     const cc = centroDe(f?.centroId || form.elements.centroId.value);
-    if (!cc) throw new Error("Elige el centro de costo.");
+    if (!cc && !esHistorica(f)) throw new Error("Elige el centro de costo.");
     const pct = num(form.elements.porcentaje.value), folio = form.elements.folio.value.trim(), fe = form.elements.fechaEmision.value;
     const emitida = !!(folio || fe);
-    const mt = montosFactura(num(form.elements.neto.value), num(form.elements.ivaPct.value));
-    let datos = { ...(f || {}), centroId: cc.id, centro: cc.codigo, centroNombre: cc.nombre || "", cliente: cc.clienteNombre || "", moneda: cc.moneda, jefe: cc.jefe || "",
-      estadoPago: form.elements.estadoPago.value, porcentaje: pct, netoCentro: f?.netoCentro && pct === f.porcentaje ? f.netoCentro : (Number(cc.monto) || 0) * pct / 100,
+    let mt = montosFactura(num(form.elements.neto.value), num(form.elements.ivaPct.value));
+    // El total del histórico viene del Excel: si no cambiaron el neto ni el IVA, se conserva tal cual (sin diferencias de redondeo).
+    if (esHistorica(f) && mt.neto === f.neto && num(form.elements.ivaPct.value) === Number(f.ivaPct)) mt = { neto: f.neto, iva: f.iva, total: f.total };
+    // Una factura del histórico sin centro conserva su cliente; al asignarle un centro toma sus datos.
+    const deCentro = cc ? { centroId: cc.id, centro: cc.codigo, centroNombre: cc.nombre || "", cliente: (esHistorica(f) && f.cliente) || cc.clienteNombre || "", moneda: esHistorica(f) ? "CLP" : cc.moneda, jefe: cc.jefe || "" }
+      : { centroId: "", centro: "", centroNombre: "", cliente: f.cliente, moneda: "CLP", jefe: "" };
+    let datos = { ...(f || {}), ...deCentro,
+      estadoPago: form.elements.estadoPago.value, porcentaje: pct, netoCentro: esHistorica(f) ? f.netoCentro : f?.netoCentro && pct === f.porcentaje ? f.netoCentro : (Number(cc.monto) || 0) * pct / 100,
       plazoDias: num(form.elements.plazoDias.value), ivaPct: num(form.elements.ivaPct.value), nota: form.elements.nota.value.trim(),
       folio: emitida ? folio : "", fechaEmision: emitida ? fe : "", fechaVencimiento: emitida ? vencimientoFactura(fe, num(form.elements.plazoDias.value)) : "",
-      ...(emitida ? mt : { neto: 0, iva: 0, total: 0 }) };
+      ...(emitida ? mt : { neto: 0, iva: 0, total: 0 }), oc: form.elements.oc.value.trim() };
+    const retPct = num(form.elements.retencionPct.value);
+    datos.retencionPct = retPct || 0;
+    datos.retencion = emitida && retPct ? Math.round(mt.neto * retPct / 100) : 0;
+    // En el histórico se guarda la retención tal como venía del Excel (total − monto con retención), salvo que cambien el %.
+    if (esHistorica(f) && f.retencion && retPct === f.retencionPct && mt.total === f.total) datos.retencion = f.retencion;
+    if (form.elements.porRevisar) datos.porRevisar = form.elements.porRevisar.checked;
     if (!f) datos.numeroEP = 0;
     if (emitida && edit.valor) datos.valorMoneda = edit.valor.valor;
     if (emitida && !f?.folio) Object.assign(datos, { emitidaPor: state.me.email, emitidaNombre: state.me.name });
@@ -321,7 +388,7 @@ async function guardarFactura() {
     const archivo = form.elements.pdf.files[0];
     if (archivo) {
       msg.className = "note"; msg.textContent = "Subiendo el PDF…";
-      const sub = await state.cc.subirArchivo(rutaArchivoFin(cc, cfg.carpetaFacturas, `${folio ? `Factura ${folio} ` : ""}${archivo.name}`, ccCfg.centrosCosto.carpetaSitio), archivo);
+      const sub = await state.cc.subirArchivo(rutaArchivoFin(cc || carpetaHistorico(f), cfg.carpetaFacturas, `${folio ? `Factura ${folio} ` : ""}${archivo.name}`, ccCfg.centrosCosto.carpetaSitio), archivo);
       datos.pdf = { nombre: archivo.name, url: sub.webUrl };
     }
     msg.className = "note"; msg.textContent = "Guardando…";
@@ -354,8 +421,8 @@ function abrirPago(f) {
   pagoEdit = { f };
   const e = est(f), cc = centroDe(f.centroId);
   const propios = state.pagos.filter((p) => p.facturaId === f.id).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
-  $("dlgPagoT").textContent = `Factura N° ${f.folio} · ${f.centro}`;
-  const puedePagar = e.saldo > 0;
+  $("dlgPagoT").textContent = `Factura N° ${f.folio} · ${centroTxt(f)}`;
+  const falta = e.saldo + e.retencion, puedePagar = falta > 0;
   $("formPago").querySelector("[type=submit]").hidden = !puedePagar;
   $("pagoBody").innerHTML = `
     <div class="wf">
@@ -363,6 +430,7 @@ function abrirPago(f) {
       <div class="row"><span>Total de la factura <span class="muted">(vence ${esc(fechaNum(e.vence))})</span></span><span>${clp(f.total)}</span></div>
       <div class="row"><span>Pagado</span><span>${clp(e.pagado)}</span></div>
       <div class="row tot"><span>Saldo</span><span>${clp(e.saldo)}</span></div>
+      ${e.retencion ? `<div class="row"><span>Retención del mandante por cobrar <span class="muted">(no vence con la factura)</span></span><span>${clp(e.retencion)}</span></div>` : ""}
     </div>
     ${propios.length ? `<table class="items"><thead><tr><th>Fecha</th><th>Medio y referencia</th><th class="num">Monto</th><th><span class="sr">Quitar</span></th></tr></thead><tbody>
       ${propios.map((p) => `<tr><td>${esc(fechaNum(p.fecha))}</td><td>${esc(p.medio)}${p.referencia ? ` · ${esc(p.referencia)}` : ""}${p.comprobante?.url ? ` · <a href="${esc(p.comprobante.url)}" target="_blank" rel="noopener">comprobante</a>` : ""}
@@ -371,7 +439,7 @@ function abrirPago(f) {
     ${puedePagar ? `<h3 class="sub-title">Nuevo pago</h3>
     <div class="g3">
       <label>Fecha del abono<input type="date" name="fecha" value="${esc(state.hoy)}" max="${esc(state.hoy)}" required></label>
-      <label>Monto recibido ($)<input name="monto" inputmode="decimal" value="${esc(fmtNum(e.saldo))}" required></label>
+      <label>Monto recibido ($)<input name="monto" inputmode="decimal" value="${esc(fmtNum(e.saldo || e.retencion))}" required></label>
       <label>Medio<select name="medio">${opciones(cfg.medios, cfg.medios[0])}</select></label>
       <label class="span2">Referencia o N° de operación<input name="referencia" placeholder="004512338"></label>
       <label>Comprobante (opcional)<input type="file" name="comprobante" accept=".pdf,image/*"></label>
@@ -391,7 +459,7 @@ async function guardarPago() {
   const form = $("formPago"), msg = $("pagoMsg"), btn = form.querySelector("[type=submit]"), { f } = pagoEdit;
   msg.textContent = "";
   try {
-    let p = { facturaId: f.id, folio: f.folio, centroId: f.centroId, centro: f.centro, fecha: form.elements.fecha.value, monto: num(form.elements.monto.value),
+    let p = { facturaId: f.id, folio: f.folio, centroId: f.centroId || "", centro: f.centro || "", fecha: form.elements.fecha.value, monto: num(form.elements.monto.value),
       medio: form.elements.medio.value, referencia: form.elements.referencia.value, nota: form.elements.nota.value.trim(), verificado: form.elements.verificado.checked,
       confirmadoPor: state.me.email, confirmadoNombre: state.me.name, fechaConfirmacion: new Date().toISOString() };
     p = validarPago(p, f, state.pagos, state.hoy);
@@ -399,7 +467,7 @@ async function guardarPago() {
     const archivo = form.elements.comprobante.files[0];
     if (archivo) {
       msg.className = "note"; msg.textContent = "Subiendo el comprobante…";
-      const cc = centroDe(f.centroId) || { codigo: f.centro, nombre: f.centroNombre };
+      const cc = centroDe(f.centroId) || (f.centro ? { codigo: f.centro, nombre: f.centroNombre } : carpetaHistorico(f));
       const sub = await state.cc.subirArchivo(rutaArchivoFin(cc, cfg.carpetaPagos, `${p.fecha} Factura ${f.folio} ${archivo.name}`, ccCfg.centrosCosto.carpetaSitio), archivo);
       p.comprobante = { nombre: archivo.name, url: sub.webUrl };
     }
@@ -409,7 +477,7 @@ async function guardarPago() {
     await actualizarColumnasFactura(f).catch((e) => console.warn("No se actualizó el saldo de la factura", e));
     $("dlgPago").close(); render();
     const e = est(f);
-    toast(e.saldo ? `Pago registrado. Saldo ${fmtCLP(e.saldo)}.` : `Factura N° ${f.folio} pagada.`);
+    toast(e.saldo ? `Pago registrado. Saldo ${fmtCLP(e.saldo)}.` : e.retencion ? `Factura N° ${f.folio} pagada; queda la retención de ${fmtCLP(e.retencion)}.` : `Factura N° ${f.folio} pagada.`);
   } catch (e) { msg.className = "note err"; msg.textContent = e.message; }
   finally { btn.disabled = false; }
 }
@@ -421,6 +489,139 @@ async function quitarPago(id) {
     await actualizarColumnasFactura(f).catch((e) => console.warn(e));
     render(); abrirPago(state.facturas.find((x) => x.id === f.id) || f); toast("Pago quitado.");
   } catch (e) { $("pagoMsg").textContent = e.message; }
+}
+
+// ---------- importar histórico ----------
+// Carga inicial desde la planilla Excel de facturas emitidas (alternativa B, Ignacio 2026-12-10). El archivo se lee
+// en el navegador y no se modifica. Corte: el día 5 de cada mes; se puede repetir cada corte sin duplicar (folio único).
+const imp = () => state.imp;
+function preparar_() {
+  const i = imp();
+  if (!i.registros) return null;
+  return prepararImportacion(i.registros, { hoy: state.hoy, corte: i.corte, plazoDias: i.plazo, iva: cfg.iva, clientes: state.clientes || [], asignar: i.asignar,
+    existentes: state.facturas, correcciones: i.correcciones, quien: { email: state.me.email, name: state.me.name } });
+}
+const ACCION = { cargar: ["Se carga", "emitida"], error: ["Con error", "vencida"], existe: ["Ya está en Finanzas", "pagada"], posterior: ["Después del corte", "por-emitir"] };
+function vistaImportar() {
+  const i = imp();
+  if (!i.corte) i.corte = ultimoCorte(state.hoy);
+  if (i.plazo === null) i.plazo = cfg.plazoPagoDias;
+  const r = preparar_();
+  const cab = `
+    <section class="card">
+      <div class="card-head"><h2 class="section-title">Importar histórico de facturas emitidas</h2></div>
+      <p class="note">Sube la planilla de facturas emitidas (.xlsx). Se lee en este navegador y <b>no se modifica</b>. Cada factura entra con origen «Histórico» y, si tiene fecha de recepción del pago, con su pago confirmado.
+        El estado no se copia: se calcula con las fechas, igual que el resto de Finanzas. Las vencidas quedan «por revisar» hasta conciliarlas a mano.</p>
+      <div class="g3 imp-form">
+        <label>Planilla (.xlsx)<input type="file" id="impArchivo" accept=".xlsx"></label>
+        <label>Fecha de corte<input type="date" id="impCorte" value="${esc(i.corte)}" max="${esc(state.hoy)}"></label>
+        <label>Plazo de pago (días)<input id="impPlazo" inputmode="numeric" value="${esc(i.plazo)}"></label>
+      </div>
+      <p class="note">El corte es el día 5 de cada mes. Lo emitido después del corte se carga en el corte siguiente: repetir la carga no duplica facturas, porque el folio es único.${i.nombre ? ` Archivo: <b>${esc(i.nombre)}</b>.` : ""}</p>
+      ${state.clientesError ? `<p class="note err">No pude leer la cartera de clientes (${esc(state.clientesError)}): las facturas quedan con la razón social del Excel.</p>` : ""}
+      ${i.hecho ? `<p class="banner">${esc(i.hecho)}</p>` : ""}
+    </section>`;
+  if (!r) return cab;
+  const c = r.conteo, q = r.cuadre;
+  const fila = (t, a, b) => `<div class="row"><span>${t}<span class="sub">Excel ${a}</span></span><span>${b}<span class="sub ${a === b ? "pos" : "neg"}">${a === b ? "Cuadra" : "Distinto"}</span></span></div>`;
+  const faltan = foliosFaltantes(r.filas);
+  const filas = r.filas.filter((x) => i.ver === "todas" || (i.ver === "errores" ? x.accion === "error" : x.problemas.length || x.accion !== "cargar"));
+  const optsCli = (state.clientes || []).map((x) => [x.id, x.nombre]);
+  return `${cab}
+    <div class="kpis kpis-4 mt">
+      <div class="kpi"><div class="kpi-n">${c.cargar}</div><div class="kpi-t">Se cargan</div><div class="kpi-s">${c.avisos} con avisos</div></div>
+      <div class="kpi"><div class="kpi-n ${c.error ? "neg" : ""}">${c.error}</div><div class="kpi-t">Con error</div><div class="kpi-s">corrígelas abajo o quedan fuera</div></div>
+      <div class="kpi"><div class="kpi-n">${c.existe}</div><div class="kpi-t">Ya están en Finanzas</div><div class="kpi-s">mismo folio</div></div>
+      <div class="kpi"><div class="kpi-n">${c.posterior}</div><div class="kpi-t">Después del corte</div><div class="kpi-s">entran en el corte siguiente</div></div>
+    </div>
+    <div class="cols cc-cols mt">
+      <section class="card">
+        <div class="card-head"><h2 class="section-title">Cuadre contra el Excel</h2></div>
+        <div class="wf cuadre">
+          ${fila("Facturas", String(q.excel.n), String(q.app.n))}
+          ${fila("Facturado", clp(q.excel.facturado), clp(q.app.facturado))}
+          ${fila("Pagadas", clp(q.excel.pagada), clp(q.app.pagada))}
+          ${fila("Pendientes al día", clp(q.excel.pendiente), clp(q.app.pendiente))}
+          ${fila("Vencidas", clp(q.excel.vencida), clp(q.app.vencida))}
+        </div>
+        <p class="note">Excel: lo que dice su columna de estado. Finanzas: lo que se calcula con las fechas a hoy, con todas las filas que tienen fecha y monto válidos.
+          ${q.app.retencion ? `Además quedan ${clp(q.app.retencion)} en retenciones del mandante por cobrar.` : ""}
+          ${faltan.length ? `Faltan ${faltan.length} folios en la secuencia (${esc(faltan.slice(0, 20).join(", "))}${faltan.length > 20 ? "…" : ""}): revísalos contra el Registro de Ventas del SII; pueden ser notas de crédito o anuladas.` : ""}</p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2 class="section-title">Clientes</h2></div>
+        <div class="table-wrap"><table class="grid imp-cli"><thead><tr><th>Razón social en el Excel</th><th>Cliente de la cartera</th></tr></thead><tbody>
+          ${r.clientes.map((x) => `<tr><td data-label="Excel"><b>${esc(x.nombre)}</b><span class="muted">${x.n} factura${x.n === 1 ? "" : "s"} · ${clp(x.total)}</span></td>
+            <td data-label="Cartera"><select data-asignar="${esc(x.nombre)}" aria-label="Cliente de ${esc(x.nombre)}">${opciones(optsCli, x.clienteId, "Dejar la razón social del Excel")}</select></td></tr>`).join("")}
+        </tbody></table></div>
+        <p class="note">El RUT del Excel no se usa (no corresponde a la razón social en muchas filas): el cliente sale de la cartera.</p>
+      </section>
+    </div>
+    <section class="card mt">
+      <div class="card-head"><h2 class="section-title">Filas</h2><span class="grow"></span>
+        <div class="seg" role="radiogroup" aria-label="Ver filas" id="segImp">${[["problemas", "Con avisos o errores"], ["errores", "Sólo errores"], ["todas", "Todas"]].map(([v, t]) => `<button type="button" role="radio" data-ver="${v}" aria-checked="${i.ver === v}">${t}</button>`).join("")}</div></div>
+      ${filas.length ? `<div class="table-wrap"><table class="grid cots imp-filas"><thead><tr><th>Fila</th><th>Folio</th><th>Cliente</th><th>Emisión</th><th class="num">Total</th><th>Pago</th><th>Resultado</th><th>Revisión</th></tr></thead><tbody>
+        ${filas.map((x) => { const [txt, cls] = ACCION[x.accion]; const corr = !!i.correcciones[x.fila] || x.problemas.some((p) => /fecha|pago/i.test(p.msg) && !/^Vencida/.test(p.msg));
+          return `<tr><td data-label="Fila">${x.fila}</td><td data-label="Folio"><b>${esc(x.folio || "—")}</b></td><td data-label="Cliente">${esc(x.cliente)}</td>
+          <td data-label="Emisión">${corr ? `<input type="date" data-corr="emision" data-fila="${x.fila}" value="${esc(x.emision)}" aria-label="Emisión fila ${x.fila}">` : esc(fechaCorta(x.emision) || x.emisionTexto)}</td>
+          <td class="num" data-label="Total">${clp(x.total)}</td>
+          <td data-label="Pago">${corr ? `<input type="date" data-corr="fechaPago" data-fila="${x.fila}" value="${esc(x.fechaPago)}" aria-label="Pago fila ${x.fila}">` : esc(fechaCorta(x.fechaPago) || "—")}</td>
+          <td data-label="Resultado"><span class="fpill ${cls}">${esc(txt)}</span>${x.estado ? `<span class="sub">${esc(x.estado)}${x.diasVencida ? ` hace ${x.diasVencida} días` : ""}</span>` : ""}</td>
+          <td data-label="Revisión">${x.problemas.length ? `<ul class="imp-prob">${x.problemas.map((p) => `<li class="${p.nivel}">${esc(p.msg)}</li>`).join("")}</ul>` : '<span class="muted">—</span>'}</td></tr>`; }).join("")}
+      </tbody></table></div>` : '<p class="empty">No hay filas con avisos ni errores.</p>'}
+      <div class="bar-fin mt"><span class="note" id="impMsg" role="status">${esc(i.progreso)}</span><span class="grow"></span>
+        <button type="button" class="btn primary" id="btnImportar"${c.cargar && !i.cargando ? "" : " disabled"}>Cargar ${c.cargar} factura${c.cargar === 1 ? "" : "s"}</button></div>
+    </section>`;
+}
+async function cargarClientes() {
+  if (state.clientes) return;
+  state.clientes = [];
+  try {
+    const { ClientesStore, MockClientesStore } = await import("/clientes/datos.js");
+    const store = DEMO ? new MockClientesStore(datosDemo(state.hoy).clientes || []) : new ClientesStore(state.api);
+    state.clientes = await store.clientes();
+  } catch (e) { console.warn(e); state.clientesError = e.message; }
+}
+async function leerArchivo(input) {
+  const archivo = input.files[0]; if (!archivo) return;
+  const i = imp();
+  Object.assign(i, { nombre: archivo.name, registros: null, asignar: {}, correcciones: {}, hecho: null, progreso: "" });
+  try {
+    const [JSZip] = await Promise.all([cargarJSZip(), cargarClientes()]);
+    const libro = await leerLibro(await archivo.arrayBuffer(), JSZip);
+    i.registros = registrosHistorico(libro.filas).registros;
+    if (!i.registros.length) throw new Error(`La hoja «${libro.hoja}» no tiene facturas bajo los encabezados.`);
+    toast(`${i.registros.length} filas leídas de la hoja «${libro.hoja}».`);
+  } catch (e) { banner("No se pudo leer la planilla: " + e.message, true); }
+  render();
+}
+async function importar(btn) {
+  const i = imp(), r = preparar_();
+  const lista = r.filas.filter((x) => x.accion === "cargar");
+  if (!lista.length || !confirm(`¿Cargar ${lista.length} facturas del histórico${lista.filter((x) => x.pago).length ? ` y ${lista.filter((x) => x.pago).length} pagos` : ""} en Finanzas? Se puede repetir sin duplicar.`)) return;
+  i.cargando = true; btn.disabled = true;
+  let ok = 0, malas = [];
+  const paso = async (x) => {
+    try {
+      const f = validarFactura({ ...x.factura, fechaImportacion: new Date().toISOString() }, state.facturas, state.hoy);
+      // Las columnas Pagado, Saldo y Estado se guardan ya con el pago (la factura aún no tiene id: el pago provisorio tampoco).
+      const g = await state.fin.guardarFactura(f, x.pago ? [{ facturaId: undefined, monto: x.pago.monto, fecha: x.pago.fecha }] : [], state.hoy);
+      state.facturas.push(g);
+      if (x.pago) state.pagos.push(await state.fin.guardarPago({ ...x.pago, facturaId: g.id, fechaConfirmacion: new Date().toISOString() }));
+      ok++;
+    } catch (e) { malas.push(`fila ${x.fila} (folio ${x.folio}): ${e.message}`); }
+    i.progreso = `Cargando… ${ok + malas.length} de ${lista.length}`;
+    const m = $("impMsg"); if (m) m.textContent = i.progreso;
+  };
+  // De a 4 a la vez, para no esperar una por una sin saturar SharePoint.
+  const cola = [...lista];
+  await Promise.all(Array.from({ length: 4 }, async () => { while (cola.length) await paso(cola.shift()); }));
+  i.cargando = false; i.progreso = "";
+  const rs = resumenCobranza(state.facturas, state.pagos, state.hoy);
+  $("sub").textContent = `${fmtCLP(rs.porCobrar)} por cobrar · ${rs.nVencidas} vencida${rs.nVencidas === 1 ? "" : "s"}`;
+  i.hecho = `Se cargaron ${ok} facturas del histórico${malas.length ? `; ${malas.length} no se pudieron cargar: ${malas.slice(0, 5).join("; ")}${malas.length > 5 ? "…" : ""}` : ""}.`;
+  render();
+  toast(`${ok} facturas cargadas.`);
 }
 
 // ---------- avisos y acceso ----------
@@ -530,11 +731,22 @@ function wire() {
     state.filtro.q = e.target.value; const pos = e.target.selectionStart;
     render(); const q = $("fQ"); q.focus(); q.setSelectionRange(pos, pos);
   });
-  v.addEventListener("change", (e) => { if (e.target.id === "fCentro") { state.filtro.centro = e.target.value; render(); } });
+  v.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.id === "fCentro") { state.filtro.centro = t.value; render(); return; }
+    if (t.id === "impArchivo") { leerArchivo(t); return; }
+    if (t.id === "impCorte") { imp().corte = t.value || ultimoCorte(state.hoy); render(); return; }
+    if (t.id === "impPlazo") { imp().plazo = Math.max(0, Math.round(num(t.value))); render(); return; }
+    if (t.dataset.asignar !== undefined) { imp().asignar[t.dataset.asignar] = t.value; render(); return; }
+    if (t.dataset.corr) { const c = (imp().correcciones[t.dataset.fila] ||= {}); c[t.dataset.corr] = t.value; render(); }
+  });
   v.addEventListener("submit", (e) => { if (e.target.id === "formAvisos") { e.preventDefault(); guardarAvisos(e.target); } });
   v.addEventListener("click", (e) => {
     const t = e.target;
     const s = t.closest("#segEstado [data-estado]"); if (s) { state.filtro.estado = s.dataset.estado; render(); return; }
+    const sv = t.closest("#segImp [data-ver]"); if (sv) { imp().ver = sv.dataset.ver; render(); return; }
+    const bi = t.closest("#btnImportar"); if (bi) { importar(bi); return; }
+    if (t.closest("[data-ir-revisar]")) { state.filtro.estado = "revisar"; }
     const pr = t.closest("[data-preparar]"); if (pr) { preparar(pr.dataset.preparar, pr); return; }
     const em = t.closest("[data-emitir]"); if (em) { abrirFactura(state.facturas.find((f) => f.id === em.dataset.emitir), { emitir: true }); return; }
     const pg = t.closest("[data-pagar]"); if (pg) { abrirPago(state.facturas.find((f) => f.id === pg.dataset.pagar)); return; }
@@ -602,6 +814,7 @@ async function main() {
     banner("Modo demostración: datos simulados, nada se guarda en SharePoint ni se envía.");
   } else {
     const g = new GraphLibrary(auth), api = (u, o) => g.api(u, o);
+    state.api = api;
     account = { email: acc.username, name: acc.name };
     state.roles = new RoleRegistry(api);
     state.cc = new CentrosStore(api, ccCfg);

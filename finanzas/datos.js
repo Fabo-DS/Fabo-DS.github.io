@@ -2,7 +2,7 @@
 //
 // Parte pura (se prueba con `node --test finanzas/tests/*.test.mjs`):
 //   ESTADOS_FACT, finConfig, vencimientoFactura, montosFactura, estadoFactura, facturasDesdeEstadosPago, validarFactura,
-//   validarPago, resumenCobranza, resumenCentroFin, tocaAviso, avisosDelDia, pendientes, correoResumen, puedeFinanzas,
+//   validarPago, resumenCobranza, resumenCentroFin, deudaPorCliente, facturadoPorMes, diasCobro, tocaAviso, avisosDelDia, pendientes, correoResumen, puedeFinanzas,
 //   normalizarCorreos, facturaACampos, pagoACampos, configACampos.
 // Parte SharePoint:
 //   FinanzasStore: FacturasCC, PagosCC y ConfigFinanzas en el sitio de ADMINISTRACIÓN (regla de CLAUDE.md: datos de
@@ -76,16 +76,21 @@ export const pagadoDe = (f, pagos = []) => r0(pagos.filter((p) => p.facturaId ==
 
 // Estado de una factura a la fecha, con sus pagos.
 //   { estado, pagado, saldo, vence, diasVencida (> 0 si venció), venceEn (días que faltan, 0 = hoy) }
+//   retencion: lo que el mandante retiene según sus condiciones (f.retencion, en pesos). No es exigible al vencimiento:
+//   el saldo es total − pagado − retención, y la retención queda "por cobrar" hasta que se registre su devolución
+//   como un pago más (entonces baja sola a cero).
+export const retencionDe = (f) => Math.max(0, r0(f.retencion));
 export function estadoFactura(f, pagos = [], hoy = hoyISO()) {
   const pagado = pagadoDe(f, pagos);
-  if (f.anulada) return { estado: ESTADOS_FACT.ANULADA, pagado, saldo: 0, vence: f.fechaVencimiento || "", diasVencida: 0, venceEn: null };
-  if (!emitida(f)) return { estado: ESTADOS_FACT.POR_EMITIR, pagado: 0, saldo: 0, vence: "", diasVencida: 0, venceEn: null };
-  const total = r0(f.total), saldo = Math.max(0, total - pagado);
+  if (f.anulada) return { estado: ESTADOS_FACT.ANULADA, pagado, saldo: 0, retencion: 0, vence: f.fechaVencimiento || "", diasVencida: 0, venceEn: null };
+  if (!emitida(f)) return { estado: ESTADOS_FACT.POR_EMITIR, pagado: 0, saldo: 0, retencion: 0, vence: "", diasVencida: 0, venceEn: null };
+  const total = r0(f.total), pendiente = Math.max(0, total - pagado);
+  const retencion = Math.min(retencionDe(f), pendiente), saldo = pendiente - retencion;
   const vence = f.fechaVencimiento || vencimientoFactura(f.fechaEmision, f.plazoDias);
-  if (saldo <= 0) return { estado: ESTADOS_FACT.PAGADA, pagado, saldo: 0, vence, diasVencida: 0, venceEn: null };
+  if (saldo <= 0) return { estado: ESTADOS_FACT.PAGADA, pagado, saldo: 0, retencion, vence, diasVencida: 0, venceEn: null };
   const d = diasEntre(vence, hoy);
-  if (d > 0) return { estado: ESTADOS_FACT.VENCIDA, pagado, saldo, vence, diasVencida: d, venceEn: null, parcial: pagado > 0 };
-  return { estado: pagado > 0 ? ESTADOS_FACT.PARCIAL : ESTADOS_FACT.EMITIDA, pagado, saldo, vence, diasVencida: 0, venceEn: -d };
+  if (d > 0) return { estado: ESTADOS_FACT.VENCIDA, pagado, saldo, retencion, vence, diasVencida: d, venceEn: null, parcial: pagado > 0 };
+  return { estado: pagado > 0 ? ESTADOS_FACT.PARCIAL : ESTADOS_FACT.EMITIDA, pagado, saldo, retencion, vence, diasVencida: 0, venceEn: -d };
 }
 export const textoEstado = (e) => e.estado === ESTADOS_FACT.VENCIDA ? `Vencida hace ${e.diasVencida} día${e.diasVencida === 1 ? "" : "s"}${e.parcial ? " (con abono)" : ""}`
   : e.venceEn === 0 ? `${e.estado} · vence hoy` : e.venceEn !== null && e.venceEn !== undefined && e.venceEn <= 7 ? `${e.estado} · vence en ${e.venceEn} día${e.venceEn === 1 ? "" : "s"}` : e.estado;
@@ -103,8 +108,13 @@ export function facturasDesdeEstadosPago(cc, cot = null) {
 }
 export const nombreEP = (f) => (f.numeroEP ? `EP ${f.numeroEP} · ${f.estadoPago}` : f.estadoPago || "Factura");
 
+// Facturas del histórico (origen "Histórico", cargadas desde el Excel): el centro de costo es opcional y se puede
+// asignar después; la identifica el cliente.
+export const esHistorica = (f) => f?.origen === "Histórico";
+export const centroTxt = (f) => f.centro || "Sin centro";
 export function validarFactura(f, todas = [], hoy = hoyISO()) {
-  if (!f.centroId) throw new Error("Elige el centro de costo.");
+  if (!f.centroId && !(esHistorica(f) && String(f.cliente || "").trim())) throw new Error("Elige el centro de costo.");
+  if (f.retencion !== undefined && f.retencion !== "" && !(Number(f.retencion) >= 0 && Number(f.retencion) <= Number(f.total || 0))) throw new Error("La retención debe estar entre cero y el total de la factura.");
   if (!String(f.estadoPago || "").trim()) throw new Error("Falta el nombre del estado de pago.");
   if (f.folio || f.fechaEmision) {
     if (!/^\d+$/.test(String(f.folio || "").trim())) throw new Error("El folio de la factura es un número.");
@@ -113,7 +123,7 @@ export function validarFactura(f, todas = [], hoy = hoyISO()) {
     if (!(Number(f.neto) > 0)) throw new Error("El monto neto en pesos debe ser mayor que cero.");
     if (!(Number(f.plazoDias) >= 0)) throw new Error("El plazo de pago es un número de días.");
     const otra = todas.find((x) => x.id !== f.id && !x.anulada && String(x.folio || "") === String(f.folio).trim());
-    if (otra) throw new Error(`La factura N° ${f.folio} ya está registrada (${otra.centro}, ${nombreEP(otra)}).`);
+    if (otra) throw new Error(`La factura N° ${f.folio} ya está registrada (${centroTxt(otra)}, ${nombreEP(otra)}).`);
   }
   return { ...f, folio: String(f.folio || "").trim(), estadoPago: String(f.estadoPago).trim() };
 }
@@ -125,8 +135,8 @@ export function validarPago(p, f, pagos = [], hoy = hoyISO()) {
   if (p.fecha > hoy) throw new Error("La fecha del pago no puede ser futura.");
   const monto = r0(p.monto);
   if (!(monto > 0)) throw new Error("El monto debe ser mayor que cero.");
-  const saldo = estadoFactura(f, pagos.filter((x) => x.id !== p.id), hoy).saldo;
-  if (monto > saldo) throw new Error(`El pago (${fmtCLP(monto)}) es mayor que el saldo de la factura (${fmtCLP(saldo)}).`);
+  const e = estadoFactura(f, pagos.filter((x) => x.id !== p.id), hoy), saldo = e.saldo + e.retencion;
+  if (monto > saldo) throw new Error(`El pago (${fmtCLP(monto)}) es mayor que el saldo de la factura (${fmtCLP(saldo)}${e.retencion ? `, contando la retención del mandante` : ""}).`);
   if (!p.verificado) throw new Error("Marca que verificaste el abono en el banco.");
   return { ...p, monto, referencia: String(p.referencia || "").trim(), medio: p.medio || "Transferencia" };
 }
@@ -134,10 +144,13 @@ export function validarPago(p, f, pagos = [], hoy = hoyISO()) {
 // ---------- resúmenes ----------
 // Cobranza general: lo que falta cobrar, lo vencido por antigüedad y lo cobrado en los últimos 30 días.
 export function resumenCobranza(facturas = [], pagos = [], hoy = hoyISO()) {
-  const out = { porCobrar: 0, vencido: 0, nVencidas: 0, nPorCobrar: 0, cobrado30: 0, nPorEmitir: 0, porEmitir: {}, aging: { alDia: 0, d30: 0, d60: 0, d90: 0, mas90: 0 } };
+  const out = { porCobrar: 0, vencido: 0, nVencidas: 0, nPorCobrar: 0, cobrado30: 0, nPorEmitir: 0, porEmitir: {}, retenciones: 0, nRetenciones: 0, porRevisar: 0,
+    aging: { alDia: 0, d30: 0, d60: 0, d90: 0, mas90: 0 } };
   for (const f of facturas) {
     const e = estadoFactura(f, pagos, hoy);
     if (e.estado === ESTADOS_FACT.POR_EMITIR) { out.nPorEmitir++; out.porEmitir[f.moneda] = redondear((out.porEmitir[f.moneda] || 0) + (Number(f.netoCentro) || 0)); continue; }
+    if (e.retencion) { out.retenciones += e.retencion; out.nRetenciones++; }
+    if (f.porRevisar && e.saldo) out.porRevisar++;
     if (!e.saldo) continue;
     out.porCobrar += e.saldo; out.nPorCobrar++;
     if (e.estado === ESTADOS_FACT.VENCIDA) {
@@ -155,15 +168,57 @@ export function resumenCobranza(facturas = [], pagos = [], hoy = hoyISO()) {
 //   gastadoCLP: lo gastado en pesos (resumenCentro de /centros-costo/), para la caja del proyecto.
 export function resumenCentroFin(cc, facturas = [], pagos = [], { hoy = hoyISO(), gastadoCLP = 0 } = {}) {
   const propias = facturas.filter((f) => f.centroId === cc.id && !f.anulada);
-  let facturado = 0, cobrado = 0, saldo = 0, vencido = 0, pctFacturado = 0, porEmitir = 0;
+  let facturado = 0, cobrado = 0, saldo = 0, vencido = 0, pctFacturado = 0, porEmitir = 0, retencion = 0;
   for (const f of propias) {
     const e = estadoFactura(f, pagos, hoy);
     if (e.estado === ESTADOS_FACT.POR_EMITIR) { porEmitir++; continue; }
-    facturado += r0(f.total); cobrado += e.pagado; saldo += e.saldo; pctFacturado += Number(f.porcentaje) || 0;
+    facturado += r0(f.total); cobrado += e.pagado; saldo += e.saldo + e.retencion; retencion += e.retencion; pctFacturado += Number(f.porcentaje) || 0;
     if (e.estado === ESTADOS_FACT.VENCIDA) vencido += e.saldo;
   }
-  return { n: propias.length, porEmitir, facturado, cobrado, saldo, vencido, pctFacturado: Math.min(100, pctFacturado),
+  return { n: propias.length, porEmitir, facturado, cobrado, saldo, vencido, retencion, pctFacturado: Math.min(100, pctFacturado),
     pctPorFacturar: Math.max(0, 100 - pctFacturado), caja: cobrado - r0(gastadoCLP) };
+}
+
+// Deuda por cliente (como la tabla del dashboard del Excel): facturado, cobrado, por cobrar al día, vencido y
+// retenciones de las facturas emitidas, ordenado por deuda.
+export function deudaPorCliente(facturas = [], pagos = [], hoy = hoyISO()) {
+  const m = {};
+  for (const f of facturas) {
+    const e = estadoFactura(f, pagos, hoy);
+    if ([ESTADOS_FACT.POR_EMITIR, ESTADOS_FACT.ANULADA].includes(e.estado)) continue;
+    const k = String(f.cliente || "Sin cliente").trim();
+    const c = (m[k] ||= { cliente: k, n: 0, facturado: 0, cobrado: 0, alDia: 0, vencido: 0, retencion: 0, nVencidas: 0 });
+    c.n++; c.facturado += r0(f.total); c.cobrado += e.pagado; c.retencion += e.retencion;
+    if (e.estado === ESTADOS_FACT.VENCIDA) { c.vencido += e.saldo; c.nVencidas++; } else c.alDia += e.saldo;
+  }
+  return Object.values(m).map((c) => ({ ...c, deuda: c.alDia + c.vencido })).sort((a, b) => b.deuda - a.deuda || b.facturado - a.facturado);
+}
+// Facturado (total con IVA, por fecha de emisión) en los últimos `meses` meses, hasta el mes de hoy.
+//   → [{ mes: "2026-12", total, n }]
+export function facturadoPorMes(facturas = [], hoy = hoyISO(), meses = 12) {
+  const [y, mo] = hoy.split("-").map(Number), out = [];
+  for (let i = meses - 1; i >= 0; i--) { const d = new Date(y, mo - 1 - i, 1); out.push({ mes: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, total: 0, n: 0 }); }
+  const idx = Object.fromEntries(out.map((x, i) => [x.mes, i]));
+  for (const f of facturas) {
+    if (f.anulada || !emitida(f)) continue;
+    const i = idx[String(f.fechaEmision).slice(0, 7)]; if (i === undefined) continue;
+    out[i].total += r0(f.total); out[i].n++;
+  }
+  return out;
+}
+// Días promedio de cobro: desde la emisión hasta el pago que dejó la factura sin saldo exigible, de las facturas
+// pagadas en los últimos `dias` días. → { promedio, n } (promedio null sin datos)
+export function diasCobro(facturas = [], pagos = [], hoy = hoyISO(), dias = 365) {
+  const desde = sumarDias(hoy, -dias), lista = [];
+  for (const f of facturas) {
+    if (f.anulada || !emitida(f)) continue;
+    const ps = pagos.filter((p) => p.facturaId === f.id).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+    let acum = 0, fecha = "";
+    const meta = r0(f.total) - retencionDe(f);
+    for (const p of ps) { acum += Number(p.monto) || 0; if (acum >= meta) { fecha = p.fecha; break; } }
+    if (fecha && fecha > desde && fecha <= hoy && fecha >= f.fechaEmision) lista.push(diasEntre(f.fechaEmision, fecha));
+  }
+  return { n: lista.length, promedio: lista.length ? Math.round(lista.reduce((s, x) => s + x, 0) / lista.length) : null };
 }
 
 // ---------- avisos ----------
@@ -181,9 +236,9 @@ export function pendientes(facturas = [], pagos = [], cots = [], conf = {}, hoy 
   for (const f of facturas) {
     const e = estadoFactura(f, pagos, hoy);
     if (e.estado === ESTADOS_FACT.VENCIDA) out.push({ tipo: "factura", nivel: "vencida", dias: e.diasVencida, fecha: e.vence, monto: e.saldo, moneda: "CLP", ref: f,
-      titulo: `Factura ${f.folio} vencida hace ${e.diasVencida} día${e.diasVencida === 1 ? "" : "s"}`, detalle: `${f.centro} · ${f.cliente} · ${nombreEP(f)}` });
+      titulo: `Factura ${f.folio} vencida hace ${e.diasVencida} día${e.diasVencida === 1 ? "" : "s"}`, detalle: `${centroTxt(f)} · ${f.cliente} · ${nombreEP(f)}` });
     else if (e.venceEn !== null && e.venceEn !== undefined && e.venceEn <= antes) out.push({ tipo: "factura", nivel: "proxima", dias: e.venceEn, fecha: e.vence, monto: e.saldo, moneda: "CLP", ref: f,
-      titulo: e.venceEn === 0 ? `Factura ${f.folio} vence hoy` : `Factura ${f.folio} vence en ${e.venceEn} día${e.venceEn === 1 ? "" : "s"}`, detalle: `${f.centro} · ${f.cliente} · ${nombreEP(f)}` });
+      titulo: e.venceEn === 0 ? `Factura ${f.folio} vence hoy` : `Factura ${f.folio} vence en ${e.venceEn} día${e.venceEn === 1 ? "" : "s"}`, detalle: `${centroTxt(f)} · ${f.cliente} · ${nombreEP(f)}` });
   }
   for (const c of cots) {
     if (!COT_ABIERTAS.includes(c.estado) || !c.fechaEmision) continue;
@@ -228,7 +283,7 @@ export function correoResumen(avisos, { hoy = hoyISO(), url = "https://documento
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
 const S = (v) => (v === null || v === undefined ? "" : String(v));
 export const COLS_FACTURAS = ["CentroId", "Centro", "Cliente", "EstadoPago", "Porcentaje", "Folio", "FechaEmision", "PlazoDias", "FechaVencimiento", "Moneda",
-  "NetoCentro", "Neto", "IVA", "Total", "Pagado", "Saldo", "Estado", "PDF", "JefeProyecto", { name: "Datos", multi: true }];
+  "NetoCentro", "Neto", "IVA", "Total", "Pagado", "Saldo", "Estado", "PDF", "JefeProyecto", "Origen", "OC", "Retencion", { name: "Datos", multi: true }];
 export const COLS_PAGOS = ["FacturaId", "Factura", "CentroId", "Centro", "Fecha", "Monto", "Medio", "Referencia", "Comprobante", "ConfirmadoPor", { name: "Datos", multi: true }];
 export const COLS_CONFIG = ["Destinatarios", "Acceso", "DiasAntes", "RepetirCadaDias", "AvisarFacturas", "AvisarCotizaciones", "CopiarJefe", { name: "Datos", multi: true }];
 
@@ -236,16 +291,16 @@ export const COLS_CONFIG = ["Destinatarios", "Acceso", "DiasAntes", "RepetirCada
 export function facturaACampos(f, pagos = [], hoy = hoyISO()) {
   const { id, creado, estadoGuardado, ...datos } = f;
   const e = estadoFactura(f, pagos, hoy);
-  return { Title: `${f.centro} · ${nombreEP(f)}`, CentroId: S(f.centroId), Centro: S(f.centro), Cliente: S(f.cliente), EstadoPago: nombreEP(f), Porcentaje: S(f.porcentaje),
+  return { Title: `${f.centro || f.cliente || "Factura"} · ${nombreEP(f)}`, CentroId: S(f.centroId), Centro: S(f.centro), Cliente: S(f.cliente), EstadoPago: nombreEP(f), Porcentaje: S(f.porcentaje),
     Folio: S(f.folio), FechaEmision: S(f.fechaEmision), PlazoDias: S(f.plazoDias), FechaVencimiento: emitida(f) ? e.vence : "", Moneda: S(f.moneda),
     NetoCentro: S(f.netoCentro), Neto: S(f.neto), IVA: S(f.iva), Total: S(f.total), Pagado: S(e.pagado), Saldo: S(e.saldo), Estado: e.estado,
-    PDF: f.pdf?.url || "", JefeProyecto: S(f.jefe), Datos: JSON.stringify(datos) };
+    PDF: f.pdf?.url || "", JefeProyecto: S(f.jefe), Origen: S(f.origen || "App"), OC: S(f.oc), Retencion: S(e.retencion), Datos: JSON.stringify(datos) };
 }
 const facturaDeItem = (it) => { const f = it.fields || {};
   return { ...parse(f.Datos, {}), id: it.id, estadoGuardado: f.Estado || "", creado: it.createdDateTime || "" }; };
 export function pagoACampos(p) {
   const { id, creado, ...datos } = p;
-  return { Title: `${p.centro} · factura ${p.folio} · ${p.fecha}`, FacturaId: S(p.facturaId), Factura: S(p.folio), CentroId: S(p.centroId), Centro: S(p.centro), Fecha: S(p.fecha),
+  return { Title: `${p.centro || "Sin centro"} · factura ${p.folio} · ${p.fecha}`, FacturaId: S(p.facturaId), Factura: S(p.folio), CentroId: S(p.centroId), Centro: S(p.centro), Fecha: S(p.fecha),
     Monto: S(p.monto), Medio: S(p.medio), Referencia: S(p.referencia), Comprobante: p.comprobante?.url || "", ConfirmadoPor: S(p.confirmadoPor), Datos: JSON.stringify(datos) };
 }
 const pagoDeItem = (it) => { const f = it.fields || {}; return { ...parse(f.Datos, {}), id: it.id, creado: it.createdDateTime || "" }; };
