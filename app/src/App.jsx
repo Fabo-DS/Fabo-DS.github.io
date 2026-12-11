@@ -536,7 +536,7 @@ function saludo(hora = new Date().getHours()) {
 // Si no se puede leer (sin señal, sesión caducada) se usa lo último que se supo en este equipo para esa
 // cuenta; si nunca se supo, sólo se muestra Gestión documental. Cada aplicación vuelve a revisar al abrirse.
 const CLAVE_ACCESO = "portal.acceso";
-const SIN_ACCESO = { admin: false, centros: false, clientes: false, cotizaciones: false, finanzas: false };
+const SIN_ACCESO = { admin: false, centros: false, clientes: false, proveedores: false, cotizaciones: false, finanzas: false };
 
 function accesoGuardado(correo) {
   try {
@@ -549,7 +549,7 @@ function accesoGuardado(correo) {
 
 function useAcceso() {
   const { instance } = useMsal();
-  const [acceso, setAcceso] = useState({ admin: null, centros: null, clientes: null, cotizaciones: null, finanzas: null });
+  const [acceso, setAcceso] = useState({ admin: null, centros: null, clientes: null, proveedores: null, cotizaciones: null, finanzas: null });
   useEffect(() => {
     let vigente = true;
     const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
@@ -574,7 +574,7 @@ function useAcceso() {
         const admin = user?.role === ROLES.ADMIN;
         const centros = puedeCentrosCosto(user);
         // Mismo criterio que Centros de costo (jefes y administradores); el respaldo cubre un roles.js antiguo en caché.
-        const clientes = (puedeCartera || puedeCentrosCosto)(user);
+        const proveedores = (puedeCartera || puedeCentrosCosto)(user);
         let cotizaciones = admin;
         if (!admin) {
           try {
@@ -585,6 +585,9 @@ function useAcceso() {
             cotizaciones = false; // sin lista o sin permiso en el sitio: no puede cotizar
           }
         }
+        // Cartera de clientes: jefes y administradores, y también los ingenieros con acceso a Cotizaciones
+        // (pedido de Fabian, 2026-12-11), que ahí agregan clientes y contactos.
+        const clientes = proveedores || (cotizaciones && user?.role === ROLES.INGENIERO);
         // Finanzas: administradores y quienes estén en el acceso de la lista ConfigFinanzas (sitio de administración).
         let finanzas = admin;
         if (!admin) {
@@ -596,7 +599,7 @@ function useAcceso() {
             finanzas = false; // sin lista o sin permiso en el sitio de administración
           }
         }
-        const nuevo = { admin, centros, clientes, cotizaciones, finanzas };
+        const nuevo = { admin, centros, clientes, proveedores, cotizaciones, finanzas };
         try {
           localStorage.setItem(CLAVE_ACCESO, JSON.stringify({ correo, acceso: nuevo }));
         } catch {}

@@ -9,7 +9,8 @@
  *   icono        nombre de un icono de ICONOS_APP (mismo trazo que /compartido/iconos.js)
  *   soloAdmin    true = sólo la ven los administradores (rol de /sharepoint/roles.js)
  *   requiere     acceso que hace falta para verla ("centros" = jefe de proyecto o administrador;
- *                "clientes" = jefe de proyecto o administrador (carteras de clientes y de proveedores);
+ *                "clientes" = jefe de proyecto, administrador o ingeniero con acceso a Cotizaciones;
+ *                "proveedores" = jefe de proyecto o administrador;
  *                "cotizaciones" = asignado en Gestión de usuarios;
  *                "finanzas" = administrador o en el acceso de Finanzas, lista ConfigFinanzas)
  *   etiqueta     texto pequeño opcional junto al título (p. ej. "Administración")
@@ -43,7 +44,7 @@ export const APLICACIONES = [
     descripcion: "Proveedores con sus contactos y el historial de materiales comprados.",
     href: "/proveedores/",
     icono: "proveedores",
-    requiere: "clientes",
+    requiere: "proveedores",
   },
   {
     id: "cotizaciones",

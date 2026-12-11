@@ -9,6 +9,9 @@ test("acceso: jefes y administradores ven y editan; sólo el administrador elimi
   assert.deepEqual(permisosCartera({ role: "Jefe de proyecto" }), { ver: true, editar: true, crear: true, eliminar: false });
   assert.deepEqual(permisosCartera({ role: "Administrador" }), { ver: true, editar: true, crear: true, eliminar: true });
   assert.equal(permisosCartera({ role: "Ingeniero" }).ver, false);
+  // Ingeniero con acceso a Cotizaciones: agrega y edita, no elimina (pedido de Fabian, 2026-12-11).
+  assert.deepEqual(permisosCartera({ role: "Ingeniero" }, { cotizaciones: true }), { ver: true, editar: true, crear: true, eliminar: false });
+  assert.equal(permisosCartera({ role: "Visita" }, { cotizaciones: true }).ver, false);
   assert.equal(permisosCartera({ role: "Visita" }).ver, false);
   assert.equal(permisosCartera(null).ver, false);
 });

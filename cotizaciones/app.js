@@ -271,7 +271,7 @@ function vistaClientes() {
   }).join("");
   return `
     <div class="bar"><p class="muted">${state.perm.clientes === null ? "Clientes con su logo, datos y contactos. Las iniciales son las mismas del código de documentos." : "Tus clientes asignados. Para trabajar con otro cliente, pide que te lo asignen en Gestión de usuarios."}
-        ${state.perm.admin || state.perm.jefe ? `Son los de la <a href="/clientes/">Cartera de clientes</a>, la misma lista para toda la plataforma.` : ""}</p>
+        ${state.perm.admin || state.perm.jefe ? `Son los de la <a href="/clientes/">Cartera de clientes</a>, la misma lista para toda la plataforma.` : `Para agregar un cliente o un contacto, entra a la <a href="/clientes/">Cartera de clientes</a>.`}</p>
       ${state.perm.clientesNuevos ? `<button class="btn primary" type="button" id="btnNuevoCliente">${ic("plus")} Nuevo cliente</button>` : ""}</div>
     <div class="ccards">${cards || '<p class="empty">Aún no hay clientes.</p>'}</div>`;
 }
