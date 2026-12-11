@@ -54,7 +54,9 @@ Entrar a <https://make.powerautomate.com> > **Crear** > **Flujo de nube programa
    - `Repetir`: `int(first(outputs('Config')?['body/value'])?['RepetirCadaDias'])`
 
 4. **SharePoint > Obtener elementos**, renombrada `Facturas`: sitio Administracion, lista `FacturasCC`.
-   Consulta de filtro: `Estado ne 'Pagada' and Estado ne 'Anulada' and Estado ne 'Por emitir'`.
+   Consulta de filtro: `Estado ne 'Pagada' and Estado ne 'Anulada' and Estado ne 'Por emitir' and Avisar ne 'No'`.
+   (`Avisar = No` son las facturas «por revisar» del histórico: vencidas antes de 2026 cuyo pago se está buscando.
+   Si el flujo ya existía, agrega esa condición.)
    En Configuración de la acción, activar **Paginación** con umbral 5000.
 
 5. **Operación de datos > Filtrar matriz**, renombrada `Vencidas`. Desde: `outputs('Facturas')?['body/value']`.

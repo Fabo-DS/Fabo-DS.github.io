@@ -8,7 +8,7 @@
   <!-- Mismos estilos base que Cotizaciones y Centros de costo, más los propios de esta app -->
   <link rel="stylesheet" href="/cotizaciones/styles.css?v=5">
   <link rel="stylesheet" href="/centros-costo/styles.css?v=2">
-  <link rel="stylesheet" href="styles.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=2">
   <script src="/config/tema.js"></script>
   <script src="/compartido/iconos.js"></script>
   <script src="/compartido/app-nativa.js"></script>
@@ -46,6 +46,7 @@
       <a href="#/resumen" data-tab="resumen">Resumen</a>
       <a href="#/facturas" data-tab="facturas">Facturas</a>
       <a href="#/avisos" data-tab="avisos">Avisos y acceso</a>
+      <a href="#/importar" data-tab="importar">Importar histórico</a>
     </nav>
 
     <div id="setup" class="setup" hidden></div>
@@ -81,7 +82,19 @@
     </form>
   </dialog>
 
+  <!-- Asignar centros de costo a facturas del histórico -->
+  <dialog id="dlgAsignar" class="dlg wide" aria-labelledby="dlgAsignarT">
+    <form id="formAsignar" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgAsignarT">Asignar centros de costo</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="asignarBody"></div>
+      <div class="dlg-foot"><span class="note" id="asignarMsg" role="status"></span><span class="grow"></span>
+        <button type="button" class="btn" data-close>Cerrar</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" hidden></div>
-  <script type="module" src="app.js?v=2"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

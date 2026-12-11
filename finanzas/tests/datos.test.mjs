@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ESTADOS_FACT, vencimientoFactura, montosFactura, estadoFactura, facturasDesdeEstadosPago, validarFactura, validarPago, resumenCobranza,
-  resumenCentroFin, tocaAviso, avisosDelDia, pendientes, correoResumen, puedeFinanzas, normalizarCorreos, facturaACampos, configACampos,
+  resumenCentroFin, tocaAviso, avisosDelDia, pendientes, correoResumen, puedeFinanzas, puedeConfigurarAcceso, normalizarCorreos, facturaACampos, configACampos,
   CONFIG_VACIA, nombreEP, rutaArchivoFin,
 } from "../datos.js";
 import { datosDemo } from "../demo.js";
@@ -117,9 +117,12 @@ test("avisosDelDia y pendientes: facturas vencidas, por vencer y ofertas con la 
   assert.match(c.html, /miércoles, 2 de diciembre de 2026|miércoles 2 de diciembre de 2026/);
 });
 
-test("puedeFinanzas: administradores y quienes estén en el acceso de finanzas", () => {
+test("puedeFinanzas: sólo quienes estén en el acceso; sin lista, los administradores (para configurarla)", () => {
   const conf = { acceso: ["Finanzas@Absolute.cl"] };
   assert.equal(puedeFinanzas({ email: "x@y.cl", role: "Administrador" }, {}), true);
+  assert.equal(puedeFinanzas({ email: "x@y.cl", role: "Administrador" }, conf), false);
+  assert.equal(puedeConfigurarAcceso({ email: "finanzas@absolute.cl", role: "Administrador" }, conf), true);
+  assert.equal(puedeConfigurarAcceso({ email: "finanzas@absolute.cl", role: "Visita" }, conf), false);
   assert.equal(puedeFinanzas({ email: "finanzas@absolute.cl", role: "Visita" }, conf), true);
   assert.equal(puedeFinanzas({ email: "otro@absolute.cl", role: "Jefe de proyecto" }, conf), false);
   assert.equal(puedeFinanzas(null, conf), false);
@@ -148,4 +151,45 @@ test("demo: facturas de todos los estados y algo que avisar hoy", () => {
   const estados = new Set(D.facturas.map((f) => estadoFactura(f, D.pagos, hoy).estado));
   for (const e of [ESTADOS_FACT.PAGADA, ESTADOS_FACT.VENCIDA, ESTADOS_FACT.EMITIDA, ESTADOS_FACT.POR_EMITIR]) assert.ok(estados.has(e), e);
   assert.ok(avisosDelDia(D.facturas, D.pagos, D.cotizaciones, D.config, hoy).length >= 2);
+});
+
+test("retención del mandante: no vence con la factura, queda por cobrar y se cobra como un pago más", async () => {
+  const { deudaPorCliente, validarPago: vp } = await import("../datos.js");
+  const f = emit({ retencion: 500000 });
+  const e = estadoFactura(f, [pago(11400000)], hoy);
+  assert.equal(e.estado, ESTADOS_FACT.PAGADA); assert.equal(e.saldo, 0); assert.equal(e.retencion, 500000);
+  // Sin pagos: vencida por lo exigible (total − retención); la retención aparte.
+  const v = estadoFactura(f, [], hoy);
+  assert.equal(v.estado, ESTADOS_FACT.VENCIDA); assert.equal(v.saldo, 11400000); assert.equal(v.retencion, 500000);
+  // La devolución de la retención se registra como pago y la deja en cero.
+  assert.equal(vp({ fecha: hoy, monto: 500000, verificado: true }, f, [pago(11400000)], hoy).monto, 500000);
+  assert.equal(estadoFactura(f, [pago(11400000), pago(500000, hoy)], hoy).retencion, 0);
+  assert.throws(() => vp({ fecha: hoy, monto: 500001, verificado: true }, f, [pago(11400000)], hoy), /mayor que el saldo/);
+  const r = resumenCobranza([f], [pago(11400000)], hoy);
+  assert.equal(r.retenciones, 500000); assert.equal(r.porCobrar, 0);
+  assert.deepEqual(deudaPorCliente([f], [pago(11400000)], hoy).map((c) => [c.cliente, c.deuda, c.retencion]), [["Aguas del Valle", 0, 500000]]);
+  assert.throws(() => validarFactura({ ...f, retencion: 99999999 }, [], hoy), /retención/);
+});
+
+test("deuda por cliente, facturado por mes y días de cobro (lo que mostraba el dashboard del Excel)", async () => {
+  const { deudaPorCliente, facturadoPorMes, diasCobro } = await import("../datos.js");
+  const fs = [emit(), emit({ id: "f2", folio: "1202", cliente: "Minera Sur", fechaEmision: "2026-11-25", fechaVencimiento: "2026-12-25", total: 1190000 }),
+    emit({ id: "f3", folio: "1203", cliente: "Minera Sur", fechaEmision: "2026-09-01", fechaVencimiento: "2026-10-01", total: 2380000 }), { id: "f4", estadoPago: "EP 9" }];
+  const ps = [pago(2380000, "2026-10-11", "f3")];
+  const d = deudaPorCliente(fs, ps, hoy);
+  assert.deepEqual(d.map((c) => [c.cliente, c.alDia, c.vencido, c.facturado]), [["Aguas del Valle", 0, 11900000, 11900000], ["Minera Sur", 1190000, 0, 3570000]]);
+  const m = facturadoPorMes(fs, hoy, 4);
+  assert.deepEqual(m.map((x) => [x.mes, x.total]), [["2026-09", 2380000], ["2026-10", 11900000], ["2026-11", 1190000], ["2026-12", 0]]);
+  assert.deepEqual(diasCobro(fs, ps, hoy), { n: 1, promedio: 40 });
+});
+
+test("facturas del histórico: sin centro, con cliente; columnas Origen, OC y Retencion para el flujo", () => {
+  const h = { origen: "Histórico", centroId: "", centro: "", cliente: "Minera Sur", estadoPago: "Mantención", folio: "77", fechaEmision: "2025-01-10", plazoDias: 30,
+    neto: 1000000, iva: 190000, total: 1190000, oc: "PC-1", retencion: 50000 };
+  const c = facturaACampos(h, [], hoy);
+  assert.equal(c.Origen, "Histórico"); assert.equal(c.OC, "PC-1"); assert.equal(c.Retencion, "50000"); assert.equal(c.Saldo, "1140000");
+  assert.match(c.Title, /^Minera Sur/);
+  assert.equal(facturaACampos(emit(), [], hoy).Origen, "App");
+  const p = pendientes([{ ...h, id: "h1" }], [], [], {}, hoy);
+  assert.match(p[0].detalle, /^Sin centro · Minera Sur/);
 });

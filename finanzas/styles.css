@@ -65,3 +65,33 @@ table.facturas td.c-tit { white-space: nowrap; }
 table.facturas td.c-cc a { color: inherit; text-decoration: none; white-space: nowrap; }
 table.facturas td.c-cc a:hover { text-decoration: underline; }
 #facturaBody input[type=file], #pagoBody input[type=file] { min-width: 0; width: 100%; }
+
+/* histórico (carga desde el Excel) */
+.ftag { display: inline-block; padding: 0 7px; border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line-2); white-space: nowrap; vertical-align: 1px; }
+.ftag.revisar { color: var(--rev); background: var(--rev-bg); border-color: transparent; }
+table.facturas td.c-tit .sub, table.facturas td.num .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
+table.deuda td .muted { display: block; font-size: 12px; }
+table.deuda td.num, table.cuadre td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.imp-form input { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; width: 100%; min-width: 0; }
+.imp-form label { display: grid; gap: 6px; font-weight: 500; font-size: 13.5px; }
+table.imp-cli td .muted { display: block; font-size: 12px; }
+table.imp-cli select { width: 100%; min-width: 180px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+table.imp-filas td { vertical-align: top; }
+table.imp-filas td .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+table.imp-filas input[type=date] { padding: 5px 6px; border: 1px solid var(--rev); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.imp-prob { margin: 0; padding-left: 16px; font-size: 12.5px; max-width: 460px; }
+.imp-prob li.error { color: var(--rej); }
+.imp-prob li.aviso { color: var(--text); }
+.card-head .seg { max-width: 100%; overflow-x: auto; }
+.wf.cuadre .row > span:last-child { text-align: right; white-space: nowrap; }
+.wf.cuadre .sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+.wf.cuadre .sub.pos { color: var(--ok); } .wf.cuadre .sub.neg { color: var(--rej); }
+.aging.meses .ag-row { grid-template-columns: 70px minmax(0, 1fr) 130px; }
+table.asignar td .sub, table.imp-filas td .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+table.imp-filas select { max-width: 220px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+#asignarBody select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+#asignarBody .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#asignarBody .search { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+#asignarBody .search input { flex: 1; border: 0; background: transparent; padding: 9px 0; font: inherit; color: var(--text); outline: none; min-width: 0; }
+table.imp-filas input[type=date], table.imp-filas select { max-width: 100%; min-width: 0; box-sizing: border-box; }
+@media (max-width: 720px) { table.imp-filas td { min-width: 0; overflow-wrap: anywhere; } table.imp-filas input[type=date] { width: 100%; } }

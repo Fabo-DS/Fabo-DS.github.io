@@ -14,7 +14,8 @@
 //       Cotizaciones        listas y carpeta Ofertas del sitio Cotizaciones → equipo de Cotizaciones
 //       Centros de costo    CentrosCosto, GastosCC y la carpeta "Centros de costo" → todos los registrados
 //       Finanzas            FacturasCC, PagosCC, ConfigFinanzas y las carpetas de facturas y pagos de cada centro
-//                           → administradores y quienes estén en el acceso de Finanzas
+//                           → SÓLO quienes estén en el acceso de Finanzas (Ignacio, 2026-12-11: ni los demás
+//                             administradores); el grupo de administradores no recibe permiso (soloMiembros)
 //     SharePoint da a esas personas "acceso limitado" al sitio, que sólo sirve para llegar a lo suyo.
 //   Los administradores de la plataforma tienen Editar en todo; los propietarios de cada sitio, Control total.
 //
@@ -111,8 +112,8 @@ export function definirApps({
       carpetas: [{ ruta: carpetaCentros, nivel: "Colaborar" }],
     },
     {
-      id: "finanzas", nombre: "Finanzas", miembros: "finanzas",
-      texto: "Facturas, pagos y avisos. Las carpetas de facturas y pagos de cada centro de costo quedan sólo para finanzas.",
+      id: "finanzas", nombre: "Finanzas", miembros: "finanzas", soloMiembros: true,
+      texto: "Facturas, pagos y avisos. Sólo las personas del acceso de Finanzas (ni los demás administradores). Las carpetas de facturas y pagos de cada centro de costo quedan sólo para ellas.",
       host, sitio: admin.sitio,
       grupos: { usuarios: "Finanzas Usuarios", administradores: g.administradores },
       listas: [
@@ -144,13 +145,15 @@ export function miembrosApp(app, { users = [], equipoCot = [], accesoFin = [], a
     usuarios = (accesoFin || []).map(normEmail).filter(Boolean);
   } else usuarios = base.usuarios;
   // Los administradores tienen su propio grupo (Editar); en "todos" ya vienen incluidos y no molesta.
-  usuarios = [...new Set(usuarios)].filter((e) => app.miembros === "todos" || !admins.has(e)).sort();
+  // En una app soloMiembros (Finanzas) el grupo de administradores no tiene permiso: los administradores que estén en
+  // el acceso van en el grupo de usuarios.
+  usuarios = [...new Set(usuarios)].filter((e) => app.miembros === "todos" || app.soloMiembros || !admins.has(e)).sort();
   return { usuarios, administradores: [...admins].sort() };
 }
 
 // Qué recibe cada lista o carpeta: [{ tipo: "lista"|"carpeta", nombre, asignaciones: { grupo: nivel } }].
 export function planApp(app) {
-  const a = (nivel) => ({ [app.grupos.usuarios]: nivel, [app.grupos.administradores]: "Editar" });
+  const a = (nivel) => ({ [app.grupos.usuarios]: nivel, ...(app.soloMiembros ? {} : { [app.grupos.administradores]: "Editar" }) });
   return [
     // "otros": grupos de otra aplicación del mismo sitio que también necesitan la lista (p. ej. Cotizaciones lee Clientes).
     ...app.listas.map((l) => ({ tipo: "lista", nombre: l.nombre, asignaciones: { ...(l.otros || {}), ...a(l.nivel) } })),
@@ -211,7 +214,7 @@ export class AccesoSharePoint {
       catch (e) { if (e.status === 404) continue; throw e; }
       for (const h of (hijos.value || []).filter((x) => x.folder && s.nombres.some((n) => n.toLowerCase() === x.name.toLowerCase()))) {
         out.push({ tipo: "carpeta", nombre: `${s.base}/${cc.name}/${h.name}`,
-          asignaciones: { [app.grupos.usuarios]: s.nivel, [app.grupos.administradores]: "Editar" } });
+          asignaciones: { [app.grupos.usuarios]: s.nivel, ...(app.soloMiembros ? {} : { [app.grupos.administradores]: "Editar" }) } });
       }
     }
     return out;
