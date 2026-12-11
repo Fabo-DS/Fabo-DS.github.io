@@ -58,8 +58,11 @@ const equipoOpts = () => {
   for (const u of state.usuarios) if (u.rol === ROLES.ADMIN && !out.has(u.correo)) out.set(u.correo, u.nombre);
   return [...out].sort((a, b) => a[1].localeCompare(b[1], "es"));
 };
-const misClientes = () => clientesVisibles(state.perm, state.clientes);
-// Clientes para el selector de una cotización: los asignados más el que ya tiene (p. ej. una propia de otro cliente).
+// Clientes con los que se puede cotizar: toda la Cartera de clientes (pedido de Fabian, 2026-12-11; antes un ingeniero
+// sólo veía los clientes asignados en Gestión de usuarios). Los asignados siguen decidiendo qué cotizaciones de
+// otras personas ve (puedeVer). Admin y jefes ven además los clientes que sólo vienen de los proyectos (sin id).
+const misClientes = () => (state.perm.clientes === null ? state.clientes : state.clientes.filter((c) => c.id));
+// Clientes para el selector de una cotización: los de la cartera más el que ya tiene.
 const clientesPara = (d) => state.clientes.filter((c) => c.id && (c.id === d.clienteId || misClientes().includes(c)));
 
 // ---------- navegación ----------
@@ -270,7 +273,7 @@ function vistaClientes() {
     </button>`;
   }).join("");
   return `
-    <div class="bar"><p class="muted">${state.perm.clientes === null ? "Clientes con su logo, datos y contactos. Las iniciales son las mismas del código de documentos." : "Tus clientes asignados. Para trabajar con otro cliente, pide que te lo asignen en Gestión de usuarios."}
+    <div class="bar"><p class="muted">Clientes con su logo, datos y contactos. Las iniciales son las mismas del código de documentos.
         ${state.perm.admin || state.perm.jefe ? `Son los de la <a href="/clientes/">Cartera de clientes</a>, la misma lista para toda la plataforma.` : `Para agregar un cliente o un contacto, entra a la <a href="/clientes/">Cartera de clientes</a>.`}</p>
       ${state.perm.clientesNuevos ? `<button class="btn primary" type="button" id="btnNuevoCliente">${ic("plus")} Nuevo cliente</button>` : ""}</div>
     <div class="ccards">${cards || '<p class="empty">Aún no hay clientes.</p>'}</div>`;
