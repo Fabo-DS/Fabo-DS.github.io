@@ -203,3 +203,17 @@ test("estado: pide el sitio una sola vez y revisa las listas en paralelo", async
   assert.equal(llamadas.length, 11); // 1 sitio + 5 listas + 5 revisiones de columnas
   assert.ok(maxEnCurso >= 5);
 });
+
+test("faltan(): CentrosCosto sin permiso (404) no cuenta para quien no la necesita", async () => {
+  const graph = async (url) => {
+    if (/\/columns/.test(url)) return { value: [] };
+    if (/\/lists\/CentrosCosto/.test(url)) { const e = new Error("itemNotFound"); e.status = 404; throw e; }
+    if (/\/lists\//.test(url)) return { id: "lista-" + url.split("/lists/")[1].split("?")[0] };
+    return { id: "sitio-1" };
+  };
+  const store = new CotStore(graph, { ...CFG_DEFAULTS });
+  const estado = await store.estado();
+  assert.equal(estado.centros, "missing");
+  assert.deepEqual(store.faltan(), ["CentrosCosto"]);
+  assert.deepEqual(store.faltan(["centros"]), []);
+});

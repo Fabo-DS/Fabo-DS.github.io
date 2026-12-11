@@ -496,7 +496,9 @@ export class CotStore {
     }));
     return Object.fromEntries(Object.keys(this.l).map((k) => [k, out[k]]));
   }
-  faltan() { return Object.values(this.l).filter((l) => l.status === "missing").map((l) => l.name); }
+  // excluir: claves de listas que esta persona no necesita (p. ej. "centros" para un ingeniero: CentrosCosto está en
+  // /sites/Administracion y sólo la ven jefes y admins; SharePoint responde 404 igual que si no existiera).
+  faltan(excluir = []) { return Object.entries(this.l).filter(([k, l]) => !excluir.includes(k) && l.status === "missing").map(([, l]) => l.name); }
   // Columnas que no se pudieron crear: [{ lista, columnas: [...] }].
   columnasFaltan() { return Object.values(this.l).filter((l) => l.colsFaltan?.length).map((l) => ({ lista: l.name, columnas: l.colsFaltan })); }
   async crearListas() { for (const l of Object.values(this.l)) await l.create(); }

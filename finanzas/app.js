@@ -744,7 +744,7 @@ async function guardarAvisos(form) {
     // Si Finanzas ya está protegida en SharePoint, su grupo pasa a tener exactamente el nuevo acceso.
     if (state.sp && puedeConfigurarAcceso(state.me, state.conf) && antes !== (c.acceso || []).join(";")) {
       state.sp.sincronizar({ users: state.users || [], accesoFin: c.acceso || [] }, ["finanzas"])
-        .then((r) => { if (r.length) toast("Acceso a Finanzas actualizado también en SharePoint."); });
+        .then((r) => { const f = r.find((x) => x.error); if (f) toast("No se pudo actualizar el acceso a Finanzas en SharePoint: " + f.error); else if (r.length) toast("Acceso a Finanzas actualizado también en SharePoint."); });
     }
   } catch (e) { msg.textContent = e.message; }
   finally { btn.disabled = false; }

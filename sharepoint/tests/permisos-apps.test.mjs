@@ -99,6 +99,7 @@ test("proteger Finanzas: listas existentes, y facturas/pagos de cada centro de c
   // Sincronizar: sólo las aplicaciones ya protegidas (con grupo creado).
   const s = await acc.sincronizar({ users: USERS, accesoFin: ["conta@x.cl", "otra@x.cl"], adminsCfg: [] }, ["finanzas", "cotizaciones"]);
   assert.deepEqual(s, [{ id: "finanzas", cambios: 1 }]);
+  assert.ok(s.every((x) => !x.error));
   assert.equal(store.grupos.has("Cotizaciones Usuarios"), false);
 });
 

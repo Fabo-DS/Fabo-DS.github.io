@@ -385,8 +385,10 @@ async function sincronizarAcceso(antes, despues) {
       sp.sincronizar(datosAcceso()),
       sp.sincronizarProyectos(state.projects.filter((p) => cods.includes(p.codigo)), state.users),
     ]);
-    const n = apps.length + proys.length;
-    if (n) toast(`Acceso en SharePoint actualizado (${[...apps.map((x) => sp.apps.find((a) => a.id === x.id)?.nombre), ...proys.map((x) => x.codigo)].join(", ")}).`);
+    const nombre = (x) => sp.apps.find((a) => a.id === x.id)?.nombre || x.id;
+    const fallos = apps.filter((x) => x.error), ok = apps.filter((x) => !x.error);
+    if (fallos.length) toast(`No se pudo dar el acceso en SharePoint a ${fallos.map(nombre).join(", ")} (${fallos[0].error}). Pulsa "Volver a aplicar" en Acceso en SharePoint.`);
+    else if (ok.length + proys.length) toast(`Acceso en SharePoint actualizado (${[...ok.map(nombre), ...proys.map((x) => x.codigo)].join(", ")}).`);
     renderAcceso();
   } catch (e) { toast("No se pudo actualizar el acceso en SharePoint: " + e.message); }
 }
