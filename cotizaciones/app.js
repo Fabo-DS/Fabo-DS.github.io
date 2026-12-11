@@ -17,7 +17,7 @@ import {
 import { generarWord, nombreArchivo } from "./word.js?v=14";
 import { libroExcel } from "/compartido/excel.js";
 import { montarVistaPrevia } from "./vista-previa.js?v=14";
-import { datosDemo } from "./demo.js?v=14";
+import { datosDemo } from "./demo.js?v=15";
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -34,7 +34,7 @@ const iniciales = (n) => { const p = String(n || "").trim().split(/\s+/); return
 
 const state = {
   store: null, roles: null, account: null, me: null, perm: null,
-  equipo: [], clientes: [], plantillas: [], cots: [], todas: [], usuarios: [], conocidos: [], centros: [],
+  equipo: [], clientes: [], plantillas: [], cots: [], todas: [], usuarios: [], conocidos: [], centros: [], proyectos: [],
   hoy: hoyISO(), draft: null, dirty: false, filtros: { q: "", estado: "abiertas", cliente: "", resp: "" },
   freg: { anio: hoyISO().slice(2, 4), tipo: "", estado: "", cliente: "" },
 };
@@ -1040,11 +1040,13 @@ function pintarNumero(d) {
 
 // ---------- centro de costo ----------
 // Al ganar una oferta: centro de costo CC-<N°> con el monto y presupuesto por categoría y, si se marca,
-// el proyecto en Control documental (carpeta en el sitio Cotizaciones + lista Proyectos).
+// el proyecto en Control documental: uno nuevo (carpeta en el sitio Cotizaciones + lista Proyectos) o uno ya
+// registrado, cuya carpeta se reutiliza.
 function abrirCentro(d) {
   const cc = centroDesdeCot(limpiar(d), { hoy: state.hoy, cfg });
   const cl = clientePorId(d.clienteId);
   const m = (n) => esc(fmtMonto(n, d.moneda, cfg));
+  const proys = proyectosDelCliente(cc.clienteNombre, cl?.iniciales), hayProy = proys.mismos.length + proys.otros.length > 0;
   $("centroBody").innerHTML = `
     <p class="note">Desde la oferta N°${esc(d.numero)} Rev.${esc(d.revision ?? 0)} · ${esc(d.titulo)}</p>
     <div class="g2">
@@ -1057,14 +1059,30 @@ function abrirCentro(d) {
     </div>
     <h3 class="sub-title">Presupuesto inicial (desde los ítems de la oferta)</h3>
     <dl class="totales izq">${cc.presupuesto.map((x) => `<dt>${esc(x.categoria)}</dt><dd>${m(x.monto)}</dd>`).join("")}<dt><b>Total</b></dt><dd><b>${m(cc.presupuesto.reduce((s, x) => s + x.monto, 0))}</b></dd></dl>
-    <label class="check opt-proy"><input type="checkbox" name="proyecto" checked> Crear también el proyecto <b>${esc(codigoProyecto(cc))}</b> en Control documental</label>
+    <fieldset class="opt-proy" role="radiogroup">
+      <legend>Proyecto en Control documental</legend>
+      <label class="check"><input type="radio" name="proyecto" value="nuevo" checked> Crear el proyecto nuevo <b>${esc(codigoProyecto(cc))}</b> con su carpeta</label>
+      <label class="check"><input type="radio" name="proyecto" value="existente"${hayProy ? "" : " disabled"}> Usar la carpeta de un proyecto existente${hayProy ? "" : ` <span class="muted">(no hay proyectos registrados)</span>`}</label>
+      <label class="check"><input type="radio" name="proyecto" value="no"> Sin proyecto por ahora</label>
+    </fieldset>
     <div class="g2" id="proyBox">
       <label>Iniciales del cliente (código de documentos)<input name="iniciales" value="${esc(cl?.iniciales || "")}" maxlength="2" placeholder="TO"></label>
       <p class="note">Carpeta: ${esc(carpetaProyecto(cc, cfg))} (sitio Cotizaciones)</p>
     </div>
+    <div id="proyExBox" hidden>
+      <label>Proyecto<select name="proyExistente">${opcionesProyectos(proys.mismos, proys.otros, cc.clienteNombre)}</select></label>
+      <p class="note" id="proyExNota"></p>
+    </div>
     <p class="note err" id="centroMsg" role="status"></p>`;
   const f = $("formCentro");
-  f.elements.proyecto.onchange = () => { $("proyBox").hidden = !f.elements.proyecto.checked; };
+  const modo = () => f.querySelector("[name=proyecto]:checked")?.value || "no";
+  const proyElegido = () => state.proyectos.find((p) => p.codigo === f.elements.proyExistente.value);
+  const notaEx = () => { const p = proyElegido(); $("proyExNota").innerHTML = p ? (p.url ? `Carpeta: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.nombre)}</a>` : "Este proyecto no tiene enlace a su carpeta.") : ""; };
+  const verModo = () => { $("proyBox").hidden = modo() !== "nuevo"; $("proyExBox").hidden = modo() !== "existente"; if (modo() === "existente") notaEx(); };
+  f.querySelectorAll("[name=proyecto]").forEach((r) => r.addEventListener("change", () => (modo() === "existente" ? $("proyExBox") : $("proyBox")).scrollIntoView({ block: "nearest" })));
+  f.querySelectorAll("[name=proyecto]").forEach((r) => { r.onchange = verModo; });
+  f.elements.proyExistente.onchange = notaEx;
+  verModo();
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const btn = f.querySelector("[type=submit]"), msg = $("centroMsg");
@@ -1072,8 +1090,10 @@ function abrirCentro(d) {
     try {
       const datos = validarCentro({ ...cc, codigo: f.elements.codigo.value.trim().toUpperCase(), oc: f.elements.oc.value.trim(), monto: num(f.elements.monto.value),
         fechaInicio: f.elements.inicio.value, jefe: f.elements.jefe.value, jefeNombre: f.elements.jefe.value ? nombreDe(f.elements.jefe.value) : "" }, state.centros);
-      const conProyecto = f.elements.proyecto.checked, iniciales = f.elements.iniciales.value.trim().toUpperCase();
+      const conProyecto = modo() === "nuevo", iniciales = f.elements.iniciales.value.trim().toUpperCase();
+      const existente = modo() === "existente" ? proyElegido() : null;
       if (conProyecto && !/^[A-Z]{2}$/.test(iniciales)) throw new Error("Las iniciales del cliente deben ser 2 letras (ej. TO).");
+      if (modo() === "existente" && !existente) throw new Error("Elige el proyecto existente.");
       btn.disabled = true; msg.className = "note"; msg.textContent = "Creando centro de costo…";
       let g = await state.store.guardarCentro(datos);
       let aviso = "";
@@ -1084,9 +1104,13 @@ function abrirCentro(d) {
           const p = await state.store.crearProyecto({ codigo: codigoProyecto(g), nombre: `${g.codigo} · ${g.nombre}`, carpetaUrl: carpeta.webUrl, cliente: g.clienteNombre, iniciales });
           g = await state.store.guardarCentro({ ...g, proyecto: { codigo: p.codigo, carpetaUrl: carpeta.webUrl } });
         } catch (e) { console.warn(e); aviso = ` El proyecto no se pudo crear: ${e.message}`; }
+      } else if (existente) {
+        // Se vincula al proyecto ya registrado: no se crea carpeta ni se toca la lista Proyectos.
+        try { g = await state.store.guardarCentro({ ...g, proyecto: { codigo: existente.codigo, carpetaUrl: existente.url || "" } }); }
+        catch (e) { console.warn(e); aviso = ` No se pudo vincular el proyecto: ${e.message}`; }
       }
       d.centroCosto = { id: g.id, codigo: g.codigo, proyecto: g.proyecto?.codigo || "", carpetaUrl: g.proyecto?.carpetaUrl || "" };
-      d.historial = [...(d.historial || []), { fecha: new Date().toISOString(), usuario: state.me.name, texto: `Centro de costo ${g.codigo} creado${g.proyecto ? `, con el proyecto ${g.proyecto.codigo} en Control documental` : ""}` }];
+      d.historial = [...(d.historial || []), { fecha: new Date().toISOString(), usuario: state.me.name, texto: `Centro de costo ${g.codigo} creado${g.proyecto ? `, ${existente ? "vinculado al proyecto existente" : "con el proyecto"} ${g.proyecto.codigo} en Control documental` : ""}` }];
       await guardarCot(d, { silencioso: true });
       await recargar("centros");
       $("dlgCentro").close();
@@ -1097,6 +1121,20 @@ function abrirCentro(d) {
     finally { btn.disabled = false; }
   };
   $("dlgCentro").showModal();
+}
+
+// Proyectos registrados (lista Proyectos + /config/proyectos.js), primero los del mismo cliente.
+const normNombre = (x) => String(x || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function proyectosDelCliente(nombre, iniciales) {
+  const norm = normNombre, n = norm(nombre), ini = String(iniciales || "").toUpperCase();
+  const mismo = (p) => (n && norm(p.cliente) === n) || (ini && p.iniciales === ini);
+  const todos = (state.proyectos || []).filter((p) => p.codigo);
+  return { mismos: todos.filter(mismo), otros: todos.filter((p) => !mismo(p)) };
+}
+function opcionesProyectos(mismos, otros, cliente) {
+  const op = (p) => `<option value="${esc(p.codigo)}">${esc(p.nombre)}${p.nombre.includes(p.codigo) ? "" : ` (${esc(p.codigo)})`}</option>`;
+  if (!mismos.length) return otros.map(op).join("");
+  return `<optgroup label="${esc(cliente || "Mismo cliente")}">${mismos.map(op).join("")}</optgroup>${otros.length ? `<optgroup label="Otros clientes">${otros.map(op).join("")}</optgroup>` : ""}`;
 }
 
 // ---------- vista preliminar ----------
@@ -1228,7 +1266,9 @@ async function main() {
     const u = DEMO_USERS.find((x) => como && x.correo.startsWith(como)) || DEMO_USERS[0];
     state.account = { email: u.correo, name: u.nombre };
     state.roles = new MockRoleRegistry(DEMO_USERS);
-    state.store = new MockCotStore(datosDemo(state.hoy));
+    const demo = datosDemo(state.hoy);
+    state.store = new MockCotStore(demo);
+    projects = Promise.resolve(demo.proyectos || []);
     banner("Modo demostración: datos simulados, nada se guarda en SharePoint.");
   } else {
     const g = new GraphLibrary(auth), api = (u, o) => g.api(u, o);
@@ -1244,6 +1284,7 @@ async function main() {
   state.me = who.user; state.usuarios = who.users;
   const iso = window.ABSOLUTE_ISO?.codigo?.segmentos?.find((s) => s.clave === "proyecto")?.opciones || [];
   state.conocidos = clientList(iso, proyectos);
+  state.proyectos = proyectos || [];
   if (estado.equipo === "ok") state.equipo = await state.store.equipo().catch(() => []);
   state.perm = permisosCot(state.me, state.equipo);
   renderSetup(estado);
