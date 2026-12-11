@@ -69,3 +69,11 @@ test("resolveUser: correo repetido usa el rol más alto", () => {
   assert.equal(resolveUser({ email: "b@x.cl" }, users).role, ROLES.ADMIN);
   assert.equal(resolveUser({ email: "b@x.cl" }, users.slice().reverse()).role, ROLES.ADMIN);
 });
+
+test("planPermisos: los jefes agregan proyectos sin eliminar; miembrosGrupos los separa", () => {
+  const p = planPermisos({ usuarios: "U", administradores: "A", jefes: "J" });
+  assert.deepEqual(p.proyectos.asignaciones, { U: "Leer", J: "Colaborar sin eliminar", A: "Editar" });
+  assert.deepEqual(p.usuarios.asignaciones, { U: "Leer", A: "Editar" });
+  const m = miembrosGrupos([{ correo: "j@x.cl", rol: "Jefe de proyecto" }, { correo: "a@x.cl", rol: "Administrador" }]);
+  assert.deepEqual(m.jefes, ["j@x.cl"]);
+});

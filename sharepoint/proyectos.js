@@ -18,6 +18,7 @@
 //   Plantilla   código de la plantilla de carpetas ISO (/config/iso.js › plantillas). Vacío = plantillaSinAsignar
 //   Opcionales  carpetas opcionales de la plantilla activadas en este proyecto, por ruta, separadas por ";"
 //   SitioId, BibliotecaId, CarpetaId   ids de Graph resueltos al guardar (no se editan a mano)
+//   CreadoPor   correo de quien agregó el proyecto (un jefe de proyecto que lo crea queda asignado a él)
 
 // La lista vive en el sitio de administración (/config/sitio-admin.js), no en el de los documentos.
 export const REGISTRY_DEFAULTS = {
@@ -26,7 +27,7 @@ export const REGISTRY_DEFAULTS = {
   list: "Proyectos",
 };
 
-export const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId", "Cliente", "Iniciales", "Plantilla", "Opcionales"];
+export const COLS = ["Codigo", "CarpetaUrl", "SitioId", "BibliotecaId", "CarpetaId", "Cliente", "Iniciales", "Plantilla", "Opcionales", "CreadoPor"];
 
 import { SITIO_ADMIN_DEFAULTS, adminSiteConfig } from "./roles.js";
 
@@ -82,6 +83,7 @@ function fromListItem(it) {
     siteId: f.SitioId || "", driveId: f.BibliotecaId || "", itemId: f.CarpetaId || "",
     cliente: f.Cliente || "", iniciales: String(f.Iniciales || "").toUpperCase(),
     plantilla: String(f.Plantilla || "").toUpperCase(), opcionales: f.Opcionales || "",
+    creadoPor: String(f.CreadoPor || "").trim().toLowerCase(),
   };
 }
 function fromFile(p) {
@@ -206,12 +208,13 @@ export class ProjectRegistry {
     if (!list) throw new Error(`No existe la lista "${this.listName}" en ${this.hostname}${this.sitePath}.`);
     const site = await this._site();
     try { await this.ensureColumns(); } catch (e) {
-      throw new Error(`No pude agregar las columnas ${COLS.slice(5).join(", ")} a la lista "${this.listName}" (${e.message}). Un propietario del sitio puede crearlas como columnas de texto.`);
+      throw new Error(`No pude agregar las columnas ${COLS.slice(5).join(", ")} a la lista "${this.listName}" (${e.message}). Pide a un administrador que abra ⚙ Proyectos una vez (las agrega solo) o que un propietario del sitio las cree como columnas de texto.`);
     }
     const fields = { Title: nombre, Codigo: codigo, CarpetaUrl: folder.url, SitioId: folder.siteId, BibliotecaId: folder.driveId, CarpetaId: folder.itemId,
       Cliente: cli.cliente, Iniciales: cli.iniciales };
     if (data.plantilla !== undefined) fields.Plantilla = String(data.plantilla || "").toUpperCase();
     if (data.opcionales !== undefined) fields.Opcionales = data.opcionales;
+    if (!data.id && data.creadoPor) fields.CreadoPor = String(data.creadoPor).trim().toLowerCase();
     if (data.id) {
       await this.graph(`/sites/${site}/lists/${list}/items/${data.id}/fields`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
@@ -253,7 +256,7 @@ export class MockProjectRegistry {
     // Un proyecto con archivo: true simula uno de /config/proyectos.js (sólo lectura).
     this.items = initial.filter((p) => !p.archivo).map((p) => ({ id: this._id(), origen: "lista", codigo: p.codigo, nombre: p.nombre,
       url: `https://demo.sharepoint.com/sites/Demo/Documentos/${p.carpeta}`, carpeta: p.carpeta, cliente: p.cliente || "", iniciales: p.iniciales || "",
-      plantilla: p.plantilla || "", opcionales: p.opcionales || "" }));
+      plantilla: p.plantilla || "", opcionales: p.opcionales || "", creadoPor: p.creadoPor || "" }));
     this.fileItems = initial.filter((p) => p.archivo).map((p) => ({ origen: "archivo", codigo: p.codigo, nombre: p.nombre, carpeta: p.carpeta,
       cliente: p.cliente || "", iniciales: p.iniciales || "" }));
   }
@@ -278,7 +281,8 @@ export class MockProjectRegistry {
     const f = await this.resolveFolder(data.url);
     const prev = this.items.find((p) => p.id === data.id) || {};
     const rec = { id: data.id || this._id(), origen: "lista", codigo, nombre, url: f.url, carpeta: f.carpeta, ...cli,
-      plantilla: data.plantilla ?? prev.plantilla ?? "", opcionales: data.opcionales ?? prev.opcionales ?? "" };
+      plantilla: data.plantilla ?? prev.plantilla ?? "", opcionales: data.opcionales ?? prev.opcionales ?? "",
+      creadoPor: data.id ? prev.creadoPor || "" : String(data.creadoPor || "").trim().toLowerCase() };
     this.items = this.items.filter((p) => p.id !== rec.id).concat(rec);
     return rec;
   }

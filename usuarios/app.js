@@ -16,7 +16,7 @@
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary, MockLibrary } from "/sharepoint/graph.js";
 import { ProjectRegistry, MockProjectRegistry } from "/sharepoint/proyectos.js";
-import { ROLES, ROLE_LIST, ROLE_INFO, RoleRegistry, MockRoleRegistry, DEMO_USERS, permissions, sameCode } from "/sharepoint/roles.js";
+import { ROLES, ROLE_LIST, ROLE_INFO, RoleRegistry, MockRoleRegistry, DEMO_USERS, permissions, sameCode, asignacionesPendientes } from "/sharepoint/roles.js";
 import { ActivityLog, MockActivity, PERIODOS, desdePeriodo, resumirActividad, totales } from "/sharepoint/actividad.js";
 import { CotStore, MockCotStore, cotConfig, ROLES_COTIZAN, ACCESO_INFO } from "/cotizaciones/datos.js";
 import { datosDemo } from "/cotizaciones/demo.js";
@@ -224,7 +224,7 @@ function renderSitio() {
   if (todas) b.push(`<button class="btn primary" type="button" data-sitio="proteger">Proteger listas</button>`);
   b.push(`<p class="note ayuda">${[
     conDatos ? "Copiar crea las listas que falten y agrega las filas que aún no estén; se puede repetir sin duplicar. No borra nada del sitio anterior: cuando revises que todo está bien, borra allá las listas antiguas a mano." : "",
-    todas ? `Proteger deja a cada lista con permisos propios: todos los usuarios registrados (grupo «${esc(cfg.grupos.usuarios)}») leen usuarios y proyectos y crean solicitudes; en la actividad cada uno sólo ve lo suyo; sólo los administradores (grupo «${esc(cfg.grupos.administradores)}») y los propietarios del sitio editan. Hace falta ser propietario del sitio. Los grupos se actualizan solos al guardar usuarios.` : "",
+    todas ? `Proteger deja a cada lista con permisos propios: todos los usuarios registrados (grupo «${esc(cfg.grupos.usuarios)}») leen usuarios y proyectos y crean solicitudes; en la actividad cada uno sólo ve lo suyo; sólo los administradores (grupo «${esc(cfg.grupos.administradores)}») y los propietarios del sitio editan; los jefes de proyecto (grupo «${esc(cfg.grupos.jefes || "Plataforma Jefes")}») además agregan proyectos. Si protegiste antes del 11-12-2026, pulsa Proteger de nuevo para que los jefes puedan agregar proyectos. Hace falta ser propietario del sitio. Los grupos se actualizan solos al guardar usuarios.` : "",
   ].filter(Boolean).join(" ")}</p>`);
   $("sitioAcciones").innerHTML = b.join("");
   box.open = box.open || !todas || conDatos;
@@ -524,6 +524,20 @@ async function remove() {
 
 const repetido = (u) => state.users.some((x) => x.id !== u.id && x.correo === u.correo);
 
+// Un jefe que agregó un proyecto en el explorador queda asignado a él (él no puede escribir la lista de usuarios).
+async function asignarCreadores() {
+  const pend = asignacionesPendientes(state.projects, state.users);
+  if (!pend.length) return;
+  try {
+    for (const { user: u, proyectos } of pend) await state.roles.saveUser({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol, proyectos }, state.users);
+    marcarCambio();
+    await reloadUsers();
+    state.admin.sincronizarSiProtegido(state.users);
+    for (const { user: u, proyectos } of pend) await sincronizarAcceso(u, { ...u, proyectos });
+    toast(`Proyectos agregados por jefes asignados a ${pend.map((x) => x.user.nombre).join(", ")}.`);
+  } catch (e) { toast("No se pudo asignar a los jefes sus proyectos nuevos: " + e.message); }
+}
+
 async function reloadUsers() {
   const { user, users } = await state.roles.whoAmI(state.account);
   state.me = user; state.users = users;
@@ -628,6 +642,7 @@ async function main() {
   $("rolesHelp").innerHTML = ROLE_LIST.map((r) => `<li><b>${esc(r)}</b>: ${esc(ROLE_INFO[r])}</li>`).join("");
   $("btnAdd").hidden = false; $("panel").hidden = false;
   renderSetup(); render();
+  asignarCreadores();
   loadActivity();
   cargarSitio();
   cargarCot().then(() => { render(); if ($("userDlg").open) renderCot(); renderAcceso(); });

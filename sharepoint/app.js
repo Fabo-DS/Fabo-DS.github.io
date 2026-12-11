@@ -5,7 +5,7 @@ import { ProjectRegistry, MockProjectRegistry, clientList } from "./proyectos.js
 import { FolderTree } from "./tree.js";
 import {
   ROLES, ROLE_LIST, ROLE_INFO, REQUEST, RoleRegistry, MockRoleRegistry, DEMO_USERS,
-  permissions, visibleProjects, canResolveRequest, sameCode,
+  permissions, visibleProjects, canResolveRequest, sameCode, conProyectosCreados, creadoPor, asignacionesPendientes,
 } from "./roles.js";
 import {
   isoConfig, parseNameCode, checkFile, folderRules, templatePaths, missingFolders, nextNumber, buildCode,
@@ -254,6 +254,8 @@ function renderProjTemplateDesc() {
 // ---------- gestionar proyectos ----------
 function openProjects() {
   $("projectsDlg").showModal();
+  // Un administrador deja la lista con todas sus columnas (CreadoPor llegó después): un jefe no puede agregarlas.
+  if (permissions(state.me, null).manageProjects && state.registry.status === "ok") state.registry.ensureColumns?.().catch(() => {});
   renderProjectsDlg();
   resetProjectForm();
   if (!cartera.cargada) cargarCartera().then(() => {
@@ -267,10 +269,16 @@ function openProjects() {
   });
 }
 
+// Un jefe de proyecto agrega proyectos y edita los que él creó; el resto (y quitar) es de administradores.
+const puedeEditarProyecto = (p) => permissions(state.me, null).manageProjects || (p?.origen === "lista" && creadoPor(state.me, p));
+
 function renderProjectsDlg() {
   const reg = state.registry;
-  const note = $("projNote");
-  if (reg.status === "missing") {
+  const note = $("projNote"), admin = permissions(state.me, null).manageProjects;
+  if (reg.status === "missing" && !admin) {
+    note.hidden = false;
+    note.textContent = `La lista ${reg.listName} todavía no existe. Pide a un administrador que la cree en ⚙ Proyectos.`;
+  } else if (reg.status === "missing") {
     note.hidden = false;
     note.innerHTML = `La lista <b>${esc(reg.listName)}</b> todavía no existe en ${esc(reg.hostname + reg.sitePath)}.
       <button id="projCreateList" class="btn primary" type="button">Crear lista</button>
@@ -281,13 +289,20 @@ function renderProjectsDlg() {
   } else { note.hidden = true; }
   const canEdit = reg.status === "ok";
   $("projForm").querySelectorAll("input,button,select").forEach((el) => { el.disabled = !canEdit; });
-  $("projRows").innerHTML = state.allProjects.length ? state.allProjects.map((p) => `<li>
+  // El jefe ve sus proyectos (los que lleva o creó); el administrador, todos.
+  const lista = admin ? state.allProjects : state.projects;
+  $("projSub").textContent = admin ? "" : "Agrega un proyecto nuevo: quedas asignado a él como jefe de proyecto. Puedes editar los que agregaste tú; quitar o cambiar los demás lo hace un administrador.";
+  $("projSub").hidden = admin;
+  $("projRows").innerHTML = lista.length ? lista.map((p) => !admin && !puedeEditarProyecto(p) ? `<li>
+      <div class="pinfo"><b>${esc(projLabel(p))}</b> <span class="code">${esc(p.codigo)}</span>
+        <div class="muted purl">${esc(p.url || [p.sitio, p.biblioteca, p.carpeta].filter(Boolean).join(" / "))}</div></div>
+      <div class="pact"><span class="muted pfile">lo edita un administrador</span></div></li>` : `<li>
       <div class="pinfo"><b>${esc(projLabel(p))}</b> <span class="code">${esc(p.codigo)}</span>
         <div class="muted purl">${esc(p.url || [p.sitio, p.biblioteca, p.carpeta].filter(Boolean).join(" / "))}</div></div>
       ${p.origen === "lista" ? `<div class="pact">
         <button class="icon-btn" data-pfolder="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>${ic("folder")} Cambiar carpeta</button>
         <button class="icon-btn" data-pedit="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>${ic("pencil")} Editar</button>
-        <button class="icon-btn" data-pdel="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>Quitar</button></div>`
+        ${admin ? `<button class="icon-btn" data-pdel="${esc(p.id)}" type="button" ${canEdit ? "" : "disabled"}>Quitar</button>` : ""}</div>`
         : `<div class="pact"><span class="muted pfile">archivo de configuración</span>
         <button class="icon-btn" data-pfilefolder="${esc(p.codigo)}" type="button" ${canEdit ? "" : "disabled"}
           title="Guarda el proyecto en la lista con la carpeta nueva; reemplaza al del archivo">${ic("folder")} Cambiar carpeta</button></div>`}
@@ -315,7 +330,13 @@ async function saveProjectForm(e) {
   e.preventDefault();
   const f = e.target, msg = $("projMsg");
   const data = { id: f.elements.id.value || undefined, nombre: f.elements.nombre.value, codigo: f.elements.codigo.value, url: f.elements.url.value, ...clientFromForm(),
-    plantilla: f.elements.plantilla.value || undefined };
+    plantilla: f.elements.plantilla.value || undefined, creadoPor: state.me?.email };
+  const admin = permissions(state.me, null).manageProjects;
+  const previo = data.id ? state.allProjects.find((p) => p.id === data.id) : null;
+  if (!admin && (data.id ? !puedeEditarProyecto(previo) : !permissions(state.me, null).addProjects)) {
+    msg.className = "err"; msg.textContent = "✗ Sólo un administrador puede cambiar este proyecto.";
+    return;
+  }
   msg.className = "muted"; msg.textContent = "Comprobando la carpeta…";
   try {
     const nuevo = f.elements.cliente.value === NEW_CLIENT;
@@ -323,7 +344,7 @@ async function saveProjectForm(e) {
     if (nuevo) await agregarACartera(data);
     await reloadProjects(saved.codigo);
     renderProjectsDlg(); resetProjectForm();
-    msg.textContent = `✓ Guardado: ${saved.nombre}`;
+    msg.textContent = `✓ Guardado: ${saved.nombre}` + (!admin && !data.id ? ". Quedaste asignado como jefe de proyecto." : "");
   } catch (err) {
     msg.className = "err"; msg.textContent = "✗ " + err.message;
   }
@@ -361,6 +382,7 @@ async function projectsDlgClick(e) {
 async function reloadProjects(selectCode) {
   state.allProjects = await state.registry.load();
   syncClients();
+  state.me = conProyectosCreados(state.me, state.allProjects);
   state.projects = visibleProjects(state.me, state.allProjects);
   if (selectCode !== undefined) {
     renderProjectSelect();
@@ -1066,7 +1088,7 @@ function applyPermissions() {
   $("btnAdd").hidden = !perm.upload && !perm.createFolder;
   // Auditoría ISO 9001 (carpetas estándar, revisión de códigos y permisos): sólo administradores.
   $("btnIso").hidden = !state.project || !all.auditIso;
-  $("btnProjects").hidden = !all.manageProjects;
+  $("btnProjects").hidden = !all.addProjects;
   $("btnUsers").hidden = !all.manageUsers;
   $("btnRequests").hidden = !all.approveDeletes;
   $("dropZone").classList.toggle("no-drop", !perm.upload);
@@ -1259,6 +1281,7 @@ async function refreshMe() {
   const acc = state.account;
   const { user, users } = await state.roles.whoAmI(acc);
   state.me = user; state.users = users;
+  state.me = conProyectosCreados(state.me, state.allProjects);
   state.projects = visibleProjects(state.me, state.allProjects);
   if (state.project && !state.projects.some((p) => p.codigo === state.project.codigo)) {
     renderProjectSelect();
@@ -2222,6 +2245,23 @@ function marcarGruposSincronizados() {
   try { localStorage.setItem("absolute.gruposSincronizados." + (state.project?.codigo || ""), String(Date.now())); } catch {}
 }
 
+// Un jefe que agregó un proyecto queda asignado a él en su fila de usuarios (él no puede escribir esa lista):
+// lo hace el primer administrador que abre el explorador. Así sus grupos de SharePoint y las demás apps lo ven.
+async function asignarCreadores() {
+  if (!state.me || !permissions(state.me, null).manageUsers) return;
+  const pend = asignacionesPendientes(state.allProjects, state.users);
+  if (!pend.length) return;
+  try {
+    for (const { user: u, proyectos } of pend) await state.roles.saveUser({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol, proyectos }, state.users);
+    const who = await state.roles.whoAmI(state.account);
+    state.users = who.users;
+    try { localStorage.setItem("absolute.usuariosCambiados", String(Date.now())); } catch {}
+    toast(`Proyectos agregados por jefes asignados a ${pend.map((x) => x.user.nombre).join(", ")}.`);
+    await syncProjectGroups();
+    marcarGruposSincronizados();
+  } catch (e) { console.warn("No se pudo asignar a los jefes sus proyectos nuevos", e); }
+}
+
 async function syncProjectGroups() {
   if (!state.project || !permissions(state.me, null).manageUsers) return;
   try {
@@ -3156,6 +3196,7 @@ async function main() {
   state.allProjects = projects; state.me = who.user; state.users = who.users;
   applyStoredTemplates(stored);
   syncClients();
+  state.me = conProyectosCreados(state.me, state.allProjects);
   state.projects = visibleProjects(state.me, state.allProjects);
   if (DEMO) setupActAs();
   const saved = savedProjectCode();
@@ -3206,6 +3247,7 @@ async function main() {
   navInit();
   load();
   if (navigator.onLine) setTimeout(syncQueue, 1500); // lo que quedó por subir de una sesión sin señal
+  asignarCreadores();
   // Enlaces antiguos (?usuarios=1) llevan a la página de Gestión de usuarios.
   if (new URLSearchParams(location.search).has("usuarios") && permissions(state.me, null).manageUsers) {
     location.replace("/usuarios/" + (DEMO ? "?demo=1" : ""));

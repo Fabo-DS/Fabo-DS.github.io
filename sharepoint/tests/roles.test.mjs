@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ROLES, REQUEST, normalizeRole, resolveUser, permissions, visibleProjects, canResolveRequest,
-  validateUser, assertKeepsAnAdmin, MockRoleRegistry,
+  validateUser, assertKeepsAnAdmin, MockRoleRegistry, conProyectosCreados, asignacionesPendientes,
 } from "../roles.js";
 
 const users = [
@@ -92,4 +92,31 @@ test("flujo de borrado en el registro demo: ingeniero solicita, jefe aprueba y s
   const rej = await reg.createRequest({ nombre: "b.pdf", proyecto: "PRY01", driveId: "d", itemId: "i2" }, ing);
   const r2 = await reg.resolveRequest(rej, false, jefe, "se necesita", async () => { throw new Error("no debe borrar"); });
   assert.equal(r2.estado, REQUEST.REJECTED);
+});
+
+test("jefe de proyecto agrega proyectos; ingeniero y visita no; editar ajenos sigue siendo de admin", () => {
+  assert.equal(permissions(who("jefe@x.cl"), null).addProjects, true);
+  assert.equal(permissions(who("jefe@x.cl"), null).manageProjects, false);
+  assert.equal(permissions(who("ing@x.cl"), null).addProjects, false);
+  assert.equal(permissions(who("vis@x.cl"), null).addProjects, false);
+  assert.equal(permissions(who("admin@x.cl"), null).addProjects, true);
+});
+
+test("conProyectosCreados: el jefe ve y lleva al instante el proyecto que creó", () => {
+  const projs = [P1, { codigo: "NUEVO", creadoPor: "JEFE@x.cl" }, { codigo: "OTRO", creadoPor: "ing@x.cl" }];
+  const j = conProyectosCreados(who("jefe@x.cl"), projs);
+  assert.deepEqual(j.projects, ["PRY01", "NUEVO"]);
+  assert.equal(permissions(j, { codigo: "NUEVO" }).delete, "direct");
+  assert.deepEqual(visibleProjects(j, projs).map((p) => p.codigo), ["PRY01", "NUEVO"]);
+  // A un ingeniero no se le asigna nada por la columna (sólo jefes crean proyectos).
+  assert.deepEqual(conProyectosCreados(who("ing@x.cl"), projs).projects, ["PRY01", "gen"]);
+});
+
+test("asignacionesPendientes: filas de jefes a las que falta el proyecto que crearon", () => {
+  const projs = [{ codigo: "nuevo", creadoPor: "jefe@x.cl" }, { codigo: "PRY01", creadoPor: "jefe@x.cl" }, { codigo: "X", creadoPor: "ing@x.cl" }];
+  const r = asignacionesPendientes(projs, users);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].user.id, "2");
+  assert.deepEqual(r[0].proyectos, ["PRY01", "NUEVO"]);
+  assert.deepEqual(asignacionesPendientes(projs, [{ ...users[1], proyectos: ["PRY01", "NUEVO"] }]), []);
 });
