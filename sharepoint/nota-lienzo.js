@@ -14,7 +14,7 @@ import {
   tocaTrazo, tocaTexto, abrirEspacio, fondoContenido, altoTexto,
 } from "./notas.js";
 import { trazoSuave } from "/compartido/pdf-comentarios.js";
-import { Transcriptor, soportaTranscripcion } from "/compartido/transcribir.js";
+import { Transcriptor, soportaTranscripcion, fuentesDisponibles, entradasAudio, FUENTES } from "/compartido/transcribir.js";
 
 const ic = (n) => window.absIc(n);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -51,6 +51,8 @@ const HERRAMIENTAS = [
 ];
 const PREFS_KEY = "notas.prefs";
 const PEN_KEY = "notas.lapiz";
+const FUENTE_KEY = "notas.fuente";
+const MIC_KEY = "notas.micId";
 const ZOOMS = [1, 1.25, 1.5, 2, 2.5, 3];
 
 function cargarPrefs() {
@@ -61,8 +63,9 @@ function cargarPrefs() {
 const horaCorta = (iso) => { try { return new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
 
 export class NotaLienzo {
-  constructor(host, { editable = true, onCambio = () => {}, onError = () => {} } = {}) {
-    Object.assign(this, { host, editable, onCambio, onError });
+  // teams = getToken(scopes) de Microsoft 365 para traer la transcripción oficial de Teams (null = sin botón).
+  constructor(host, { editable = true, onCambio = () => {}, onError = () => {}, teams = null } = {}) {
+    Object.assign(this, { host, editable, onCambio, onError, teams });
     this.prefs = cargarPrefs();
     if (!editable) this.prefs.tool = null;
     this.penSeen = (() => { try { return localStorage.getItem(PEN_KEY) === "1"; } catch { return false; } })();
@@ -136,8 +139,11 @@ export class NotaLienzo {
             </div>
             <div class="nl-plist" aria-live="polite"></div>
             <div class="nl-pmsg" role="status"></div>
+            ${ed && fuentesDisponibles().length > 1 ? `<label class="nl-fuente">Audio <select data-fuente aria-label="Fuente de audio">${fuentesDisponibles().map((f) => `<option value="${f}">${FUENTES[f]}</option>`).join("")}</select></label>
+              <label class="nl-fuente nl-entrada" hidden>Entrada <select data-mic aria-label="Entrada de audio"><option value="">Micrófono predeterminado</option></select></label>` : ""}
             <div class="nl-pacts">
               ${ed ? `<button type="button" class="btn primary nl-startstop" data-act="toggle-rec">${ic("mic")} Empezar</button>` : ""}
+              ${ed && this.teams ? `<button type="button" class="btn ghost" data-act="teams" title="Trae la transcripción oficial de una reunión de Teams, con el nombre de quien habla">Traer de Teams</button>` : ""}
               <button type="button" class="btn ghost" data-act="copy">Copiar</button>
               ${ed ? `<button type="button" class="btn ghost" data-act="to-sheet" title="Agrega la transcripción como texto al final de la hoja">Pasar a la hoja</button>` : ""}
             </div>
@@ -153,6 +159,23 @@ export class NotaLienzo {
     this.el.bar.addEventListener("click", (e) => this._clicBarra(e));
     this.el.panel.addEventListener("click", (e) => this._clicBarra(e));
     this.host.querySelector(".nl-more")?.addEventListener("click", () => this._masHoja());
+    const fuente = this.host.querySelector("[data-fuente]");
+    if (fuente) {
+      fuente.value = this._fuente();
+      fuente.addEventListener("change", () => {
+        try { localStorage.setItem(FUENTE_KEY, fuente.value); } catch { /* sin almacenamiento */ }
+        this.el.pmsg.textContent = this._ayudaFuente(fuente.value);
+        this._verEntrada();
+      });
+      const mic = this.host.querySelector("[data-mic]");
+      mic.addEventListener("change", () => {
+        try { localStorage.setItem(MIC_KEY, mic.value); } catch { /* sin almacenamiento */ }
+        const op = mic.selectedOptions[0];
+        if (op?.dataset.salida) this.el.pmsg.textContent = "Esta entrada trae lo que suena en el notebook: se transcribe la reunión aunque uses la app de Teams.";
+      });
+      this._llenarEntradas();
+      navigator.mediaDevices?.addEventListener?.("devicechange", () => this._llenarEntradas());
+    }
     this.el.sheet.addEventListener("pointerdown", (e) => { if (e.pointerType === "pen") this.penDown = true; this._down(e); });
     for (const t of ["pointerup", "pointercancel"]) this.el.sheet.addEventListener(t, (e) => { if (e.pointerType === "pen") this.penDown = false; });
     this.el.sheet.addEventListener("contextmenu", (e) => { if (e.pointerType === "pen" || this.ultimo === "pen") e.preventDefault(); });
@@ -188,6 +211,7 @@ export class NotaLienzo {
       case "toggle-rec": return this.tr?.activo ? this.tr.detener() : this._empezarTrans();
       case "close-panel": this.el.panel.hidden = true; return this._estadoTransBtn();
       case "copy": return this._copiarTrans();
+      case "teams": return this._elegirReunion();
       case "to-sheet": return this._transAHoja();
     }
   }
@@ -597,6 +621,32 @@ export class NotaLienzo {
     else panel.hidden = true;
     this._estadoTransBtn();
   }
+  _micId() { try { return localStorage.getItem(MIC_KEY) || ""; } catch { return ""; } }
+  _verEntrada() {
+    const w = this.host.querySelector(".nl-entrada");
+    if (w) w.hidden = !["mic", "ambos"].includes(this._fuente());
+  }
+  // Lista las entradas de audio del notebook; las que devuelven la salida (Mezcla estéreo, CABLE…) van marcadas.
+  async _llenarEntradas() {
+    const sel = this.host.querySelector("[data-mic]");
+    if (!sel) return;
+    const lista = await entradasAudio(), elegido = this._micId();
+    sel.innerHTML = `<option value="">Micrófono predeterminado</option>` + lista.map((d) =>
+      `<option value="${esc(d.id)}"${d.salida ? ' data-salida="1"' : ""}>${esc(d.salida ? `${d.nombre} · salida del notebook` : d.nombre)}</option>`).join("");
+    sel.value = lista.some((d) => d.id === elegido) ? elegido : "";
+    this._verEntrada();
+  }
+  _fuente() {
+    let f = "mic";
+    try { f = localStorage.getItem(FUENTE_KEY) || "mic"; } catch { /* sin almacenamiento */ }
+    return fuentesDisponibles().includes(f) ? f : "mic";
+  }
+  _ayudaFuente(f) {
+    if (f === "mic") return "Habla cerca del micrófono. El texto aparece aquí a medida que se reconoce. En \"Entrada\" puedes elegir otro micrófono o la salida del notebook (Mezcla estéreo) si está activada.";
+    if (f === "sistema") return "Al tocar Empezar, elige la pantalla completa y activa \"Compartir audio del sistema\": se transcribe todo lo que suena en el notebook (sirve para la app de Teams). En Windows; en Mac usa la pestaña de Teams. Sólo se usa el audio; no se graba nada.";
+    return "Al tocar Empezar, Chrome pregunta qué compartir: elige la pestaña de Teams, o la pantalla completa con \"Compartir audio del sistema\" para todo lo que suena en el notebook. Sólo se usa el audio; no se graba nada."
+      + (f === "ambos" ? " Tu micrófono (el de \"Entrada\") se suma para que también quede lo que dices tú." : "");
+  }
   _empezarTrans() {
     if (!this.editable) return;
     this.el.pmsg.textContent = "";
@@ -610,7 +660,10 @@ export class NotaLienzo {
       onEstado: () => this._estadoTransBtn(),
       onError: (m) => { this.el.pmsg.textContent = m; this.onError(m); },
     });
-    if (this.tr.iniciar()) this.el.pmsg.textContent = "Habla cerca del micrófono. El texto aparece aquí a medida que se reconoce.";
+    this.tr.fuente = this._fuente(); this.tr.micId = this._micId();
+    this.tr.micSalida = !!this.host.querySelector("[data-mic]")?.selectedOptions[0]?.dataset.salida;
+    if (this.tr.iniciar()) this.el.pmsg.textContent = this._ayudaFuente(this.tr.fuente);
+    setTimeout(() => this._llenarEntradas(), 2500); // con el permiso ya dado aparecen los nombres
     this._estadoTransBtn();
   }
   _estadoTransBtn() {
@@ -620,13 +673,14 @@ export class NotaLienzo {
     this.el.mic.querySelector(".nl-micl").textContent = on ? "Detener" : this.editable ? "Transcribir" : `Transcripción (${this.t.length})`;
     this.el.mic.setAttribute("aria-pressed", String(!this.el.panel.hidden));
     this.el.rec.hidden = !on;
+    for (const sel of this.host.querySelectorAll("[data-fuente], [data-mic]")) sel.disabled = on;
     if (this.el.startstop) this.el.startstop.innerHTML = on ? `${ic("x")} Detener` : `${ic("mic")} ${this.t.length ? "Seguir transcribiendo" : "Empezar"}`;
   }
   _renderTrans() {
     const L = this.el.plist;
     const abajo = L.scrollHeight - L.scrollTop - L.clientHeight < 40;
     L.innerHTML = this.t.length
-      ? this.t.map((x) => `<p><time>${esc(horaCorta(x.t))}</time>${esc(x.s)}</p>`).join("") + `<p class="nl-parcial"></p>`
+      ? this.t.map((x) => `<p><time>${esc(horaCorta(x.t))}</time>${x.n ? `<b class="nl-quien">${esc(x.n)}:</b> ` : ""}${esc(x.s)}</p>`).join("") + `<p class="nl-parcial"></p>`
       : `<p class="nl-vacio">${this.editable ? "Toca Empezar y la conversación se irá escribiendo aquí, con la hora de cada frase." : "Esta nota no tiene transcripción."}</p><p class="nl-parcial"></p>`;
     this._renderParcial();
     if (abajo) L.scrollTop = L.scrollHeight;
@@ -636,15 +690,63 @@ export class NotaLienzo {
     if (p) p.textContent = this.parcial ? this.parcial + "…" : "";
     const L = this.el.plist; if (L.scrollHeight - L.scrollTop - L.clientHeight < 80) L.scrollTop = L.scrollHeight;
   }
+  // ---------- transcripción oficial de Teams ----------
+  async _elegirReunion() {
+    const msg = this.el.pmsg;
+    this.host.querySelector(".nl-teams")?.remove();
+    msg.textContent = "Buscando tus reuniones de Teams…";
+    let T, lista;
+    try {
+      T = await import("./teams-transcripcion.js");
+      lista = await T.reuniones(this.teams);
+    } catch (e) { return this._errorTeams(e, T); }
+    if (!lista.length) { msg.textContent = "No hay reuniones de Teams en tu calendario de los últimos 14 días."; return; }
+    msg.textContent = "Elige la reunión. Trae la transcripción que hizo Teams, con el nombre de quien habla.";
+    const box = document.createElement("div");
+    box.className = "nl-teams";
+    const fmt = (iso) => new Date(iso).toLocaleString("es-CL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    box.innerHTML = lista.slice(0, 30).map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.titulo)}</b><small>${esc(fmt(r.inicio))}</small></button>`).join("")
+      + `<button type="button" class="nl-teams-x" data-x>Cancelar</button>`;
+    msg.after(box);
+    box.addEventListener("click", async (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      box.remove();
+      if (b.hasAttribute("data-x")) { msg.textContent = ""; return; }
+      const r = lista[+b.dataset.i];
+      msg.textContent = `Trayendo la transcripción de "${r.titulo}"…`;
+      try {
+        const frases = await T.transcripcion(this.teams, r.enlace);
+        const ya = new Set(this.t.map((x) => `${x.t}|${x.s}`));
+        const nuevas = frases.filter((x) => !ya.has(`${x.t}|${x.s}`));
+        this.t.push(...nuevas);
+        this.t.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+        this._renderTrans(); this._estadoTransBtn(); this.onCambio();
+        const quienes = [...new Set(frases.map((x) => x.n).filter(Boolean))];
+        msg.textContent = `Listo: ${nuevas.length} frases de "${r.titulo}"${quienes.length ? ` (${quienes.join(", ")})` : ""}. Puedes pasarlas a la hoja.`;
+      } catch (err) { this._errorTeams(err, T); }
+    });
+  }
+  _errorTeams(e, T) {
+    const msg = this.el.pmsg;
+    msg.textContent = e?.message || "No se pudo conectar con Teams.";
+    if (e?.codigo === "permiso" && T) {
+      const a = document.createElement("a");
+      a.href = T.enlaceConsentimiento(); a.target = "_blank"; a.rel = "noopener";
+      a.textContent = " Aprobar permiso (administrador)";
+      msg.append(a);
+    }
+    this.onError(msg.textContent);
+  }
   async _copiarTrans() {
-    const s = this.t.map((x) => `[${horaCorta(x.t)}] ${x.s}`).join("\n");
+    const s = this.t.map((x) => this._lineaTrans(x)).join("\n");
     try { await navigator.clipboard.writeText(s); this.el.pmsg.textContent = "Transcripción copiada."; }
     catch { this.el.pmsg.textContent = "No se pudo copiar."; }
   }
   // "Pasar a la hoja" crea un cuadro con la transcripción y lo deja enlazado: las frases nuevas se siguen
   // escribiendo en ese cuadro mientras se transcribe. Tocarlo de nuevo deja de pasarlas.
   _cuadroTrans() { return this.vinculo && this.d.textos.find((x) => x.id === this.vinculo); }
-  _lineaTrans(x) { return `[${horaCorta(x.t)}] ${x.s}`; }
+  _lineaTrans(x) { return `[${horaCorta(x.t)}] ${x.n ? x.n + ": " : ""}${x.s}`; }
   _transAHoja() {
     if (this._cuadroTrans()) {
       this.vinculo = null; this._estadoPasar();

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión documental · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=35">
+  <link rel="stylesheet" href="styles.css?v=39">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
@@ -235,6 +235,21 @@
     <form method="dialog"><button class="sheet-cancel" type="submit">Cerrar</button></form>
   </dialog>
 
+  <!-- Mover a…: destino dentro de la carpeta del proyecto (los comentarios del visor siguen al documento). -->
+  <dialog id="moveDlg" class="projects dup move-dlg" aria-labelledby="moveTitle">
+    <div class="preview-head"><div class="preview-title" id="moveTitle">Mover a…</div></div>
+    <div class="proj-body">
+      <p class="move-name"><svg class="ic" aria-hidden="true"><use href="#ic-folder-move"/></svg> <b id="moveName"></b></p>
+      <div id="moveTree" class="tree move-tree" aria-label="Carpeta de destino"></div>
+      <p id="moveTo" class="move-to muted"></p>
+      <p class="muted small">Sólo dentro de este proyecto. Los comentarios del visor, las versiones y el historial se mantienen.</p>
+      <div class="row-actions">
+        <button id="moveGo" class="btn primary" type="button">Mover aquí</button>
+        <form method="dialog"><button class="btn ghost" type="submit">Cancelar</button></form>
+      </div>
+    </div>
+  </dialog>
+
   <!-- iPhone: si el archivo tardó en bajar, el sistema pide otro toque para abrir "Guardar en Archivos". -->
   <dialog id="saveDlg" class="sheet" aria-labelledby="saveTitle">
     <div class="sheet-grip" aria-hidden="true"></div>
@@ -452,6 +467,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=37"></script>
+  <script type="module" src="app.js?v=39"></script>
 </body>
 </html>

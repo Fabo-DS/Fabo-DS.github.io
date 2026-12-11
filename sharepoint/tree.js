@@ -69,6 +69,20 @@ export class FolderTree {
     this.el.querySelector(".tree-row.sel")?.scrollIntoView({ block: "nearest" });
   }
 
+  // Carpetas cuyo contenido cambió (p. ej. al mover algo): se vuelven a pedir si están abiertas.
+  async invalidate(ids) {
+    const keys = [...new Set(ids.map((id) => id || ROOT))];
+    for (const k of keys) { const n = this.nodes.get(k); if (n) n.children = null; }
+    await Promise.all(keys.filter((k) => this.nodes.get(k)?.expanded).map((k) => this._load(k)));
+    this.render();
+  }
+
+  // ¿`id` es `anc` o está dentro de él? (para no mover una carpeta dentro de sí misma)
+  within(id, anc) {
+    for (let n = this.nodes.get(id ?? ROOT); n; n = this.nodes.get(n.parent)) if (n.id === anc) return true;
+    return false;
+  }
+
   // Sin carpeta seleccionada (p. ej. mostrando resultados de búsqueda).
   clearSelection() { this.selected = null; this.render(); }
 

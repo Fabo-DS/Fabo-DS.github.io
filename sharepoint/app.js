@@ -421,6 +421,7 @@ function renderRows() {
   $("sortDir").innerHTML = ic(state.sort.desc ? "arrow-down" : "arrow-up");
   $("sortDir").title = state.sort.desc ? "Descendente" : "Ascendente";
   $("itemCount").textContent = `${items.length} elemento${items.length === 1 ? "" : "s"}`;
+  const drag = canMove() && !TOUCH(); // en PC se arrastra; en celular/tablet, ⋮ → Mover a…
   $("rows").innerHTML = items.map((it) => {
     if (it.queued) return queuedRow(it);
     const name = it.isFolder
@@ -445,7 +446,7 @@ function renderRows() {
     // Las acciones (ver, guardar, comentar, descargar…) están en el menú ⋮ de cada fila.
     const more = `<button class="more-btn" data-more="${esc(it.id)}" aria-label="Opciones de ${esc(it.name)}" title="Opciones"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`;
     const unavail = !navigator.onLine && !ost && !it.isFolder;
-    return `<tr data-id="${esc(it.id)}"${it.isFolder ? ' data-folder="1"' : ""}${unavail ? ' class="unavail" title="Sin conexión: este archivo no está guardado en el equipo"' : ""}>
+    return `<tr data-id="${esc(it.id)}"${it.isFolder ? ' data-folder="1"' : ""}${drag ? ' draggable="true"' : ""}${unavail ? ' class="unavail" title="Sin conexión: este archivo no está guardado en el equipo"' : ""}>
       <td class="c-name"><div class="name-cell"><span class="ico">${fileIco(it)}</span><div class="nm">${name}<span class="cmt-m">${cmt}</span>${code}${pend}${offBadge}${path}<div class="sub">${it.status ? `<span class="st ${badgeClass(it.status)}">${esc(it.status)}</span>` : ""}<span>${esc(subLine(it))}</span></div></div>${more}</div></td>
       <td class="c-meta c-rev">${esc(it.revision)}</td>
       <td class="c-meta c-mod" title="${esc(fmtDate(it.modified))}">${fmtShort(it.modified) || "—"}</td>
@@ -2296,12 +2297,14 @@ function openSheet(id, anchor = null) {
     ? [["open", "folder-open", "Abrir"], web && ["share", "link", "Compartir"]]
     : [["download", "download", "Descargar"], web && ["share", "link", "Compartir"], del]).filter(Boolean).slice(0, 3);
   const inTiles = new Set(tiles.map((t) => t[0]));
-  const acts = (it.isFolder ? [["offline", "offline", "Disponible sin conexión", "switch"]] : [
+  const mv = canMove() && ["move", "folder-move", "Mover a…"];
+  const acts = (it.isFolder ? [["offline", "offline", "Disponible sin conexión", "switch"], mv, perm.rename && ["rename", "pencil", "Cambiar nombre"]] : [
     ["offline", "offline", "Disponible sin conexión", "switch"],
     ["view", "eye", "Ver"],
     perm.editProps && ["desc", "pencil", it.description ? "Editar descripción" : "Agregar descripción"],
     perm.upload && ["version", "upload", "Subir nueva versión"],
     perm.rename && ["rename", "pencil", "Cambiar nombre"],
+    mv,
     ["props", "info", "Detalles y propiedades"],
     ["versions", "history", "Historial de versiones"],
     web && ["sharepoint", "external", "Abrir en SharePoint"],
@@ -2361,10 +2364,142 @@ async function sheetAction(act, id) {
   if (act === "sharepoint") { window.open(it.webUrl, "_blank", "noopener"); return; }
   if (act === "props") { await preview(id); return toggleProps(); }
   if (act === "versions") { await preview(id); return toggleVersions(); }
+  if (act === "move") return openMove(it);
   // Renombrar y eliminar trabajan sobre el documento "actual" (state.previewId).
   state.previewId = id;
   if (act === "rename") return renameItem();
   if (act === "delete") return deleteItem();
+}
+
+// ---------- mover documentos y carpetas ----------
+// Sólo dentro del proyecto abierto (la raíz del proyecto es el límite) y para quienes pueden
+// renombrar (Ingeniero, Jefe de proyecto, Administrador). Graph mueve con PATCH parentReference:
+// el documento conserva su id, así que sus comentarios del visor PDF, el historial, las versiones y
+// la copia sin conexión siguen con él.
+const canMove = () => !!state.project && !!can().rename;
+const moveFromId = () => (state.query ? undefined : currentFolderId()); // carpeta de origen (desconocida en búsquedas)
+
+// ¿Se puede soltar `it` en la carpeta `destId` (null = raíz del proyecto)?
+function moveBlocked(it, destId) {
+  if (!it) return "No se encontró el elemento.";
+  if (it.id === destId) return "Es la misma carpeta.";
+  if (destId === moveFromId()) return "Ya está en esa carpeta.";
+  if (it.isFolder && destId && state.tree?.within(destId, it.id)) return "No se puede mover una carpeta dentro de sí misma.";
+  return "";
+}
+
+async function moveItem(it, dest) {
+  if (!canMove()) return;
+  const why = moveBlocked(it, dest.id);
+  if (why) { toast(why); return; }
+  if (!navigator.onLine) { banner("Sin conexión: para mover se necesita señal.", true); return; }
+  const from = moveFromId();
+  try {
+    await state.lib.move(it.id, dest.id);
+  } catch (err) {
+    const msg = err.status === 409 || /nameAlreadyExists|already exists|ya existe/i.test(err.code + " " + err.message)
+      ? `Ya hay un elemento llamado "${it.name}" en "${dest.name}". Cámbiale el nombre antes de moverlo.`
+      : err.message;
+    alert(`No se pudo mover "${it.name}": ${msg}`);
+    return;
+  }
+  if (!it.isFolder) {
+    const origen = [rootLabel(), ...state.path.map((p) => p.name)].join(" / ");
+    state.lib.addHistory?.({ title: "Movido", docId: it.id, action: "move", from: it.status || "", to: it.status || "",
+      comment: state.query ? `→ ${dest.name}` : `${origen} → ${dest.name}`, email: state.account?.email || "" }).catch(() => {});
+  }
+  toast(`"${it.name}" se movió a "${dest.name}".`);
+  await load();
+  state.tree?.invalidate([from, dest.id, it.isFolder ? it.id : undefined].filter((x) => x !== undefined))
+    .then(() => state.tree.setPath(state.path, { select: !state.query })).catch(() => {});
+}
+
+// "Mover a…": árbol de carpetas del proyecto para elegir el destino (celular, tablet y PC).
+let moveTree = null;
+function openMove(it) {
+  if (!canMove()) return;
+  const dlg = $("moveDlg");
+  state.moving = { it, dest: null };
+  $("moveName").textContent = it.name;
+  if (!moveTree) moveTree = new FolderTree($("moveTree"), {
+    listFolders: async (id) => (await state.lib.listChildren(id)).filter((i) => i.isFolder),
+    onSelect: (path) => pickMoveDest(path),
+  });
+  moveTree.reset(rootLabel());
+  const start = state.query ? [] : state.path.filter((p) => !String(p.id).startsWith("local-"));
+  moveTree.invalidate([null]).then(() => moveTree.setPath(start)).then(() => pickMoveDest(start)).catch(() => {});
+  pickMoveDest(start);
+  dlg.showModal();
+}
+
+function pickMoveDest(path) {
+  const m = state.moving;
+  if (!m) return;
+  const last = path.at(-1);
+  const dest = { id: last?.id || null, name: last?.name || rootLabel() };
+  const inside = m.it.isFolder && path.some((p) => p.id === m.it.id);
+  const why = inside ? "No se puede mover una carpeta dentro de sí misma." : moveBlocked(m.it, dest.id);
+  m.dest = why ? null : dest;
+  $("moveTo").textContent = why || `Destino: ${[rootLabel(), ...path.map((p) => p.name)].join(" / ")}`;
+  $("moveTo").classList.toggle("warn", !!why);
+  $("moveGo").disabled = !!why;
+}
+
+// PC: arrastrar una fila y soltarla en una carpeta de la lista, de la ruta o del árbol.
+function dropTarget(el) {
+  const row = el.closest?.("#rows tr[data-folder]");
+  if (row) { const f = state.items.find((i) => i.id === row.dataset.id); return f && { el: row, id: f.id, name: f.name }; }
+  const crumb = el.closest?.("#breadcrumb button[data-depth]");
+  if (crumb) {
+    const d = Number(crumb.dataset.depth), p = d ? state.path[d - 1] : null;
+    return { el: crumb, id: p?.id || null, name: p?.name || rootLabel() };
+  }
+  const tr = el.closest?.("#tree .tree-row");
+  if (tr) {
+    const id = tr.dataset.id || null, n = state.tree?.nodes.get(tr.dataset.id);
+    return { el: tr, id, name: id ? n?.name || "" : rootLabel() };
+  }
+  return null;
+}
+
+function wireMove() {
+  let over = null;
+  const clear = () => { over?.classList.remove("drop-over"); over = null; };
+  $("rows").addEventListener("dragstart", (e) => {
+    const tr = e.target.closest?.("tr[data-id][draggable]");
+    if (!tr || !canMove()) return;
+    state.dragId = tr.dataset.id;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", state.items.find((i) => i.id === tr.dataset.id)?.name || "");
+    tr.classList.add("drag-src");
+    document.body.classList.add("moving");
+  });
+  document.addEventListener("dragend", () => {
+    state.dragId = null; clear();
+    document.body.classList.remove("moving");
+    document.querySelectorAll(".drag-src").forEach((x) => x.classList.remove("drag-src"));
+  });
+  document.addEventListener("dragover", (e) => {
+    if (!state.dragId) return;
+    const t = dropTarget(e.target), it = state.items.find((i) => i.id === state.dragId);
+    if (!t || moveBlocked(it, t.id)) { clear(); e.dataTransfer.dropEffect = "none"; return; }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (over !== t.el) { clear(); over = t.el; over.classList.add("drop-over"); }
+  });
+  document.addEventListener("drop", (e) => {
+    if (!state.dragId) return;
+    e.preventDefault();
+    const t = dropTarget(e.target), it = state.items.find((i) => i.id === state.dragId);
+    state.dragId = null; clear(); document.body.classList.remove("moving");
+    if (t && it) moveItem(it, t);
+  });
+  $("moveGo").addEventListener("click", () => {
+    const m = state.moving;
+    $("moveDlg").close();
+    if (m?.dest) moveItem(m.it, m.dest);
+  });
+  $("moveDlg").addEventListener("close", () => { state.moving = null; });
 }
 
 // ---------- árbol de carpetas (panel izquierdo) ----------
@@ -2425,6 +2560,7 @@ function wireTree() {
 
 function wire() {
   wireTree();
+  wireMove();
   $("breadcrumb").addEventListener("click", (e) => {
     const d = e.target.closest("button")?.dataset.depth;
     if (e.target.closest("[data-clear]")) return clearSearch();
@@ -2570,11 +2706,12 @@ function wire() {
 
   const dz = $("dropZone");
   let depth = 0;
-  dz.addEventListener("dragenter", (e) => { e.preventDefault(); if (!can().upload) return; depth++; dz.classList.add("dragging"); });
+  dz.addEventListener("dragenter", (e) => { e.preventDefault(); if (state.dragId || !can().upload) return; depth++; dz.classList.add("dragging"); });
   dz.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; dz.classList.remove("dragging"); } });
   dz.addEventListener("dragover", (e) => e.preventDefault());
   dz.addEventListener("drop", (e) => {
     e.preventDefault(); depth = 0; dz.classList.remove("dragging");
+    if (state.dragId) return; // arrastre interno: lo maneja wireMove()
     uploadFiles([...e.dataTransfer.files].filter((f) => f.size > 0 || f.type));
   });
 }
@@ -2887,7 +3024,8 @@ async function openNote(item = null) {
   $("noteTitle").readOnly = !editable;
   $("noteSave").hidden = !editable;
   $("notesDlg").showModal();
-  notes.hoja = new NotaLienzo($("noteHost"), { editable, onCambio: noteChanged, onError: (m) => toast(m) });
+  notes.hoja = new NotaLienzo($("noteHost"), { editable, onCambio: noteChanged, onError: (m) => toast(m),
+    teams: DEMO ? null : (scopes) => state.auth.getToken(scopes) });
   notes.hoja.cargar(doc, trans);
   renderNoteFoot();
   if (recuperar) { notes.sucia = true; setNoteState("Borrador recuperado, sin guardar"); }

@@ -248,6 +248,17 @@ export class GraphLibrary {
     });
   }
 
+  // Mueve a otra carpeta de la misma biblioteca. El elemento conserva su id, así que los
+  // comentarios del visor PDF (DocumentoId = sp:<driveId>:<itemId>), el historial, las versiones
+  // y las copias sin conexión lo siguen. Si en el destino ya hay uno con el mismo nombre, falla (409).
+  async move(itemId, parentId) {
+    return this._fetch(`/drives/${this.drive.id}/items/${itemId}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parentReference: { id: parentId || this.rootId || (await this.rootItem()).id },
+        "@microsoft.graph.conflictBehavior": "fail" }),
+    });
+  }
+
   // En SharePoint va a la papelera de reciclaje del sitio (recuperable).
   async remove(itemId) {
     return this._fetch(`/drives/${this.drive.id}/items/${itemId}`, { method: "DELETE" });
@@ -733,6 +744,15 @@ export class MockLibrary {
     if (this.items.some((i) => i !== it && i.parent === it.parent && i.name.toLowerCase() === name.toLowerCase()))
       throw new Error("ya existe un elemento con ese nombre");
     it.name = name;
+  }
+  async move(itemId, parentId) {
+    const it = this.items.find((i) => i.id === itemId), parent = parentId || this.rootId || null;
+    if (this.items.some((i) => i !== it && i.parent === parent && i.name.toLowerCase() === it.name.toLowerCase()))
+      throw Object.assign(new Error("ya existe un elemento con ese nombre en la carpeta de destino"), { status: 409 });
+    for (let p = parent; p; p = this.items.find((i) => i.id === p)?.parent)
+      if (p === itemId) throw new Error("no se puede mover una carpeta dentro de sí misma");
+    it.parent = parent;
+    return this._pub(it);
   }
   async remove(itemId) {
     const kill = (id) => { this.items.filter((i) => i.parent === id).forEach((c) => kill(c.id)); this.items = this.items.filter((i) => i.id !== id); };
