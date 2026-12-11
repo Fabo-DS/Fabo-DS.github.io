@@ -54,14 +54,16 @@ export function normalizarCorreos(v) {
 }
 
 // ---------- acceso ----------
-// Administradores de la plataforma y quienes estén en ConfigFinanzas.acceso.
+// Sólo quienes estén en ConfigFinanzas.acceso (Ignacio, 2026-12-11: sólo Ignacio y Fabián; los demás administradores
+// no entran). Mientras la lista esté vacía entran los administradores, para poder configurarla la primera vez.
 export function puedeFinanzas(me, conf) {
   if (!me) return false;
-  if (me.role === "Administrador") return true;
-  return (conf?.acceso || []).map(normEmail).includes(normEmail(me.email));
+  const acceso = (conf?.acceso || []).map(normEmail).filter(Boolean);
+  if (!acceso.length) return me.role === "Administrador";
+  return acceso.includes(normEmail(me.email));
 }
-// Cambiar quién tiene acceso: sólo un administrador.
-export const puedeConfigurarAcceso = (me) => me?.role === "Administrador";
+// Cambiar quién tiene acceso: un administrador que tenga acceso a Finanzas.
+export const puedeConfigurarAcceso = (me, conf) => me?.role === "Administrador" && puedeFinanzas(me, conf);
 
 // ---------- montos y fechas ----------
 export const vencimientoFactura = (fechaEmision, plazoDias = FIN_DEFAULTS.plazoPagoDias) => (fechaEmision ? sumarDias(fechaEmision, Number(plazoDias) || 0) : "");

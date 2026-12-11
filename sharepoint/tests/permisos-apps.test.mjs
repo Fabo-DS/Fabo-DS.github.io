@@ -27,9 +27,11 @@ test("miembrosApp: cotizaciones = equipo con rol que cotiza; administradores apa
   assert.deepEqual(m.administradores, ["ana@x.cl"]);
 });
 
-test("miembrosApp: finanzas = acceso de ConfigFinanzas; todos = registrados", () => {
+test("miembrosApp: finanzas = sólo el acceso de ConfigFinanzas (también la administradora que esté ahí); todos = registrados", () => {
   const f = miembrosApp(app("finanzas"), { users: USERS, accesoFin: ["Conta@x.cl", "ana@x.cl"], adminsCfg: [] });
-  assert.deepEqual(f.usuarios, ["conta@x.cl"]);
+  assert.deepEqual(f.usuarios, ["ana@x.cl", "conta@x.cl"]);
+  // El grupo de administradores no recibe permiso en las listas de Finanzas.
+  assert.ok(planApp(app("finanzas")).every((o) => Object.keys(o.asignaciones).length === 1 && o.asignaciones["Finanzas Usuarios"]));
   const t = miembrosApp(app("documental"), { users: USERS, adminsCfg: ["fijo@x.cl"] });
   assert.deepEqual(t.usuarios, ["ana@x.cl", "fijo@x.cl", "ing@x.cl", "jefe@x.cl", "vis@x.cl"]);
   assert.deepEqual(t.administradores, ["ana@x.cl", "fijo@x.cl"]);

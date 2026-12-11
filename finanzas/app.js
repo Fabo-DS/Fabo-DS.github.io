@@ -690,7 +690,7 @@ async function importar(btn) {
 
 // ---------- avisos y acceso ----------
 function vistaAvisos() {
-  const c = state.conf, admin = puedeConfigurarAcceso(state.me);
+  const c = state.conf, admin = puedeConfigurarAcceso(state.me, state.conf);
   const av = avisosDelDia(state.facturas, state.pagos, state.cots, c, state.hoy);
   const correo = correoResumen(av, { hoy: state.hoy, fmt: (n, mo) => fmt(n, mo, ccCfg) });
   return `
@@ -707,7 +707,7 @@ function vistaAvisos() {
           <label class="check"><input type="checkbox" name="avisarCotizaciones"${c.avisarCotizaciones !== false ? " checked" : ""}> Ofertas enviadas o en negociación con la validez vencida</label>
           <label class="check"><input type="checkbox" name="copiarJefe"${c.copiarJefe ? " checked" : ""}> Copiar al jefe de proyecto del centro</label>
           <h3 class="sub-title">Quién entra a Finanzas</h3>
-          <p class="note">Los administradores de la plataforma siempre entran. Agrega aquí a las personas de finanzas.${admin ? "" : " Sólo un administrador puede cambiarlo."}</p>
+          <p class="note">Sólo entran los correos de esta lista: los demás administradores de la plataforma no ven Finanzas ni la facturación de los centros de costo. Si la lista queda vacía, entran todos los administradores para poder configurarla.${admin ? " Incluye tu propio correo para no perder el acceso." : " Sólo un administrador puede cambiarla."}</p>
           <label>Correos con acceso<textarea name="acceso" rows="2"${admin ? "" : " readonly"} placeholder="correo@abscontrol.cl">${esc((c.acceso || []).join("; "))}</textarea></label>
           <p class="note">Además, cada una necesita permiso de edición en las listas ${esc(Object.values(cfg.listas).join(", "))} del sitio ${esc(state.fin.location)}.</p>
           <div class="bar-fin"><span class="note err" id="avisosMsg" role="status"></span><span class="grow"></span><button type="submit" class="btn primary">Guardar</button></div>
@@ -733,13 +733,16 @@ async function guardarAvisos(form) {
       diasAntes: entero(form.elements.diasAntes.value, 3), repetirCadaDias: entero(form.elements.repetirCadaDias.value, 7),
       avisarFacturas: form.elements.avisarFacturas.checked, avisarCotizaciones: form.elements.avisarCotizaciones.checked, copiarJefe: form.elements.copiarJefe.checked,
       modificadoPor: state.me.email, modificado: new Date().toISOString() };
-    if (puedeConfigurarAcceso(state.me)) c.acceso = normalizarCorreos(form.elements.acceso.value);
+    if (puedeConfigurarAcceso(state.me, state.conf)) {
+      c.acceso = normalizarCorreos(form.elements.acceso.value);
+      if (c.acceso.length && !c.acceso.includes(normEmail(state.me.email))) throw new Error("Incluye tu propio correo en el acceso: si no, pierdes la entrada a Finanzas.");
+    }
     btn.disabled = true;
     const antes = (state.conf.acceso || []).join(";");
     state.conf = await state.fin.guardarConfig(c);
     render(); toast("Avisos guardados.");
     // Si Finanzas ya está protegida en SharePoint, su grupo pasa a tener exactamente el nuevo acceso.
-    if (state.sp && puedeConfigurarAcceso(state.me) && antes !== (c.acceso || []).join(";")) {
+    if (state.sp && puedeConfigurarAcceso(state.me, state.conf) && antes !== (c.acceso || []).join(";")) {
       state.sp.sincronizar({ users: state.users || [], accesoFin: c.acceso || [] }, ["finanzas"])
         .then((r) => { if (r.length) toast("Acceso a Finanzas actualizado también en SharePoint."); });
     }
@@ -858,7 +861,7 @@ async function cargar() {
   if (!state.acceso) {
     $("setup").hidden = true; $("tabs").hidden = true;
     $("sub").textContent = "Sin acceso";
-    $("view").innerHTML = `<p class="empty">Finanzas es sólo para los administradores y las personas de finanzas.${estado.config === "error" ? ` (No pude leer ${esc(cfg.listas.config)}: ${esc(state.fin.error("config"))}.)` : ""} Si lo necesitas, pídele acceso a un administrador.</p>`;
+    $("view").innerHTML = `<p class="empty">Finanzas es sólo para las personas con acceso a finanzas.${estado.config === "error" ? ` (No pude leer ${esc(cfg.listas.config)}: ${esc(state.fin.error("config"))}.)` : ""} Si lo necesitas, pídeselo a quien administra Finanzas.</p>`;
     return;
   }
   renderSetup(estado);

@@ -31,8 +31,11 @@ Página: `/finanzas/` (demo sin SharePoint: `/finanzas/?demo=1`; como persona de
   (automática)**. Anulada, con su motivo (nota de crédito). La app guarda el estado en la lista para el flujo.
 - **Avisos por correo** desde la cuenta de finanzas con un flujo diario de Power Automate:
   ver [`AVISOS-POWER-AUTOMATE.md`](AVISOS-POWER-AUTOMATE.md).
-- **Acceso:** administradores de la plataforma y los correos de `ConfigFinanzas.Acceso`. Es lo que muestra la
-  interfaz; la protección real son los permisos de SharePoint de las listas (ver abajo).
+- **Acceso (Ignacio, 2026-12-11):** **sólo** los correos de `ConfigFinanzas.Acceso` (hoy Ignacio y Fabián); los
+  demás administradores no ven Finanzas ni la «Facturación y cobro» de los centros de costo. Con la lista vacía entran
+  los administradores, para configurarla. Al proteger Finanzas en SharePoint (Gestión de usuarios), las listas y las
+  carpetas de facturas y pagos quedan sólo para el grupo «Finanzas Usuarios» (= esa lista), sin el grupo de
+  administradores. Los propietarios del sitio de administración siempre conservan acceso en SharePoint.
 
 ## Histórico de facturas (Ignacio, 2026-12-10)
 
@@ -75,6 +78,6 @@ biblioteca del sitio de administración, `Centros de costo/<CC - nombre>/Factura
 Configuración: `/config/finanzas.js` (nombres de listas, plazo, medios de pago; sin correos de personas).
 
 **Permisos recomendados:** en `/sites/Administracion`, cortar la herencia de `FacturasCC`, `PagosCC` y
-`ConfigFinanzas` y dar edición sólo al grupo de administradores y a finanzas, y lectura a la cuenta del flujo.
+`ConfigFinanzas` y dar edición sólo a las personas del acceso de Finanzas, y lectura a la cuenta del flujo.
 
 Pruebas: `node --test finanzas/tests/*.mjs`

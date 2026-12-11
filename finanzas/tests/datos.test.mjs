@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ESTADOS_FACT, vencimientoFactura, montosFactura, estadoFactura, facturasDesdeEstadosPago, validarFactura, validarPago, resumenCobranza,
-  resumenCentroFin, tocaAviso, avisosDelDia, pendientes, correoResumen, puedeFinanzas, normalizarCorreos, facturaACampos, configACampos,
+  resumenCentroFin, tocaAviso, avisosDelDia, pendientes, correoResumen, puedeFinanzas, puedeConfigurarAcceso, normalizarCorreos, facturaACampos, configACampos,
   CONFIG_VACIA, nombreEP, rutaArchivoFin,
 } from "../datos.js";
 import { datosDemo } from "../demo.js";
@@ -117,9 +117,12 @@ test("avisosDelDia y pendientes: facturas vencidas, por vencer y ofertas con la 
   assert.match(c.html, /miércoles, 2 de diciembre de 2026|miércoles 2 de diciembre de 2026/);
 });
 
-test("puedeFinanzas: administradores y quienes estén en el acceso de finanzas", () => {
+test("puedeFinanzas: sólo quienes estén en el acceso; sin lista, los administradores (para configurarla)", () => {
   const conf = { acceso: ["Finanzas@Absolute.cl"] };
   assert.equal(puedeFinanzas({ email: "x@y.cl", role: "Administrador" }, {}), true);
+  assert.equal(puedeFinanzas({ email: "x@y.cl", role: "Administrador" }, conf), false);
+  assert.equal(puedeConfigurarAcceso({ email: "finanzas@absolute.cl", role: "Administrador" }, conf), true);
+  assert.equal(puedeConfigurarAcceso({ email: "finanzas@absolute.cl", role: "Visita" }, conf), false);
   assert.equal(puedeFinanzas({ email: "finanzas@absolute.cl", role: "Visita" }, conf), true);
   assert.equal(puedeFinanzas({ email: "otro@absolute.cl", role: "Jefe de proyecto" }, conf), false);
   assert.equal(puedeFinanzas(null, conf), false);
