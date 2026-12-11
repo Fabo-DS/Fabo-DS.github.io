@@ -217,3 +217,23 @@ test("faltan(): CentrosCosto sin permiso (404) no cuenta para quien no la necesi
   assert.deepEqual(store.faltan(), ["CentrosCosto"]);
   assert.deepEqual(store.faltan(["centros"]), []);
 });
+
+test("secciones con tabla o imágenes: validación y copia desde la plantilla", async () => {
+  const { seccionConContenido, nuevaSeccion, normalizarSeccion, nuevaDesdePlantilla, plantillaVacia } = await import("../datos.js");
+  const t = nuevaSeccion("tabla");
+  assert.equal(t.tipo, "tabla");
+  assert.equal(seccionConContenido({ ...t, obligatoria: true }), false);
+  t.tabla.filas[0][0] = "PLC";
+  assert.equal(seccionConContenido(t), true);
+  const im = nuevaSeccion("imagen");
+  assert.deepEqual(im.imagenes, []);
+  im.imagenes.push({ archivo: "x" });
+  assert.equal(seccionConContenido(im), true);
+  // filas desparejas se ajustan a las columnas
+  assert.deepEqual(normalizarSeccion({ tipo: "tabla", tabla: { columnas: ["A", "B"], filas: [["1"], ["2", "3", "4"]] } }).tabla.filas, [["1", ""], ["2", "3"]]);
+  // la cotización no comparte la tabla con la plantilla
+  const pl = { ...plantillaVacia(), secciones: [t] };
+  const c = nuevaDesdePlantilla(pl);
+  c.secciones[0].tabla.filas[0][0] = "cambiado";
+  assert.equal(t.tabla.filas[0][0], "PLC");
+});

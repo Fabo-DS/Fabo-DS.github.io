@@ -55,7 +55,7 @@ test("valoresWord y documento completo sin marcadores pendientes", () => {
   const out = rellenarDocumento(plantilla, v, { rid: "rId9", cx: 100, cy: 50 });
   assert.equal(out.match(/\{\{/g), null);
   assert.ok(out.includes('r:embed="rId9"'));
-  assert.equal((out.match(/<w:tr>/g) || []).length, 8);
+  assert.equal((out.match(/<w:tr>/g) || []).length, 8 + 6); // hitos + ítems + tabla de la sección "Equipos considerados" (barra, título, encabezado y 3 filas)
   const sinHitos = rellenarDocumento(plantilla, { ...v, hitos: [] }, null);
   assert.ok(!sinHitos.includes("Revisión de ingeniería") && !sinHitos.includes("<w:drawing"));
 });
@@ -63,4 +63,49 @@ test("valoresWord y documento completo sin marcadores pendientes", () => {
 test("medidaLogo y nombre de archivo", () => {
   assert.deepEqual(medidaLogo(200, 100), [1800000, 900000]);
   assert.equal(nombreArchivo({ numero: "6926", revision: 1, titulo: "Integración filtros: TT-120" }), "Oferta_6926_Rev1_Integracion_filtros_TT-120.docx");
+});
+
+test("sección con tabla: formato Absolute, N° automático y sin filas vacías", async () => {
+  const { seccionWord, xmlTabla, anchosColumnas } = await import("../word.js");
+  const s = { titulo: "Equipos", texto: "Para {cliente}:", tipo: "tabla",
+    tabla: { numerar: true, columnas: ["Equipo", "Cant."], filas: [["PLC <S7>", "2"], ["", ""], ["HMI", "1"]] } };
+  const w = seccionWord(s, { clienteNombre: "Pucobre" });
+  assert.equal(w.texto, "Para Pucobre:");
+  assert.deepEqual(w.tabla.encabezados, ["N°", "Equipo", "Cant."]);
+  assert.deepEqual(w.tabla.filas, [["1", "PLC <S7>", "2"], ["2", "HMI", "1"]]);
+  const x = xmlTabla(w.tabla);
+  assert.match(x, /w:fill="00B0F0"/);
+  assert.match(x, /<w:b\/><w:bCs\/>.*EQUIPOS<\/w:t>/); // fila de título con el título de la sección
+  assert.match(x, />CANT\.<\/w:t>/);
+  assert.match(x, /<w:tblHeader\/>/);
+  assert.match(x, /PLC &lt;S7&gt;/);
+  assert.equal((x.match(/<w:tr>/g) || []).length, 5);
+  const anchos = anchosColumnas(w.tabla);
+  assert.equal(anchos.reduce((a, b) => a + b, 0), 10710);
+  assert.equal(anchos[0], 700);
+  assert.equal(seccionWord({ ...s, tabla: { ...s.tabla, numerar: false } }, {}).tabla.encabezados[0], "Equipo");
+});
+
+test("sección con imágenes: tamaño, borde negro y título", async () => {
+  const { seccionWord, xmlImagenSeccion, medidaImagen } = await import("../word.js");
+  const im = { archivo: "a1", nombre: "foto.jpg", ancho: 1600, alto: 1200, titulo: "Tablero {proyecto}", anchoCm: 10, borde: true };
+  const w = seccionWord({ titulo: "Fotos", texto: "", tipo: "imagen", imagenes: [im, { nombre: "sin archivo" }] }, { titulo: "Filtros" });
+  assert.equal(w.imagenes.length, 1);
+  assert.equal(w.imagenes[0].titulo, "Tablero Filtros");
+  assert.deepEqual(medidaImagen(w.imagenes[0]), [3600000, 2700000]);
+  assert.deepEqual(medidaImagen({ ancho: 100, alto: 1000, anchoCm: 16 }), [720000, 7200000]); // máx. 20 cm de alto
+  const x = xmlImagenSeccion({ ...w.imagenes[0], rid: "rIdSecImg1" }, 9101);
+  assert.match(x, /<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"\/>/);
+  assert.match(x, /r:embed="rIdSecImg1"/);
+  assert.match(x, /<w:i\/><w:sz w:val="18"\/><\/w:rPr><w:t xml:space="preserve">Tablero Filtros/);
+  const sinBorde = xmlImagenSeccion({ ...w.imagenes[0], rid: "rIdSecImg1", borde: false, titulo: "" });
+  assert.doesNotMatch(sinBorde, /<w:tbl>/);
+  assert.match(xmlImagenSeccion({ nombre: "x.png" }), /Imagen no disponible: x\.png/);
+});
+
+test("xmlSecciones agrega la tabla después del texto", () => {
+  const interior = p("{{S.TITULO}}") + p("{{S.TEXTO}}");
+  const out = xmlSecciones(interior, [{ titulo: "T", texto: "Hola", tabla: { numerada: false, encabezados: ["A"], filas: [["1"]] }, imagenes: [] }]);
+  assert.ok(out.indexOf("Hola") < out.indexOf("<w:tbl>"));
+  assert.match(out, /<\/w:tbl><w:p>/);
 });

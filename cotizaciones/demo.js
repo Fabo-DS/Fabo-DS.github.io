@@ -1,6 +1,6 @@
 // Datos simulados para /cotizaciones/?demo=1 (y para las pruebas). Fechas relativas a hoy,
 // para que el resumen siempre muestre alertas. Personas y montos son ficticios.
-import { ESTADOS, plantillaVacia, nuevaDesdePlantilla, sumarDias, hoyISO, uid, TEXTOS_BASE, asignarNumero, centroDesdeCot } from "./datos.js";
+import { ESTADOS, plantillaVacia, nuevaDesdePlantilla, sumarDias, hoyISO, uid, TEXTOS_BASE, asignarNumero, centroDesdeCot } from "./datos.js?v=14";
 
 // Logo de ejemplo (monograma) en SVG; los logos reales se suben desde la ficha del cliente.
 const logo = (txt, color) => "data:image/svg+xml;base64," + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120"><rect width="240" height="120" rx="14" fill="${color}"/><text x="120" y="76" font-family="Arial" font-size="46" font-weight="700" fill="#fff" text-anchor="middle">${txt}</text></svg>`);
@@ -50,7 +50,9 @@ export function datosDemo(hoy = hoyISO()) {
   const cotizaciones = [
     cot(61, "PM", { ...conCliente(pu), titulo: "Integración de filtros línea B", estado: ESTADOS.NEGOCIACION, fechaEmision: d(-35), fechaEnvio: d(-35), validezDias: 40, fechaSeguimiento: d(0),
       aprobador: equipo[0].correo, aprobadorNombre: equipo[0].nombre,
-      secciones: base.secciones.map((s) => ({ ...s, incluida: true, texto: s.titulo === "Antecedentes" ? "El cliente incorporará nuevos filtros que deben integrarse al sistema de control existente de la planta." : s.texto })) }),
+      secciones: [...base.secciones.map((s) => ({ ...s, incluida: true, texto: s.titulo === "Antecedentes" ? "El cliente incorporará nuevos filtros que deben integrarse al sistema de control existente de la planta." : s.texto })),
+        { id: "s-demo-tabla", titulo: "Equipos considerados", tipo: "tabla", texto: "La oferta considera los siguientes equipos para {proyecto}:", obligatoria: false, incluida: true,
+          tabla: { numerar: true, columnas: ["Equipo", "Marca / modelo", "Cantidad"], filas: [["PLC", "Siemens S7-1500", "1"], ["Pantalla HMI", "Siemens TP1200", "1"], ["Módulo de E/S remotas", "ET 200SP", "2"]] } }] }),
     cot(62, "P", { ...conCliente(to), titulo: "Migración de PLC planta de bombeo", estado: ESTADOS.ENVIADA, privada: true, fechaEmision: d(-12), fechaEnvio: d(-12), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
     cot(63, "VM", { ...conCliente(ox), titulo: "Instrumentación línea de ácido", estado: ESTADOS.ENVIADA, fechaEmision: d(-27), fechaEnvio: d(-27), validezDias: 30, fechaSeguimiento: d(3), resp: { email: equipo[0].correo, name: equipo[0].nombre } }),
     cot(64, "M", { ...conCliente(pu), titulo: "Mantención CCM sala eléctrica", estado: ESTADOS.BORRADOR, fechaEmision: d(-18), creado: d(-18) + "T12:00:00Z", moneda: "CLP",

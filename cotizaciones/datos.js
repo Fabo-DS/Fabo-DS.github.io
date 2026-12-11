@@ -32,6 +32,8 @@ export const CFG_DEFAULTS = {
   empresa: { nombre: "Absolute Control", razonSocial: "Absolute Control Spa", rut: "", direccion: "", giro: "" },
   plantillaWord: "/cotizaciones/plantilla-absolute.docx",
   carpetaDocumentos: "Ofertas",
+  // Imágenes de las secciones con imágenes: biblioteca del sitio Cotizaciones, <carpetaImagenes>/<AAAA-MM>/.
+  carpetaImagenes: "Ofertas/Imagenes",
 };
 // Sitio donde van las listas con montos de los proyectos ganados (CentrosCosto y GastosCC): el de administración,
 // por la regla del repo (CLAUDE.md). Se lee de /config/sitio-admin.js; sin ese archivo queda vacío y las listas
@@ -157,6 +159,47 @@ export function porCategoria(c) {
   return out;
 }
 
+// ---------- tipos de sección ----------
+// Una sección es de texto (por defecto), con tabla o con imágenes. Las dos últimas también llevan texto, que va antes.
+//   tabla: { numerar: true, columnas: ["Descripción", …], filas: [["…", …], …] }   (numerar agrega la columna N°)
+//   imagenes: [{ id, archivo (id del archivo en SharePoint), ruta, nombre, ancho, alto (px), titulo, anchoCm, borde }]
+export const TIPOS_SECCION = [
+  { tipo: "texto", nombre: "Texto" },
+  { tipo: "tabla", nombre: "Con tabla" },
+  { tipo: "imagen", nombre: "Con imágenes" },
+];
+export const IMG_ANCHO = { min: 3, max: 16, defecto: 12 };
+export const tipoSeccion = (s) => (s?.tipo === "tabla" || s?.tipo === "imagen" ? s.tipo : "texto");
+export const tablaVacia = () => ({ numerar: true, columnas: ["Descripción", "Cantidad"], filas: [["", ""]] });
+// Deja la sección con la estructura de su tipo (sin borrar lo que ya tenía de otro tipo).
+export function normalizarSeccion(s) {
+  const t = tipoSeccion(s);
+  if (t === "tabla") {
+    const tb = s.tabla && Array.isArray(s.tabla.columnas) && s.tabla.columnas.length ? s.tabla : (s.tabla = tablaVacia());
+    tb.filas = (Array.isArray(tb.filas) ? tb.filas : []).map((f) => tb.columnas.map((_, j) => String((f || [])[j] ?? "")));
+    tb.numerar = tb.numerar !== false;
+  }
+  if (t === "imagen" && !Array.isArray(s.imagenes)) s.imagenes = [];
+  return s;
+}
+export function nuevaSeccion(tipo = "texto") {
+  const s = { id: uid("s"), titulo: "Nueva sección", texto: "", obligatoria: false, incluida: true };
+  if (tipo !== "texto") s.tipo = tipo;
+  return normalizarSeccion(s);
+}
+// Filas con algo escrito (las vacías no salen en el Word).
+export const filasConTexto = (tb) => (tb?.filas || []).filter((f) => f.some((x) => String(x || "").trim()));
+export function seccionConContenido(s) {
+  if (String(s.texto || "").trim()) return true;
+  const t = tipoSeccion(s);
+  if (t === "tabla") return filasConTexto(s.tabla).length > 0;
+  if (t === "imagen") return (s.imagenes || []).some((im) => im.archivo);
+  return false;
+}
+// Ruta de una imagen nueva en la biblioteca del sitio Cotizaciones.
+export const rutaImagen = (nombre, cfg = CFG_DEFAULTS, hoy = hoyISO()) =>
+  [cfg.carpetaImagenes || "Ofertas/Imagenes", hoy.slice(0, 7)].join("/") + "/" + String(nombre).replace(/[^A-Za-z0-9_.-]+/g, "_");
+
 // ---------- validación ----------
 // Lo obligatorio para descargar el Word o enviar: cliente, título, contacto, al menos un ítem con precio,
 // todas las secciones obligatorias con texto y los hitos obligatorios con duración.
@@ -169,7 +212,7 @@ export function validar(c) {
   if (!(c.items || []).some((it) => itemCuenta(it) && totalItem(it) > 0)) f.push("La tabla de precios no tiene ítems con precio.");
   for (const it of c.items || []) if (itemCuenta(it) && !String(it.descripcion || "").trim()) { f.push("Hay ítems de precio sin descripción."); break; }
   for (const s of c.secciones || []) {
-    if (s.obligatoria && !String(s.texto || "").trim()) f.push(`La sección obligatoria "${s.titulo}" está vacía.`);
+    if (s.obligatoria && !seccionConContenido(s)) f.push(`La sección obligatoria "${s.titulo}" está vacía.`);
   }
   for (const h of c.hitos || []) {
     if (h.obligatorio && !(Number(h.duracion) > 0)) f.push(`El hito obligatorio "${h.nombre}" no tiene duración.`);
@@ -333,7 +376,7 @@ export function nuevaDesdePlantilla(pl, { numero = "", responsable = null, hoy =
     moneda: p.moneda || cfg.monedaPorDefecto, ivaPct: p.ivaPct ?? cfg.iva, descuentoPct: 0,
     validezDias: p.validezDias ?? cfg.validezDias, fechaEmision: hoy, fechaEnvio: "", fechaSeguimiento: "", fechaCierre: "", motivoCierre: "",
     responsable: responsable?.email || "", responsableNombre: responsable?.name || "", aprobador: "", aprobadorNombre: "",
-    secciones: (p.secciones || []).map((s) => ({ ...s, id: uid("s"), incluida: true })),
+    secciones: (p.secciones || []).map((s) => ({ ...structuredClone(s), id: uid("s"), incluida: true })),
     items: (p.items || []).map((it) => ({ categoria: "Servicios", detalle: "", ...it, id: uid("i"), incluido: !it.opcional })),
     hitos: (p.hitos || []).map((h) => ({ ...h, id: uid("h") })),
     condiciones: p.condiciones || "", condicionesPago: p.condicionesPago ?? "30 días.", observaciones: "", duracionTexto: "",
@@ -580,6 +623,22 @@ export class CotStore {
     });
     return { webUrl: r?.webUrl || "", id: r?.id || "" };
   }
+
+  // Imágenes de las secciones: se guardan en la biblioteca del sitio Cotizaciones (no en una lista).
+  async subirImagen(blob, nombre) {
+    const ruta = rutaImagen(nombre, this.cfg);
+    const f = await this.guardarArchivo(ruta, blob);
+    return { archivo: f.id, ruta };
+  }
+  async leerImagen(archivo) {
+    const lista = this.l.cotizaciones, site = await lista.site();
+    const r = await lista.graph(`/sites/${site}/drive/items/${encodeURIComponent(archivo)}?$select=id,@microsoft.graph.downloadUrl`);
+    const url = r?.["@microsoft.graph.downloadUrl"];
+    if (!url) throw new Error("No se encontró la imagen en SharePoint.");
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`No se pudo bajar la imagen (${res.status}).`);
+    return res.blob();
+  }
 }
 
 // ---------- modo demo ----------
@@ -613,4 +672,6 @@ export class MockCotStore {
   async crearCarpeta(ruta) { return { webUrl: `https://demo.sharepoint.com/sites/Cotizaciones/Documentos/${encodeURI(ruta)}`, id: "carpeta-demo" }; }
   async crearProyecto(p) { return { ...p, id: this._id(), url: p.carpetaUrl, origen: "lista" }; }
   async guardarArchivo(ruta) { return { webUrl: `https://demo.sharepoint.com/sites/Cotizaciones/Documentos/${encodeURI(ruta)}`, id: "demo" }; }
+  async subirImagen(blob, nombre) { (this.imgs ||= new Map()).set(nombre, blob); return { archivo: nombre, ruta: rutaImagen(nombre) }; }
+  async leerImagen(archivo) { const b = this.imgs?.get(archivo); if (!b) throw new Error("Imagen no encontrada (demo)."); return b; }
 }

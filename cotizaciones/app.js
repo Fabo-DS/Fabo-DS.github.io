@@ -12,12 +12,12 @@ import {
   hoyISO, sumarDias, diasEntre, vencimiento, fmtMonto, calcular, totalItem, itemCuenta, plazoHitos, pagosHitos,
   numeroCompleto, validar, TIPOS, ordenarTipos, partesNumero, mismaOferta, asignarNumero, numeroProvisorio, anioDe,
   registro, vigencia, textoVigencia, centroDesdeCot, validarCentro, codigoProyecto, carpetaProyecto, alertas, resumen, plantillaVacia, nuevaDesdePlantilla, permisosCot, puedeEditar,
-  unirClientes, validarCliente, uid, rutaArchivo,
-} from "./datos.js";
-import { generarWord, nombreArchivo } from "./word.js";
+  unirClientes, validarCliente, uid, rutaArchivo, TIPOS_SECCION, IMG_ANCHO, tipoSeccion, normalizarSeccion, nuevaSeccion,
+} from "./datos.js?v=14";
+import { generarWord, nombreArchivo } from "./word.js?v=14";
 import { libroExcel } from "/compartido/excel.js";
-import { montarVistaPrevia } from "./vista-previa.js";
-import { datosDemo } from "./demo.js";
+import { montarVistaPrevia } from "./vista-previa.js?v=14";
+import { datosDemo } from "./demo.js?v=15";
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -392,21 +392,176 @@ const campo = (label, k, val, extra = "", attrs = "") => `<label${extra ? ` clas
 const ro = (draft) => draft._soloLectura ? " disabled" : "";
 
 function htmlSecciones(d, plantilla = false) {
-  return (d.secciones || []).map((s, i) => `
-    <div class="seccion${!plantilla && !s.obligatoria && s.incluida === false ? " excluida" : ""}">
+  const html = (d.secciones || []).map((s, i) => {
+    const t = tipoSeccion(normalizarSeccion(s));
+    return `
+    <div class="seccion${!plantilla && !s.obligatoria && s.incluida === false ? " excluida" : ""}" data-sec="${i}">
       <div class="sec-top">
         <input class="sec-tit" data-arr="secciones" data-i="${i}" data-k="titulo" value="${esc(s.titulo)}" aria-label="Título de la sección"${ro(d)}>
+        <select class="sec-tipo sm" data-sec-tipo="${i}" aria-label="Tipo de sección" title="Tipo de sección"${ro(d)}>${opciones(TIPOS_SECCION.map((x) => [x.tipo, x.nombre]), t)}</select>
         ${plantilla ? `<label class="check sm"><input type="checkbox" data-arr="secciones" data-i="${i}" data-k="obligatoria"${s.obligatoria ? " checked" : ""}> Obligatoria</label>`
           : s.obligatoria ? '<span class="tag">Obligatoria</span>'
           : `<label class="check sm"><input type="checkbox" data-arr="secciones" data-i="${i}" data-k="incluida"${s.incluida !== false ? " checked" : ""}${ro(d)}> Incluir</label>`}
-        <span class="grow"></span>
+        <span class="sec-btns">
         <button type="button" class="icon-btn sm" data-mover="secciones:${i}:-1" aria-label="Subir"${ro(d)}>${ic("arrow-up")}</button>
         <button type="button" class="icon-btn sm" data-mover="secciones:${i}:1" aria-label="Bajar"${ro(d)}>${ic("arrow-down")}</button>
         ${plantilla || !s.obligatoria ? `<button type="button" class="icon-btn sm" data-quitar="secciones:${i}" aria-label="Quitar sección"${ro(d)}>${ic("trash")}</button>` : ""}
+        </span>
       </div>
-      <textarea data-arr="secciones" data-i="${i}" data-k="texto" rows="${Math.min(12, Math.max(3, String(s.texto || "").split("\n").length + 1))}" placeholder="${s.obligatoria ? "Obligatoria: escribe el contenido" : "Contenido"}"${ro(d)}>${esc(s.texto)}</textarea>
-    </div>`).join("") + `<button type="button" class="btn ghost sm" data-agregar="secciones"${ro(d)}>${ic("plus")} Agregar sección</button>
-    <p class="note">Una línea en blanco separa párrafos. "- " al inicio es viñeta y "## " es subtítulo. {cliente} y {proyecto} se reemplazan en el Word.</p>`;
+      <div class="sec-cuerpo">
+      <textarea data-arr="secciones" data-i="${i}" data-k="texto" rows="${Math.min(12, Math.max(t === "texto" ? 3 : 2, String(s.texto || "").split("\n").length + 1))}" placeholder="${t !== "texto" ? (t === "tabla" ? "Texto antes de la tabla (opcional)" : "Texto antes de las imágenes (opcional)") : s.obligatoria ? "Obligatoria: escribe el contenido" : "Contenido"}"${ro(d)}>${esc(s.texto)}</textarea>
+      ${t === "tabla" ? htmlTablaSeccion(d, s, i) : t === "imagen" ? htmlImagenesSeccion(d, s, i) : ""}
+      </div>
+    </div>`; }).join("");
+  if ((d.secciones || []).some((s) => tipoSeccion(s) === "imagen")) setTimeout(cargarMiniaturas, 0);
+  return html + `<div class="agregar-sec"><span class="muted sm">Agregar sección:</span>
+      ${TIPOS_SECCION.map((x) => `<button type="button" class="btn ghost sm" data-agregar="secciones" data-sectipo="${x.tipo}"${ro(d)}>${ic(x.tipo === "tabla" ? "file-sheet" : x.tipo === "imagen" ? "image" : "plus")} ${esc(x.tipo === "texto" ? "Texto" : x.tipo === "tabla" ? "Con tabla" : "Con imágenes")}</button>`).join("")}</div>
+    <p class="note">Una línea en blanco separa párrafos. "- " al inicio es viñeta y "## " es subtítulo. {cliente} y {proyecto} se reemplazan en el Word. Las tablas salen con el formato Absolute (barra celeste y encabezados en mayúsculas) y sus filas vacías no se imprimen.</p>`;
+}
+
+// Tabla editable de una sección: celdas, agregar o quitar filas y columnas, y columna N° opcional.
+function htmlTablaSeccion(d, s, i) {
+  const tb = s.tabla, dis = ro(d);
+  return `<div class="tabla-sec">
+    <input class="tabla-tit" data-tabla-tit="${i}" value="${esc(tb.titulo)}" placeholder="Título de la tabla (vacío = ${esc(String(s.titulo || "").toLocaleUpperCase("es-CL"))})" aria-label="Título de la tabla"${dis}>
+    <div class="tabla-scroll"><table>
+      <thead><tr>${tb.numerar ? '<th class="c-n">N°</th>' : ""}${tb.columnas.map((c, j) => `<th><div class="th-ed"><input data-celda="${i}:h:${j}" value="${esc(c)}" placeholder="Columna ${j + 1}" aria-label="Encabezado de la columna ${j + 1}"${dis}>
+        ${tb.columnas.length > 1 ? `<button type="button" class="icon-btn sm" data-tabla="${i}:qcol:${j}" aria-label="Quitar columna ${j + 1}" title="Quitar columna"${dis}>${ic("x")}</button>` : ""}</div></th>`).join("")}<th class="c-op"></th></tr></thead>
+      <tbody>${tb.filas.map((f, r) => `<tr>${tb.numerar ? `<td class="c-n">${r + 1}</td>` : ""}${f.map((v, j) => `<td><input data-celda="${i}:${r}:${j}" value="${esc(v)}" aria-label="Fila ${r + 1}, ${esc(tb.columnas[j] || `columna ${j + 1}`)}"${dis}></td>`).join("")}
+        <td class="c-op"><button type="button" class="icon-btn sm" data-tabla="${i}:qfila:${r}" aria-label="Quitar fila ${r + 1}" title="Quitar fila"${dis}>${ic("trash")}</button></td></tr>`).join("")}</tbody>
+    </table></div>
+    <div class="tabla-acc">
+      <button type="button" class="btn ghost sm" data-tabla="${i}:fila"${dis}>${ic("plus")} Fila</button>
+      <button type="button" class="btn ghost sm" data-tabla="${i}:col"${dis}>${ic("plus")} Columna</button>
+      <label class="check sm"><input type="checkbox" data-tabla-num="${i}"${tb.numerar ? " checked" : ""}${dis}> Numerar ítems (columna N°)</label>
+    </div></div>`;
+}
+
+// Imágenes de una sección: miniatura, título opcional, ancho en cm y borde negro delgado.
+function htmlImagenesSeccion(d, s, i) {
+  const dis = ro(d), n = s.imagenes.length;
+  return `<div class="imgs-sec">${s.imagenes.map((im, k) => `
+    <div class="img-sec">
+      <div class="img-mini${im.borde !== false ? " con-borde" : ""}"><img data-ref="${esc(im.archivo)}" alt="${esc(im.titulo || im.nombre || "Imagen")}"></div>
+      <div class="img-campos">
+        <input data-img="${i}:${k}:titulo" value="${esc(im.titulo)}" placeholder="Título (opcional)" aria-label="Título de la imagen"${dis}>
+        <label class="img-ancho">Ancho <input type="range" min="${IMG_ANCHO.min}" max="${IMG_ANCHO.max}" step="0.5" data-img="${i}:${k}:anchoCm" value="${esc(im.anchoCm || IMG_ANCHO.defecto)}"${dis}> <output>${esc(im.anchoCm || IMG_ANCHO.defecto)} cm</output></label>
+        <label class="check sm"><input type="checkbox" data-img="${i}:${k}:borde"${im.borde !== false ? " checked" : ""}${dis}> Borde negro</label>
+      </div>
+      <div class="img-acc">
+        <button type="button" class="icon-btn sm" data-imgacc="${i}:${k}:-1" aria-label="Subir imagen"${k === 0 ? " disabled" : dis}>${ic("arrow-up")}</button>
+        <button type="button" class="icon-btn sm" data-imgacc="${i}:${k}:1" aria-label="Bajar imagen"${k === n - 1 ? " disabled" : dis}>${ic("arrow-down")}</button>
+        <button type="button" class="icon-btn sm" data-imgacc="${i}:${k}:x" aria-label="Quitar imagen"${dis}>${ic("trash")}</button>
+      </div>
+    </div>`).join("")}
+    ${d._soloLectura ? "" : `<label class="btn ghost sm subir-img">${ic("image")} Agregar imágenes<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden data-img-subir="${i}"></label>`}
+    <span class="muted sm img-estado" data-img-estado="${i}"></span>
+  </div>`;
+}
+
+// Imágenes ya bajadas (o recién subidas) de esta página: archivo → Promise<Blob>.
+const imgCache = new Map(), imgUrls = new Map();
+function blobImagen(im) {
+  const k = im?.archivo;
+  if (!k) return Promise.reject(new Error("Imagen sin archivo."));
+  if (!imgCache.has(k)) { const p = state.store.leerImagen(k); p.catch(() => imgCache.delete(k)); imgCache.set(k, p); }
+  return imgCache.get(k);
+}
+function cargarMiniaturas() {
+  for (const el of document.querySelectorAll("img[data-ref]:not([src])")) {
+    const k = el.dataset.ref;
+    if (imgUrls.has(k)) { el.src = imgUrls.get(k); continue; }
+    el.src = "data:image/gif;base64,R0lGODlhAQABAAAAACw="; // vacío mientras baja
+    blobImagen({ archivo: k }).then((b) => {
+      if (!imgUrls.has(k)) imgUrls.set(k, URL.createObjectURL(b));
+      document.querySelectorAll(`img[data-ref="${CSS.escape(k)}"]`).forEach((x) => { x.src = imgUrls.get(k); });
+    }).catch((e) => { console.warn(e); el.closest(".img-mini")?.classList.add("falla"); el.alt = "No se pudo cargar la imagen"; });
+  }
+}
+
+// Achica la foto (lado mayor 1800 px) antes de subirla; PNG queda PNG (diagramas, transparencias), el resto JPEG.
+async function prepararImagen(file) {
+  const bmp = await createImageBitmap(file);
+  const r = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * r)), h = Math.max(1, Math.round(bmp.height * r));
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const cx = cv.getContext("2d"), png = file.type === "image/png";
+  if (!png) { cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); }
+  cx.drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
+  const blob = await new Promise((ok) => cv.toBlob(ok, png ? "image/png" : "image/jpeg", 0.88));
+  return { blob, ancho: w, alto: h, ext: png ? "png" : "jpg" };
+}
+
+// Tablas e imágenes de las secciones (cotización y plantilla). avisar(): actualiza la vista preliminar.
+function enlazarSecciones(root, d, repintar, avisar) {
+  const sec = (i) => normalizarSeccion(d.secciones[Number(i)]);
+  root.addEventListener("input", (e) => {
+    const el = e.target;
+    if (el.dataset.tablaTit !== undefined) { sec(el.dataset.tablaTit).tabla.titulo = el.value; state.dirty = true; }
+    else if (el.dataset.celda) {
+      const [i, r, j] = el.dataset.celda.split(":"), tb = sec(i).tabla;
+      if (r === "h") tb.columnas[Number(j)] = el.value; else tb.filas[Number(r)][Number(j)] = el.value;
+      state.dirty = true;
+    } else if (el.dataset.img && el.type !== "checkbox") {
+      const [i, k, campo] = el.dataset.img.split(":"), im = sec(i).imagenes[Number(k)];
+      im[campo] = campo === "anchoCm" ? num(el.value) : el.value;
+      if (campo === "anchoCm") el.nextElementSibling.textContent = `${el.value} cm`;
+      state.dirty = true;
+    }
+  });
+  root.addEventListener("change", async (e) => {
+    const el = e.target;
+    if (el.dataset.secTipo !== undefined) {
+      const s = d.secciones[Number(el.dataset.secTipo)];
+      if (el.value === "texto") delete s.tipo; else s.tipo = el.value;
+      normalizarSeccion(s); state.dirty = true; repintar("secciones");
+    } else if (el.dataset.tablaNum !== undefined) {
+      sec(el.dataset.tablaNum).tabla.numerar = el.checked; state.dirty = true; repintar("secciones");
+    } else if (el.dataset.img && el.type === "checkbox") {
+      const [i, k] = el.dataset.img.split(":"), im = sec(i).imagenes[Number(k)];
+      im.borde = el.checked; el.closest(".img-sec").querySelector(".img-mini").classList.toggle("con-borde", el.checked); state.dirty = true;
+    } else if (el.dataset.imgSubir !== undefined) {
+      const i = Number(el.dataset.imgSubir), s = sec(i), files = [...el.files];
+      el.value = "";
+      if (!files.length) return;
+      const estado = root.querySelector(`[data-img-estado="${i}"]`);
+      let ok = 0;
+      for (const [n, f] of files.entries()) {
+        if (estado) estado.textContent = `Subiendo ${n + 1} de ${files.length}…`;
+        try {
+          const p = await prepararImagen(f);
+          const nombre = `${uid("img")}.${p.ext}`;
+          const r = await state.store.subirImagen(p.blob, nombre);
+          imgCache.set(r.archivo, Promise.resolve(p.blob));
+          s.imagenes.push({ id: uid("g"), archivo: r.archivo, ruta: r.ruta, nombre: f.name, ancho: p.ancho, alto: p.alto, titulo: "", anchoCm: IMG_ANCHO.defecto, borde: true });
+          ok++;
+        } catch (err) { console.warn(err); toast(`No se pudo subir ${f.name}: ${err.message}`); }
+      }
+      if (ok) { state.dirty = true; repintar("secciones"); avisar(); }
+      else if (estado) estado.textContent = "";
+    }
+  });
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tabla],[data-imgacc]");
+    if (!b || b.disabled) return;
+    if (b.dataset.tabla) {
+      const [i, acc, x] = b.dataset.tabla.split(":"), tb = sec(i).tabla;
+      if (acc === "fila") tb.filas.push(tb.columnas.map(() => ""));
+      if (acc === "col") { tb.columnas.push(`Columna ${tb.columnas.length + 1}`); tb.filas.forEach((f) => f.push("")); }
+      if (acc === "qfila") tb.filas.splice(Number(x), 1);
+      if (acc === "qcol" && tb.columnas.length > 1) { tb.columnas.splice(Number(x), 1); tb.filas.forEach((f) => f.splice(Number(x), 1)); }
+      state.dirty = true; repintar("secciones");
+      if (acc === "fila") root.querySelector(`[data-sec="${i}"] tbody tr:last-child input`)?.focus();
+      if (acc === "col") root.querySelector(`[data-sec="${i}"] thead th:nth-last-child(2) input`)?.select();
+    } else {
+      const [i, k, acc] = b.dataset.imgacc.split(":"), arr = sec(i).imagenes, a = Number(k);
+      if (acc === "x") arr.splice(a, 1);
+      else { const z = a + Number(acc); if (z < 0 || z >= arr.length) return; [arr[a], arr[z]] = [arr[z], arr[a]]; }
+      state.dirty = true; repintar("secciones");
+    }
+    avisar();
+  });
 }
 
 function htmlItems(d, plantilla = false) {
@@ -480,7 +635,7 @@ function accionesListas(root, d, repintar) {
     if (!b || b.disabled) return;
     if (b.dataset.agregar) {
       const k = b.dataset.agregar;
-      const nuevo = { secciones: { id: uid("s"), titulo: "Nueva sección", texto: "", obligatoria: false, incluida: true },
+      const nuevo = { secciones: nuevaSeccion(b.dataset.sectipo || "texto"),
         items: { id: uid("i"), descripcion: "", detalle: "", categoria: "Servicios", unidad: "gl", cantidad: 1, precio: 0, opcional: false, incluido: true },
         hitos: { id: uid("h"), nombre: "", inicio: plazoHitos(d.hitos) + 1, duracion: 1, pago: 0, obligatorio: false } }[k];
       (d[k] ||= []).push(nuevo);
@@ -600,7 +755,8 @@ function editorCotizacion(id) {
   accionesListas(form, d, repintar);
   enlazarTipos(form, d, () => { pintarNumero(d); state.dirty = true; });
   const vista = montarVistaPrevia({ split: $("edSplit"), aside: $("vista"), boton: $("btnVista"),
-    obtener: () => ({ cot: { ...limpiar(d), numero: d.id ? d.numero : numeroProvisorio(d, state.todas, cfg) }, cliente: clientePorId(d.clienteId), cfg, equipo: state.equipo }) });
+    obtener: () => ({ cot: { ...limpiar(d), numero: d.id ? d.numero : numeroProvisorio(d, state.todas, cfg) }, cliente: clientePorId(d.clienteId), cfg, equipo: state.equipo, imagen: blobImagen }) });
+  enlazarSecciones(form, d, repintar, vista.actualizar);
   enVistaCambios(form, vista);
   $("selContacto").addEventListener("change", (e) => {
     const c = clientePorId(d.clienteId), k = c?.contactos?.[Number(e.target.value)];
@@ -711,7 +867,7 @@ async function descargarWord(d) {
   if (falta.length) { toast("Completa lo obligatorio para descargar el Word."); return; }
   const b = $("btnWord"); b.disabled = true; $("edMsg").textContent = "Generando Word…";
   try {
-    const blob = await generarWord(limpiar(d), { cliente: clientePorId(d.clienteId), cfg, equipo: state.equipo });
+    const blob = await generarWord(limpiar(d), { cliente: clientePorId(d.clienteId), cfg, equipo: state.equipo, imagen: blobImagen });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = nombreArchivo(d);
     document.body.appendChild(a); a.click(); a.remove();
@@ -838,8 +994,9 @@ function editorPlantilla(id) {
   });
   accionesListas(form, d, repintar);
   enlazarTipos(form, d, () => { state.dirty = true; });
-  const vista = montarVistaPrevia({ split: $("edSplit"), aside: $("vista"), boton: $("btnVista"), obtener: () => ejemploPlantilla(d),
+  const vista = montarVistaPrevia({ split: $("edSplit"), aside: $("vista"), boton: $("btnVista"), obtener: () => ({ ...ejemploPlantilla(d), imagen: blobImagen }),
     nota: "Ejemplo con un cliente y proyecto ficticios; en la cotización se completan con los datos reales." });
+  enlazarSecciones(form, d, repintar, vista.actualizar);
   enVistaCambios(form, vista);
   $("btnUsar").addEventListener("click", () => { if (state.dirty && d.id === undefined) { toast("Guarda la plantilla primero."); return; } nuevaCot(d.id); });
   $("btnGuardar")?.addEventListener("click", async () => {
@@ -986,7 +1143,7 @@ const BTN_VISTA = `<button type="button" class="btn sm" id="btnVista" aria-press
 function enVistaCambios(form, vista) {
   form.addEventListener("input", vista.actualizar);
   form.addEventListener("change", vista.actualizar);
-  form.addEventListener("click", (e) => { if (e.target.closest("[data-agregar],[data-quitar],[data-mover]")) vista.actualizar(); });
+  form.addEventListener("click", (e) => { if (e.target.closest("[data-agregar],[data-quitar],[data-mover],[data-tabla],[data-imgacc]")) vista.actualizar(); });
 }
 // Una plantilla se muestra como una cotización de ejemplo, con datos ficticios donde irán los reales.
 function ejemploPlantilla(p) {
