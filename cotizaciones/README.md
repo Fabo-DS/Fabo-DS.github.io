@@ -70,6 +70,18 @@ en el navegador. Se puede editar en Word mientras se mantengan los marcadores:
 En el texto de las secciones: línea en blanco = párrafo nuevo, `- ` = viñeta, `## ` = subtítulo,
 `{cliente}` y `{proyecto}` se reemplazan.
 
+### Tipos de sección
+
+Cada sección es de **texto**, **con tabla** o **con imágenes** (se elige al agregarla o en el selector de la sección).
+Las dos últimas también llevan texto, que va antes.
+
+- Tabla: celdas editables, agregar o quitar filas y columnas, columna N° automática (opcional) y título de la
+  tabla (si queda vacío, el de la sección). En el Word sale con el formato de las tablas Absolute de la plantilla
+  (barra celeste, título en negrita, encabezados en mayúsculas, Arial 10, bordes negros); las filas vacías no salen.
+- Imágenes: se achican a 1800 px y se suben a la biblioteca del sitio Cotizaciones, carpeta `Ofertas/Imagenes/AAAA-MM/`
+  (`carpetaImagenes`), no a una lista; la sección guarda sólo la referencia. Cada imagen tiene título opcional (va
+  debajo, en cursiva), ancho de 3 a 16 cm y borde negro delgado (1/2 pt, activado por defecto).
+
 ## Vista preliminar
 
 Los editores de cotización y de plantilla muestran a la derecha cómo queda el Word (`vista-previa.js`).
