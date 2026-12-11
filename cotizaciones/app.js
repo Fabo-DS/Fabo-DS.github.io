@@ -987,8 +987,11 @@ async function recargar(...que) {
 // (responde 404). CentrosCosto está en /sites/Administracion y es de otra aplicación (Centros de costo): Cotizaciones
 // funciona sin ella, así que sólo se avisa al administrador (que puede crearla). A un jefe que aún no está en el grupo
 // "Centros Usuarios" o a un ingeniero le salía "no puedo abrir la lista" y se le escondía Nueva cotización.
+// Se filtra aquí y no sólo con faltan(["centros"]): justo después de publicar, el navegador puede tener aún el
+// datos.js anterior (sin ese parámetro) y el aviso volvía a salir (pasó el 2026-12-11 tras el PR #99).
 function faltanListas() {
-  return state.store.faltan(state.perm?.admin ? [] : ["centros"]);
+  const centros = state.store.l?.centros?.name;
+  return state.store.faltan().filter((n) => state.perm?.admin || n !== centros);
 }
 
 function renderSetup(estado) {
