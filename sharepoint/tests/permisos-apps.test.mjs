@@ -108,7 +108,7 @@ test("cartera de clientes: jefes modifican, el equipo de Cotizaciones lee; Clien
   assert.equal(cli.grupos.usuarios, "Clientes Usuarios");
   assert.ok(!app("cotizaciones").listas.some((l) => l.nombre === "Clientes"));
   assert.deepEqual(planApp(cli), [{ tipo: "lista", nombre: "Clientes",
-    asignaciones: { "Cotizaciones Usuarios": "Leer", "Clientes Usuarios": "Colaborar", "Plataforma Administradores": "Editar" } }]);
+    asignaciones: { "Cotizaciones Usuarios": "Colaborar sin eliminar", "Clientes Usuarios": "Colaborar", "Plataforma Administradores": "Editar" } }]);
   assert.deepEqual(miembrosApp(cli, { users: USERS, adminsCfg: [] }).usuarios, ["jefe@x.cl"]);
   // En otro sitio no se mezcla el grupo de Cotizaciones.
   const otra = definirApps({ admin: ADMIN, cot: { sitio: "/sites/Cotizaciones" }, cli: { sitio: "/sites/Comercial", lista: "Clientes" }, fin: {} }).find((a) => a.id === "clientes");

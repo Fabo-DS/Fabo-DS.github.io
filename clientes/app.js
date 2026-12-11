@@ -7,7 +7,7 @@
 // Modo demo: ?demo=1 (&como=ana = Ingeniero, sin acceso).
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary } from "/sharepoint/graph.js";
-import { RoleRegistry, MockRoleRegistry, DEMO_USERS } from "/sharepoint/roles.js";
+import { RoleRegistry, MockRoleRegistry, DEMO_USERS, ROLES, puedeCentrosCosto } from "/sharepoint/roles.js";
 import { ProjectRegistry, clientList } from "/sharepoint/proyectos.js";
 import { libroExcel, descargar } from "/compartido/excel.js";
 import {
@@ -140,7 +140,7 @@ function vistaFicha(c) {
       ${bloque("Proyectos", r.proyectos.map((p) => item(`/sharepoint/explorador.html?proyecto=${encodeURIComponent(p.codigo)}`, p.codigo, p.nombre || "Gestión documental")), "Sin proyectos en Gestión documental.")}
       ${bloque("Cotizaciones", r.cots.sort((a, b) => String(b.fechaEmision || b.creado || "").localeCompare(String(a.fechaEmision || a.creado || "")))
         .map((q) => item(`/cotizaciones/#/cotizacion/${encodeURIComponent(q.id)}`, `N°${q.numero || "—"} ${q.titulo || ""}`, q.estado || "")), state.cotsVisibles ? "Sin cotizaciones." : "No tienes acceso a Cotizaciones.")}
-      ${bloque("Centros de costo", r.centros.map((cc) => item(`/centros-costo/#/cc/${encodeURIComponent(cc.id)}`, cc.codigo || "", `${cc.nombre || ""} · ${cc.estado || "Activo"}`)), "Sin proyectos ganados.")}
+      ${!puedeCentrosCosto(state.me) ? "" : bloque("Centros de costo", r.centros.map((cc) => item(`/centros-costo/#/cc/${encodeURIComponent(cc.id)}`, cc.codigo || "", `${cc.nombre || ""} · ${cc.estado || "Activo"}`)), "Sin proyectos ganados.")}
     </div>`;
 }
 
@@ -289,7 +289,7 @@ async function cargarExtras(api, demo) {
   try {
     if (demo) {
       state.proyectos = demo.proyectos;
-      state.cots = demo.cots; state.centros = demo.centros; state.cotsVisibles = true;
+      state.cots = demo.cots; state.centros = puedeCentrosCosto(state.me) ? demo.centros : []; state.cotsVisibles = true;
     } else {
       const { CotStore, permisosCot, puedeVer } = await import("/cotizaciones/datos.js");
       const cot = new CotStore(api);
@@ -297,7 +297,7 @@ async function cargarExtras(api, demo) {
         new ProjectRegistry(api).load().catch(() => []),
         cot.equipo().catch(() => []),
         cot.cotizaciones().catch(() => []),
-        cot.centros().catch(() => []),
+        puedeCentrosCosto(state.me) ? cot.centros().catch(() => []) : [],
       ]);
       const perm = permisosCot(state.me, equipo);
       Object.assign(state, { proyectos, centros, cots: cots.filter((q) => puedeVer(perm, q)), cotsVisibles: perm.acceso });
@@ -340,11 +340,20 @@ async function main() {
   $("sub").textContent = "Cargando…";
   const [who, estado] = await Promise.all([roles.whoAmI(state.account).catch(() => null), state.store.estado()]);
   state.me = { email: state.account.email, name: who?.user?.name || state.account.name, role: who?.user?.role };
-  state.perm = permisosCartera(state.me);
-  // Jefes de proyecto y administradores (pedido de Fabian, 2026-12-06). Sin rol leído, no se muestra nada.
+  // Ingenieros: entran si tienen acceso a Cotizaciones (fila en CotizacionesEquipo; pedido de Fabian, 2026-12-11).
+  let cotizaciones = false;
+  if (state.me.role === ROLES.INGENIERO) {
+    try {
+      const { CotStore, permisosCot } = await import("/cotizaciones/datos.js");
+      const equipo = demo ? (await import("/cotizaciones/demo.js")).datosDemo().equipo || [] : await new CotStore(api).equipo();
+      cotizaciones = permisosCot(state.me, equipo).acceso;
+    } catch (e) { console.warn("No se pudo leer el equipo de Cotizaciones", e); }
+  }
+  state.perm = permisosCartera(state.me, { cotizaciones });
+  // Jefes de proyecto, administradores e ingenieros con Cotizaciones. Sin rol leído, no se muestra nada.
   if (!state.perm.ver) {
     $("sub").textContent = "Sin acceso"; $("head").hidden = true;
-    $("view").innerHTML = `<div class="empty">La cartera de clientes es para jefes de proyecto y administradores.
+    $("view").innerHTML = `<div class="empty">La cartera de clientes es para jefes de proyecto, administradores e ingenieros con acceso a Cotizaciones.
       ${who ? "" : "No se pudo leer tu rol; revisa la conexión y vuelve a intentar. "}<a href="/plataforma/">Volver al portal</a></div>`;
     return;
   }
@@ -355,7 +364,7 @@ async function main() {
     catch (e) { banner("No se pudo leer la cartera: " + e.message, true); }
   }
   unir();
-  $("sub").textContent = state.perm.eliminar ? "Administrador" : "Jefe de proyecto";
+  $("sub").textContent = state.perm.eliminar ? "Administrador" : state.me.role === ROLES.INGENIERO ? "Ingeniero" : "Jefe de proyecto";
   render();
   cargarExtras(api, demo);
 }

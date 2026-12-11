@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v70";
+const VERSION = "v71";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -91,7 +91,7 @@ const OPCIONALES = [
   "/usuarios/app.js?v=7",
   "/usuarios/styles.css?v=6",
   "/cotizaciones/",
-  "/cotizaciones/app.js?v=8",
+  "/cotizaciones/app.js?v=9",
   "/cotizaciones/styles.css?v=5",
   "/cotizaciones/datos.js",
   "/cotizaciones/word.js",
@@ -108,7 +108,7 @@ const OPCIONALES = [
   "/centros-costo/tipo-cambio.js",
   "/centros-costo/demo.js",
   "/clientes/",
-  "/clientes/app.js?v=1",
+  "/clientes/app.js?v=2",
   "/clientes/styles.css?v=1",
   "/clientes/datos.js",
   "/config/clientes.js",

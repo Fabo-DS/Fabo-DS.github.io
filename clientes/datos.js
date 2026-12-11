@@ -23,11 +23,13 @@ export function clientesConfig() {
 
 // ---------- acceso ----------
 // Jefes de proyecto y administradores ven y modifican la cartera; sólo un administrador elimina clientes
-// (un cliente borrado deja cotizaciones y centros de costo sin su ficha). Ingenieros y visitas no ven la app:
-// los ingenieros con acceso a Cotizaciones siguen viendo ahí los clientes que tienen asignados.
+// (un cliente borrado deja cotizaciones y centros de costo sin su ficha). Los ingenieros con acceso a Cotizaciones
+// también entran y agregan o editan clientes y contactos, sin eliminar (pedido de Fabian, 2026-12-11). Visitas e
+// ingenieros sin Cotizaciones no ven la app. `cotizaciones` = la persona tiene acceso a Cotizaciones (permisosCot).
 export { ROLES_CARTERA, puedeCartera };
-export function permisosCartera(me) {
-  const ver = puedeCartera(me);
+export const puedeCarteraCot = (me, cotizaciones) => puedeCartera(me) || (!!cotizaciones && me?.role === ROLES.INGENIERO);
+export function permisosCartera(me, { cotizaciones = false } = {}) {
+  const ver = puedeCarteraCot(me, cotizaciones);
   return { ver, editar: ver, crear: ver, eliminar: me?.role === ROLES.ADMIN };
 }
 
