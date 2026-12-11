@@ -65,7 +65,14 @@ export function datosDemo(hoy = hoyISO()) {
   const ganada = cotizaciones.find((c) => c.id === "q65");
   const cc = { ...centroDesdeCot(ganada, { hoy: sumarDias(hoy, -20) }), id: "cc1", oc: "OC 4500123987" };
   ganada.centroCosto = { id: cc.id, codigo: cc.codigo };
-  return { equipo, clientes, plantillas: [base, mant], cotizaciones, centros: [cc] };
+  // Proyectos ya registrados en Control documental (para vincular una oferta ganada a su carpeta).
+  const carpeta = (n) => `https://demo.sharepoint.com/sites/Tovaku/Documentos%20compartidos/${encodeURIComponent(n)}`;
+  const proyectos = [
+    { id: "pr1", origen: "lista", codigo: "PU-6801", nombre: "PU-6801 · Planta de chancado", url: carpeta("PU-6801"), cliente: "Pucobre", iniciales: "PU" },
+    { id: "pr2", origen: "lista", codigo: "TO-6712", nombre: "TO-6712 · Sala eléctrica", url: carpeta("TO-6712"), cliente: "Tovaku", iniciales: "TO" },
+    { id: "pr3", origen: "lista", codigo: "OX-6650", nombre: "OX-6650 · Control de calderas", url: carpeta("OX-6650"), cliente: "Oxiquim", iniciales: "OX" },
+  ];
+  return { equipo, clientes, plantillas: [base, mant], cotizaciones, centros: [cc], proyectos };
 }
 
 export { TEXTOS_BASE };

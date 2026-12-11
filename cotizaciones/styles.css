@@ -381,7 +381,10 @@ table.registro tfoot td { font-weight: 700; padding: 10px 8px; border-top: 1px s
 .cc-info a { color: inherit; }
 .totales.izq { justify-content: start; }
 .totales.izq dt { text-align: left; }
-.opt-proy { margin-top: 12px; }
+.opt-proy { margin-top: 12px; display: grid; gap: 6px; }
+.opt-proy label.check input { width: auto; }
+#proyExBox { margin-top: 8px; }
+#proyExBox select { width: 100%; }
 #centroBody .g2 { margin-top: 8px; }
 @media (max-width: 720px) { .kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 #centroBody .totales { margin-top: 0; } #centroBody .sub-title { margin-top: 16px; }
