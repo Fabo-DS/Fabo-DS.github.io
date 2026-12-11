@@ -282,7 +282,11 @@ export class AccesoSharePoint {
           cambios += r.added.length + r.removed.length;
         }
         if (cambios) out.push({ id: app.id, cambios });
-      } catch (e) { console.warn(`No se pudieron actualizar los grupos de ${app.nombre}`, e); }
+      } catch (e) {
+        // Antes sólo quedaba en la consola: la persona quedaba sin acceso y nadie se enteraba.
+        console.warn(`No se pudieron actualizar los grupos de ${app.nombre}`, e);
+        out.push({ id: app.id, cambios: 0, error: e.message || String(e) });
+      }
     }
     return out;
   }

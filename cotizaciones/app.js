@@ -6,7 +6,7 @@
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary } from "/sharepoint/graph.js";
 import { ProjectRegistry, clientList } from "/sharepoint/proyectos.js";
-import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail, ROLES } from "/sharepoint/roles.js";
+import { RoleRegistry, MockRoleRegistry, DEMO_USERS, normEmail, ROLES, puedeCentrosCosto } from "/sharepoint/roles.js";
 import {
   cotConfig, CotStore, MockCotStore, ESTADOS, ESTADO_LIST, ABIERTAS, esAbierta, CATEGORIAS, puedeVer, clientesVisibles,
   hoyISO, sumarDias, diasEntre, vencimiento, fmtMonto, calcular, totalItem, itemCuenta, plazoHitos, pagosHitos,
@@ -983,14 +983,21 @@ async function recargar(...que) {
   await Promise.all((que.length ? que : Object.keys(tareas)).map((k) => tareas[k]()));
 }
 
+// Listas que faltan y que esta persona sí necesita. Para SharePoint, una lista sin permiso de lectura "no existe"
+// (responde 404): CentrosCosto está en /sites/Administracion y sólo la leen jefes y admins, así que a un ingeniero
+// no se le avisa por ella (antes salía "las listas aún no existen" y se escondía el botón Nueva cotización).
+function faltanListas() {
+  return state.store.faltan(state.perm?.admin || puedeCentrosCosto(state.me) ? [] : ["centros"]);
+}
+
 function renderSetup(estado) {
-  const faltan = state.store.faltan();
+  const faltan = faltanListas();
   const partes = [];
   if (faltan.length) {
     partes.push(state.perm.admin
       ? `<div class="setup-row"><div><b>Primera vez: faltan las listas de cotizaciones.</b> Se crean en ${esc(state.store.location)}: ${faltan.map((x) => `<b>${esc(x)}</b>`).join(", ")} (hace falta ser propietario del sitio).</div>
         <button class="btn primary" type="button" data-setup="listas">Crear listas</button></div>`
-      : `<div class="setup-row err">Las listas de cotizaciones aún no existen. Pide a un administrador que entre a esta página y las cree.</div>`);
+      : `<div class="setup-row err">No puedo abrir ${faltan.length === 1 ? "la lista" : "las listas"} ${faltan.map((x) => `<b>${esc(x)}</b>`).join(", ")}: tu cuenta aún no tiene permiso en SharePoint (o la lista no existe). Pide a un administrador que entre a <b>Gestión de usuarios › Acceso en SharePoint</b> y pulse <b>Volver a aplicar</b> en Cotizaciones; luego cierra y vuelve a abrir esta página.</div>`);
   }
   for (const x of state.store.columnasFaltan?.() || []) {
     partes.push(`<div class="setup-row err">A la lista <b>${esc(x.lista)}</b> le faltan columnas (${x.columnas.map(esc).join(", ")}) y no pude crearlas. Un propietario del sitio debe entrar a Cotizaciones para que se creen solas, o agregarlas como columnas de texto con esos nombres.</div>`);
@@ -1086,7 +1093,7 @@ async function main() {
   await recargar("clientes", "plantillas", "cotizaciones", "centros").catch((e) => banner("No se pudieron leer las cotizaciones: " + e.message, true));
   $("sub").textContent = state.perm.permiso;
   $("tabs").hidden = false;
-  $("btnNueva").hidden = !state.perm.crear || !!state.store.faltan().length;
+  $("btnNueva").hidden = !state.perm.crear || !!faltanListas().length;
   render();
 }
 
