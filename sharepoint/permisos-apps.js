@@ -8,7 +8,7 @@
 //     y un grupo de SharePoint con las personas que tienen acceso a ella:
 //       Gestión documental  listas del visor y del historial en el sitio de los documentos → todos los registrados
 //       Cartera de clientes lista Clientes (sitio Cotizaciones) → jefes de proyecto (Colaborar); el equipo de
-//                           Cotizaciones la lee (Leer) para elegir el cliente de cada oferta
+//                           Cotizaciones agrega y edita clientes y contactos, sin eliminar ("Colaborar sin eliminar")
 //       Cartera de          Proveedores y ComprasProveedores (sitio de administración) → jefes de proyecto (Colaborar)
 //       proveedores
 //       Cotizaciones        listas y carpeta Ofertas del sitio Cotizaciones → equipo de Cotizaciones
@@ -62,15 +62,16 @@ export function definirApps({
       carpetas: [],
     },
     {
-      // Cartera de clientes (pedido de Fabian, 2026-12-06): la modifican los jefes de proyecto. La misma lista la lee el
-      // equipo de Cotizaciones (grupo de esa app, si está en el mismo sitio) para elegir el cliente de cada oferta.
+      // Cartera de clientes (pedido de Fabian, 2026-12-06): la modifican los jefes de proyecto. El equipo de Cotizaciones
+      // (grupo de esa app, si está en el mismo sitio) también agrega y edita clientes y contactos, sin eliminar
+      // (pedido de Fabian, 2026-12-11).
       id: "clientes", nombre: "Cartera de clientes", miembros: "jefes",
-      texto: "Clientes con sus datos y contactos, compartidos por Cotizaciones, Centros de costo y los proyectos. Jefes de proyecto la modifican; el equipo de Cotizaciones la lee.",
+      texto: "Clientes con sus datos y contactos, compartidos por Cotizaciones, Centros de costo y los proyectos. Jefes de proyecto la modifican; el equipo de Cotizaciones agrega y edita, sin eliminar.",
       host: hostCli, sitio: sitioCli,
       grupos: { usuarios: "Clientes Usuarios", administradores: g.administradores },
       listas: [
         { nombre: cli.lista || cl.clientes || "Clientes", nivel: "Colaborar",
-          otros: hostCli === hostCot && sitioCli === sitioCot ? { [grupoCot]: "Leer" } : {} },
+          otros: hostCli === hostCot && sitioCli === sitioCot ? { [grupoCot]: CUSTOM_LEVEL } : {} },
       ],
       carpetas: [],
     },
