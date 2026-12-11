@@ -39,6 +39,6 @@ export function datosDemo(hoy = hoyISO()) {
     { id: "p1", facturaId: facturas[0].id, folio: facturas[0].folio, centroId: cc1.id, centro: cc1.codigo, fecha: d(-12), monto: facturas[0].total, medio: "Transferencia", referencia: "004512338", ...quien, fechaConfirmacion: d(-12) },
     { id: "p2", facturaId: facturas[1].id, folio: facturas[1].folio, centroId: cc1.id, centro: cc1.codigo, fecha: d(-3), monto: Math.round(facturas[1].total / 2), medio: "Transferencia", referencia: "004519020", ...quien, fechaConfirmacion: d(-3) },
   ];
-  const config = { ...CONFIG_VACIA, id: "cfg", destinatarios: ["finanzas@absolute.example"], acceso: ["ana.perez@absolute.example"] };
+  const config = { ...CONFIG_VACIA, id: "cfg", destinatarios: ["finanzas@absolute.example"], acceso: ["admin@absolute.example", "ana.perez@absolute.example"] };
   return { ...base, facturas, pagos, config };
 }
