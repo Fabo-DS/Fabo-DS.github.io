@@ -35,5 +35,6 @@ window.ABSOLUTE_SITIO_ADMIN = {
   grupos: {
     usuarios: "Plataforma Usuarios",           // todos los usuarios registrados
     administradores: "Plataforma Administradores", // los usuarios con rol Administrador
+    jefes: "Plataforma Jefes",                 // los jefes de proyecto: agregan proyectos a la lista Proyectos
   },
 };

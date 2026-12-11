@@ -28,31 +28,35 @@ export function listasAdmin(roles = sharedRolesConfig(), proyectosLista = (typeo
 }
 
 // Permisos de cada lista. Los propietarios del sitio conservan siempre Control total.
-//   usuarios / proyectos / plantillas   todos los usuarios leen; sólo los administradores editan.
+//   usuarios / plantillas  todos los usuarios leen; sólo los administradores editan.
+//   proyectos              todos leen; los jefes de proyecto (grupo "jefes") agregan y editan sin eliminar
+//                          (pedido de Fabian, 2026-12-11); los administradores editan.
 //   solicitudes            todos crean y editan (el jefe aprueba), sin eliminar.
 //   actividad              todos agregan filas, pero cada uno sólo ve las suyas; los administradores ven todo.
 export function planPermisos(grupos) {
-  const u = grupos.usuarios, a = grupos.administradores;
+  const u = grupos.usuarios, a = grupos.administradores, j = grupos.jefes;
   return {
     usuarios: { asignaciones: { [u]: "Leer", [a]: "Editar" } },
-    proyectos: { asignaciones: { [u]: "Leer", [a]: "Editar" } },
+    proyectos: { asignaciones: { [u]: "Leer", ...(j ? { [j]: CUSTOM_LEVEL } : {}), [a]: "Editar" } },
     plantillas: { asignaciones: { [u]: "Leer", [a]: "Editar" } },
     solicitudes: { asignaciones: { [u]: CUSTOM_LEVEL, [a]: "Editar" } },
     actividad: { asignaciones: { [u]: CUSTOM_LEVEL, [a]: "Editar" }, soloPropios: true },
   };
 }
 
-// Quién va en cada grupo: todos los registrados en "usuarios"; los Administradores también en "administradores".
+// Quién va en cada grupo: todos los registrados en "usuarios"; los Administradores también en "administradores";
+// los Jefes de proyecto también en "jefes".
 export function miembrosGrupos(users, cfgAdmin = []) {
-  const todos = new Set(), admins = new Set((cfgAdmin || []).map(normEmail).filter(Boolean));
+  const todos = new Set(), admins = new Set((cfgAdmin || []).map(normEmail).filter(Boolean)), jefes = new Set();
   for (const u of users || []) {
     const e = normEmail(u.correo), rol = normalizeRole(u.rol);
     if (!e || !rol) continue;
     todos.add(e);
     if (rol === ROLES.ADMIN) admins.add(e);
+    if (rol === ROLES.JEFE) jefes.add(e);
   }
-  for (const e of admins) todos.add(e);
-  return { usuarios: [...todos].sort(), administradores: [...admins].sort() };
+  for (const e of admins) { todos.add(e); jefes.delete(e); }
+  return { usuarios: [...todos].sort(), administradores: [...admins].sort(), jefes: [...jefes].sort() };
 }
 
 // Clave de una fila para no copiarla dos veces (Title + columnas de la lista, sin espacios sobrantes).
@@ -167,6 +171,7 @@ export class AdminSite {
     return {
       [g.usuarios]: await p.syncGroup(g.usuarios, m.usuarios),
       [g.administradores]: await p.syncGroup(g.administradores, m.administradores),
+      ...(g.jefes ? { [g.jefes]: await p.syncGroup(g.jefes, m.jefes) } : {}),
     };
   }
 

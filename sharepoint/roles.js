@@ -29,7 +29,7 @@ export const puedeCartera = (user) => ROLES_CARTERA.includes(user?.role);
 export const ROLE_INFO = {
   [ROLES.VISITA]: "Ve y descarga los documentos de sus proyectos. No sube ni borra.",
   [ROLES.INGENIERO]: "Sube y edita archivos en sus proyectos. Sus borrados esperan la aprobación del jefe de proyecto.",
-  [ROLES.JEFE]: "Lleva sus proyectos: sube, borra y aprueba o rechaza los borrados de los ingenieros.",
+  [ROLES.JEFE]: "Lleva sus proyectos y agrega proyectos nuevos: sube, borra y aprueba o rechaza los borrados de los ingenieros.",
   [ROLES.ADMIN]: "Crea usuarios y proyectos y asigna roles. Ve todos los proyectos.",
 };
 
@@ -41,7 +41,7 @@ export const SITIO_ADMIN_DEFAULTS = {
   hostname: "abscontrolcl.sharepoint.com",
   sitio: "/sites/Administracion",
   sitioAnterior: "/sites/Tovaku",
-  grupos: { usuarios: "Plataforma Usuarios", administradores: "Plataforma Administradores" },
+  grupos: { usuarios: "Plataforma Usuarios", administradores: "Plataforma Administradores", jefes: "Plataforma Jefes" },
 };
 export function adminSiteConfig() {
   const a = (typeof window !== "undefined" && window.ABSOLUTE_SITIO_ADMIN) || {};
@@ -118,6 +118,30 @@ export function visibleProjects(user, projects) {
   return projects.filter((p) => inProject(user, p.codigo ?? p.code));
 }
 
+// Proyecto creado por este usuario (columna CreadoPor de la lista Proyectos).
+export const creadoPor = (user, p) => !!p?.creadoPor && !!user?.email && normEmail(p.creadoPor) === normEmail(user.email);
+
+// El jefe que creó un proyecto lo ve de inmediato, aunque un administrador aún no lo haya puesto en su fila de usuarios.
+export function conProyectosCreados(user, projects) {
+  if (!user || user.role !== ROLES.JEFE) return user;
+  const extra = (projects || []).filter((p) => creadoPor(user, p) && !inProject(user, p.codigo)).map((p) => p.codigo);
+  return extra.length ? { ...user, projects: [...(user.projects || []), ...extra] } : user;
+}
+
+// Filas de usuario que hay que poner al día porque un jefe creó proyectos que aún no tiene asignados.
+// Devuelve [{ user, proyectos }] (proyectos = lista completa nueva). Sólo jefes de proyecto: un admin ya ve todo.
+export function asignacionesPendientes(projects, users) {
+  const out = [];
+  for (const u of users || []) {
+    if (normalizeRole(u.rol) !== ROLES.JEFE || !normEmail(u.correo)) continue;
+    const tiene = parseCodes(u.proyectos);
+    const faltan = (projects || []).filter((p) => p.creadoPor && normEmail(p.creadoPor) === normEmail(u.correo)
+      && !tiene.some((c) => sameCode(c, p.codigo))).map((p) => p.codigo.toUpperCase());
+    if (faltan.length) out.push({ user: u, proyectos: [...tiene, ...new Set(faltan)] });
+  }
+  return out;
+}
+
 // Qué puede hacer el usuario en un proyecto (project = {codigo} o null = toda la biblioteca).
 export function permissions(user, project) {
   const role = user?.role;
@@ -136,6 +160,9 @@ export function permissions(user, project) {
     delete: lead ? "direct" : writer ? "request" : false,
     approveDeletes: role === ROLES.JEFE || isAdmin(user),
     manageProjects: isAdmin(user),
+    // Agregar proyectos nuevos (⚙ Proyectos): también el jefe de proyecto (pedido de Fabian, 2026-12-11). Quien lo crea
+    // queda en él; editar/quitar proyectos ajenos y las plantillas siguen siendo de administradores.
+    addProjects: isAdmin(user) || role === ROLES.JEFE,
     manageUsers: isAdmin(user),
     // Auditoría ISO 9001 (estructura de carpetas, revisión de códigos y permisos reales): sólo administradores.
     auditIso: isAdmin(user),
