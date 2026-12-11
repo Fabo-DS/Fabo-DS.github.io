@@ -2,7 +2,7 @@
 //
 // Genera el mismo .docx que se descarga (word.js) y lo dibuja con docx-preview, así lo que se ve
 // es el documento real con el formato Absolute. Se actualiza poco después de cada cambio.
-import { generarWord, cargarJSZip } from "./word.js";
+import { generarWord, cargarJSZip } from "./word.js?v=14";
 
 const DOCX_PREVIEW_CDN = "https://cdn.jsdelivr.net/npm/docx-preview@0.3.7/dist/docx-preview.min.js";
 const ESPERA_MS = 700;

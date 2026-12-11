@@ -4,6 +4,8 @@
 // y reemplaza sus marcadores. La plantilla se puede cambiar en Word sin tocar el código:
 //   {{NUMERO}} {{REV}} {{FECHA}} {{PROYECTO}} {{ATENCION}} {{PREPARADA}} {{APROBADA}} {{LOGO_CLIENTE}}
 //   {{#SECCIONES}} … {{/SECCIONES}}   con párrafos muestra {{S.TITULO}} {{S.TEXTO}} {{S.VINETA}} {{S.SUBTITULO}}
+//                                     (las secciones con tabla o imágenes agregan, después del texto, una tabla con el
+//                                     formato de la tabla de hitos o las imágenes centradas con su título)
 //   {{#HITOS}} … {{/HITOS}}           bloque que se quita si no hay hitos; fila {{H.N}} {{H.NOMBRE}} {{H.INICIO}} {{H.DURACION}} {{H.PAGO}}
 //   fila de ítems {{I.N}} {{I.DESC}} {{I.PU}} {{I.CANT}} {{I.TOTAL}}, {{TOTAL_NETO}} {{OBSERVACIONES}}
 //   {{V.SERV}} {{V.MAT}} {{V.EQ}} {{V.TOTAL}} {{VALIDEZ}} {{DURACION}} {{CONDICIONES}} {{PAGO}} {{IVA_TXT}}
@@ -12,7 +14,7 @@
 //
 // Las funciones sobre XML son puras (se prueban con node --test); generarWord usa JSZip en el navegador.
 
-import { calcular, fmtMonto, totalItem, itemCuenta, porCategoria, plazoHitos, textoSeccion, monedaDe } from "./datos.js";
+import { calcular, fmtMonto, totalItem, itemCuenta, porCategoria, plazoHitos, textoSeccion, monedaDe, tipoSeccion, filasConTexto, IMG_ANCHO } from "./datos.js?v=14";
 
 const JSZIP_CDN = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
 
@@ -104,7 +106,7 @@ export function xmlSecciones(interior, secciones) {
   const m = { TITULO: muestra("TITULO"), TEXTO: muestra("TEXTO"), VINETA: muestra("VINETA") || muestra("TEXTO"), SUBTITULO: muestra("SUBTITULO") || muestra("TITULO") };
   const p = (k, t) => m[k].replace(/\{\{S\.[A-Z]+\}\}/g, () => escXml(t));
   const vacio = p("TEXTO", "");
-  let out = "";
+  let out = "", idImg = 9100;
   for (const s of secciones) {
     out += p("TITULO", s.titulo) + vacio;
     let previo = null;
@@ -114,8 +116,87 @@ export function xmlSecciones(interior, secciones) {
       previo = b.tipo;
     }
     if (previo === "vineta") out += vacio;
+    if (s.tabla) out += xmlTabla(s.tabla) + vacio;
+    for (const im of s.imagenes || []) out += xmlImagenSeccion(im, ++idImg) + vacio;
   }
   return out;
+}
+
+// ---------- tablas de las secciones ----------
+// Mismo formato que las tablas de hitos y de precios de la plantilla Absolute: ancho completo (10710 dxa), barra
+// celeste (00B0F0), fila de título en negrita, encabezados en mayúsculas, Arial 10, bordes negros de 1 pt y filas
+// de 0,64 cm. Las columnas de texto largo van alineadas a la izquierda; el resto, centradas. Las tres primeras filas
+// se repiten si la tabla pasa de página.
+const TBL = { ancho: 10710, colN: 700 };
+const RPR = (b) => `<w:rPr><w:rFonts w:ascii="Arial" w:eastAsia="Times New Roman" w:hAnsi="Arial" w:cs="Arial"/>${b ? "<w:b/><w:bCs/>" : ""}<w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="es-CL" w:eastAsia="es-CL"/></w:rPr>`;
+const BORDES = `<w:tcBorders>${["top", "left", "bottom", "right"].map((k) => `<w:${k} w:val="single" w:sz="8" w:space="0" w:color="000000"/>`).join("")}</w:tcBorders>`;
+const pCelda = (t, { centro = true, negrita = false } = {}) => `<w:p><w:pPr><w:widowControl/><w:autoSpaceDE/><w:autoSpaceDN/>${centro ? `<w:jc w:val="center"/>` : ""}${RPR(negrita)}</w:pPr>`
+  + String(t ?? "").split(/\r?\n/).map((l, i) => (l || i ? `<w:r>${RPR(negrita)}${i ? "<w:br/>" : ""}<w:t xml:space="preserve">${escXml(l)}</w:t></w:r>` : "")).join("") + "</w:p>";
+const tc = (ancho, contenido, { fill = "FFFFFF", span = 0 } = {}) => `<w:tc><w:tcPr><w:tcW w:w="${ancho}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${BORDES}`
+  + `<w:shd w:val="clear" w:color="000000" w:fill="${fill}"/><w:vAlign w:val="center"/></w:tcPr>${contenido}</w:tc>`;
+const tr = (celdas, enc = false) => `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="360"/>${enc ? "<w:tblHeader/>" : ""}</w:trPr>${celdas}</w:tr>`;
+const largoCol = (t, j) => Math.max(String(t.encabezados[j] ?? "").length, ...t.filas.map((f) => String(f[j] ?? "").length));
+
+// Ancho de cada columna (dxa), según lo largo de su texto; la columna N° es angosta.
+export function anchosColumnas(t) {
+  const n = t.encabezados.length, fija = t.numerada ? TBL.colN : 0;
+  const largo = t.encabezados.map((_, j) => (t.numerada && j === 0 ? 0 : Math.min(40, Math.max(6, largoCol(t, j)))));
+  const suma = largo.reduce((a, b) => a + b, 0) || 1, resto = TBL.ancho - fija;
+  const w = largo.map((l, j) => (t.numerada && j === 0 ? fija : Math.round((resto * l) / suma)));
+  w[n - 1] += TBL.ancho - w.reduce((a, b) => a + b, 0);
+  return w;
+}
+// t = { titulo, encabezados: [...], filas: [[...]], numerada } (ya con la columna N° si corresponde).
+export function xmlTabla(t) {
+  if (!t?.encabezados?.length) return "";
+  const w = anchosColumnas(t), n = w.length;
+  const izq = t.encabezados.map((_, j) => !(t.numerada && j === 0) && t.filas.some((f) => String(f[j] ?? "").length > 25));
+  return `<w:tbl><w:tblPr><w:tblW w:w="${TBL.ancho}" w:type="dxa"/><w:tblLayout w:type="fixed"/>`
+    + `<w:tblCellMar><w:top w:w="15" w:type="dxa"/><w:left w:w="70" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar>`
+    + `<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>`
+    + `<w:tblGrid>${w.map((x) => `<w:gridCol w:w="${x}"/>`).join("")}</w:tblGrid>`
+    + tr(tc(TBL.ancho, pCelda(""), { fill: "00B0F0", span: n }), true)
+    + (String(t.titulo || "").trim() ? tr(tc(TBL.ancho, pCelda(String(t.titulo).trim().toLocaleUpperCase("es-CL"), { negrita: true }), { span: n }), true) : "")
+    + tr(t.encabezados.map((h, j) => tc(w[j], pCelda(String(h ?? "").toLocaleUpperCase("es-CL")))).join(""), true)
+    + t.filas.map((f) => tr(t.encabezados.map((_, j) => tc(w[j], pCelda(f[j], { centro: !izq[j] }))).join(""))).join("")
+    + `</w:tbl>`;
+}
+
+// ---------- imágenes de las secciones ----------
+const EMU_CM = 360000, DXA_CM = 567, ALTO_MAX_CM = 20;
+// Tamaño en EMU: el ancho elegido (cm), sin pasar de 20 cm de alto ni deformar la imagen.
+export function medidaImagen(im) {
+  let cm = Math.min(IMG_ANCHO.max, Math.max(IMG_ANCHO.min, Number(im.anchoCm) || IMG_ANCHO.defecto));
+  const r = Number(im.alto) > 0 && Number(im.ancho) > 0 ? im.alto / im.ancho : 0.75;
+  if (cm * r > ALTO_MAX_CM) cm = ALTO_MAX_CM / r;
+  return [Math.round(cm * EMU_CM), Math.round(cm * r * EMU_CM)];
+}
+// Imagen centrada; con borde va dentro de una tabla de una celda del mismo ancho, con línea negra de 1/2 pt
+// (así se ve igual en Word y en la vista preliminar). Debajo, el título si tiene.
+export function xmlImagenSeccion(im, id = 9100) {
+  const pp = `<w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:right="0"/><w:jc w:val="center"/></w:pPr>`;
+  let x;
+  if (!im.rid) {
+    x = `<w:p>${pp}<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${escXml(`[Imagen no disponible: ${im.nombre || "sin nombre"}]`)}</w:t></w:r></w:p>`;
+  } else {
+    // Letra mínima en el párrafo de la imagen: así no queda un espacio entre la imagen y el borde de abajo.
+    const chico = `<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>`;
+    const [cx, cy] = medidaImagen(im);
+    const dibujo = `<w:p>${pp.replace("</w:pPr>", `${chico}</w:pPr>`)}${xmlImagen(im.rid, cx, cy, id, im.nombre || `Imagen ${id}`).replace("<w:r><w:drawing>", `<w:r>${chico}<w:drawing>`)}</w:p>`;
+    if (im.borde === false) x = dibujo;
+    else {
+      const w = Math.round(cx / (EMU_CM / DXA_CM)), b = (k) => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`;
+      x = `<w:tbl><w:tblPr><w:tblW w:w="${w}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${["top", "left", "bottom", "right"].map(b).join("")}</w:tblBorders>`
+        + `<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>`
+        + `<w:tblLook w:val="0000"/></w:tblPr><w:tblGrid><w:gridCol w:w="${w}"/></w:tblGrid>`
+        + `<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${dibujo}</w:tc></w:tr></w:tbl>`;
+    }
+  }
+  if (String(im.titulo || "").trim()) {
+    x += `<w:p><w:pPr><w:pStyle w:val="Estilo1"/><w:keepLines/><w:spacing w:before="80"/><w:ind w:left="0" w:right="0"/><w:jc w:val="center"/></w:pPr>`
+      + `<w:r><w:rPr><w:i/><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">${escXml(im.titulo.trim())}</w:t></w:r></w:p>`;
+  }
+  return x;
 }
 
 const fechaDMA = (iso) => { const [y, m, d] = String(iso || "").slice(0, 10).split("-"); return y ? `${d}-${m}-${y}` : ""; };
@@ -156,9 +237,29 @@ export function valoresWord(c, { cfg, equipo = [] } = {}) {
       N: String(i + 1), NOMBRE: h.nombre || "", INICIO: `Semana ${Number(h.inicio) || 1}`, DURACION: semanas(Number(h.duracion) || 0),
       PAGO: Number(h.pago) ? `${h.pago}%` : "—",
     })),
-    secciones: (c.secciones || []).filter((s) => s.obligatoria || s.incluida !== false)
-      .map((s) => ({ titulo: s.titulo, texto: textoSeccion(s.texto, c) })),
+    secciones: (c.secciones || []).filter((s) => s.obligatoria || s.incluida !== false).map((s) => seccionWord(s, c)),
   };
+}
+
+// Sección lista para el Word: texto y, según su tipo, la tabla (sin filas vacías, con N° si se pidió) o las imágenes.
+export function seccionWord(s, c) {
+  const out = { titulo: s.titulo, texto: textoSeccion(s.texto, c), tabla: null, imagenes: [] };
+  const t = tipoSeccion(s);
+  if (t === "tabla" && s.tabla?.columnas?.length) {
+    const tx = (v) => textoSeccion(v, c), filas = filasConTexto(s.tabla).map((f) => s.tabla.columnas.map((_, j) => tx(f[j])));
+    const numerada = s.tabla.numerar !== false;
+    out.tabla = {
+      numerada, titulo: tx(s.tabla.titulo || s.titulo || ""),
+      encabezados: [...(numerada ? ["N°"] : []), ...s.tabla.columnas.map(tx)],
+      filas: filas.map((f, i) => [...(numerada ? [String(i + 1)] : []), ...f]),
+    };
+  }
+  if (t === "imagen") {
+    out.imagenes = (s.imagenes || []).filter((im) => im.archivo).map((im) => ({
+      ref: im, nombre: im.nombre || "", titulo: textoSeccion(im.titulo, c), anchoCm: im.anchoCm, borde: im.borde !== false, ancho: im.ancho, alto: im.alto,
+    }));
+  }
+  return out;
 }
 
 // Imagen en línea (logo del cliente). rid: relación de la imagen; cx, cy en EMU.
@@ -223,28 +324,44 @@ async function logoPng(dataUrl) {
   return { bytes: new Uint8Array(await blob.arrayBuffer()), ancho: img.naturalWidth, alto: img.naturalHeight };
 }
 
-export async function generarWord(cot, { cliente = null, cfg, equipo = [] } = {}) {
+// imagen(ref): devuelve el Blob de una imagen de sección (ref = la imagen guardada en la sección). Sin ella, o si
+// falla, en el Word queda el aviso "[Imagen no disponible]".
+export async function generarWord(cot, { cliente = null, cfg, equipo = [], imagen = null } = {}) {
   const JSZip = await cargarJSZip();
   const zip = await JSZip.loadAsync(await plantillaBytes(cfg.plantillaWord || "/cotizaciones/plantilla-absolute.docx"));
   const datos = valoresWord(cot, { cfg, equipo });
+  const relsPath = "word/_rels/document.xml.rels";
+  let rels = await zip.file(relsPath).async("string");
+  let ct = await zip.file("[Content_Types].xml").async("string");
+  const agregarMedia = (archivo, bytes, rid, ext, tipo) => {
+    zip.file(`word/media/${archivo}`, bytes);
+    if (!rels.includes(`Id="${rid}"`)) rels = rels.replace("</Relationships>", `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${archivo}"/></Relationships>`);
+    if (!new RegExp(`Extension="${ext}"`, "i").test(ct)) ct = ct.replace(/(<Types[^>]*>)/, `$1<Default Extension="${ext}" ContentType="${tipo}"/>`);
+  };
 
   let logo = null;
   if (cliente?.logo) {
     try {
       const l = await logoPng(cliente.logo);
-      zip.file("word/media/logo-cliente.png", l.bytes);
-      const relsPath = "word/_rels/document.xml.rels";
-      let rels = await zip.file(relsPath).async("string");
-      const rid = "rIdLogoCliente";
-      if (!rels.includes(rid)) rels = rels.replace("</Relationships>", `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo-cliente.png"/></Relationships>`);
-      zip.file(relsPath, rels);
-      let ct = await zip.file("[Content_Types].xml").async("string");
-      if (!/Extension="png"/i.test(ct)) ct = ct.replace("<Types ", "<Types ").replace(/(<Types[^>]*>)/, `$1<Default Extension="png" ContentType="image/png"/>`);
-      zip.file("[Content_Types].xml", ct);
+      agregarMedia("logo-cliente.png", l.bytes, "rIdLogoCliente", "png", "image/png");
       const [cx, cy] = medidaLogo(l.ancho, l.alto);
-      logo = { rid, cx, cy };
+      logo = { rid: "rIdLogoCliente", cx, cy };
     } catch (e) { console.warn("No se pudo poner el logo del cliente", e); }
   }
+
+  let n = 0;
+  const imgs = datos.secciones.flatMap((s) => s.imagenes);
+  await Promise.all(imgs.map(async (im) => {
+    if (!imagen) return;
+    try {
+      const blob = await imagen(im.ref);
+      const png = /png/i.test(blob.type), ext = png ? "png" : "jpg", k = ++n;
+      agregarMedia(`seccion-${k}.${ext}`, new Uint8Array(await blob.arrayBuffer()), `rIdSecImg${k}`, ext, png ? "image/png" : "image/jpeg");
+      im.rid = `rIdSecImg${k}`;
+    } catch (e) { console.warn("No se pudo poner la imagen", im.nombre, e); }
+  }));
+  zip.file(relsPath, rels);
+  zip.file("[Content_Types].xml", ct);
 
   const doc = await zip.file("word/document.xml").async("string");
   zip.file("word/document.xml", rellenarDocumento(doc, datos, logo));
