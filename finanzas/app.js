@@ -21,6 +21,7 @@ import {
 } from "./datos.js";
 import { leerLibro, registrosHistorico, prepararImportacion, foliosFaltantes, fechaCorta, sugerirCentro, datosCentro } from "./importar.js";
 import { cargarJSZip } from "/cotizaciones/word.js";
+import { FILTROS_AV_VACIOS, filtrarAvanzado, totalesSeleccion, pagosEnLote, lotesDePagos } from "./masivo.js";
 import { datosDemo, VALORES_DEMO } from "./demo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -209,17 +210,18 @@ function vistaFacturas() {
       <select id="fCentro" aria-label="Centro de costo">${opciones(centros, f.centro, "Todos los centros")}</select>
       <button type="button" class="btn" id="btnExcel">${ic("download")} Exportar a Excel</button>
       ${state.facturas.some((x) => esHistorica(x) && !x.centroId) && state.centros.length ? `<button type="button" class="btn" id="btnAsignar">Asignar centros</button>` : ""}
+      <button type="button" class="btn" id="btnAvanzadas" aria-haspopup="dialog">${ic("settings")} Acciones avanzadas</button>
       <button type="button" class="btn primary" id="btnNueva">${ic("plus")} Nueva factura</button>
     </div>
     ${tablaFacturas(lista) || `<div class="empty">${state.facturas.length ? "No hay facturas con ese filtro." : "Aún no hay facturas. Ábrelas desde un centro de costo con “Preparar facturas”, o con “Nueva factura”."}</div>`}
     <p class="note">“Vencida” la pone la plataforma sola cuando pasa la fecha de vencimiento y queda saldo. Cada pago se confirma a mano al verlo en el banco.</p>`;
 }
-async function exportar() {
+async function exportar(lista = facturasFiltradas(), nombre = "Facturas") {
   const filas = [["Centro", "Proyecto", "Cliente", "Estado de pago", "%", "Folio", "OC", "Emisión", "Vence", "Neto", "IVA", "Total", "Pagado", "Saldo", "Retención por cobrar", "Estado", "Días vencida", "Origen", "Por revisar"],
-    ...facturasFiltradas().map((f) => { const e = est(f);
+    ...lista.map((f) => { const e = est(f);
       return [centroTxt(f), f.centroNombre || centroDe(f.centroId)?.nombre || "", f.cliente, nombreEP(f), f.porcentaje || "", f.folio || "", f.oc || "", fechaNum(f.fechaEmision), fechaNum(e.vence),
         f.neto || "", f.iva || "", f.total || "", e.pagado, e.saldo, e.retencion || "", e.estado, e.diasVencida || "", f.origen || "App", f.porRevisar && e.saldo ? "Sí" : ""]; })];
-  try { descargar(await libroExcel(filas, "Facturas"), `Facturas_${state.hoy}.xlsx`); } catch (e) { banner("No se pudo exportar: " + e.message, true); }
+  try { descargar(await libroExcel(filas, "Facturas"), `${nombre}_${state.hoy}.xlsx`); } catch (e) { banner("No se pudo exportar: " + e.message, true); }
 }
 
 // ---------- centro ----------
@@ -330,6 +332,173 @@ async function asignarCentros(pares) {
   asig.marcadas = new Set();
   renderAsignar(); render();
   toast(`${n} factura${n === 1 ? "" : "s"} asignada${n === 1 ? "" : "s"} a su centro de costo.`);
+}
+
+// ---------- acciones avanzadas ----------
+// Filtros combinados y acciones en bloque (pedido de Ignacio, 2026-12-12): registrar el pago del saldo de muchas
+// facturas a la vez (con vista previa, confirmación y lote para deshacer), marcar o quitar «por revisar» y exportar.
+const av = { f: { ...FILTROS_AV_VACIOS }, excluidas: new Set(), accion: "pago", ocupado: false };
+const ACCIONES_AV = [["pago", "Registrar pago"], ["revisar", "Marcar por revisar"], ["norevisar", "Quitar por revisar"], ["exportar", "Exportar a Excel"]];
+const avFilas = () => filtrarAvanzado(state.facturas, state.pagos, { ...av.f, saldoMin: av.f.saldoMin === "" ? "" : num(av.f.saldoMin), saldoMax: av.f.saldoMax === "" ? "" : num(av.f.saldoMax) }, state.hoy);
+const avSeleccion = () => avFilas().filter(({ f }) => !av.excluidas.has(f.id));
+const plural = (k, s, p = s + "s") => `${fmtNum(k)} ${k === 1 ? s : p}`;
+function abrirAvanzadas() {
+  av.excluidas = new Set(); $("avMsg").textContent = "";
+  // Parte de lo que ya está filtrado en la pestaña.
+  if (["pendientes", "vencidas", "revisar", "retenciones", "pagadas", ""].includes(state.filtro.estado)) av.f.estado = state.filtro.estado;
+  av.f.centro = state.filtro.centro || "";
+  renderAvFiltros(); renderAvLista(); renderAvAccion(); renderAvLotes();
+  $("dlgAvanzadas").showModal();
+}
+function renderAvFiltros() {
+  const f = av.f;
+  const clientes = [...new Set(state.facturas.map((x) => String(x.cliente || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+  const centros = state.centros.map((c) => [c.id, `${c.codigo} · ${c.nombre || ""}`]);
+  if (state.facturas.some((x) => !x.centroId)) centros.push(["__sin", "Sin centro (histórico)"]);
+  const estados = [["pendientes", "Por cobrar"], ["vencidas", "Vencidas"], ["revisar", "Por revisar"], ["retenciones", "Con retención por cobrar"], ["pagadas", "Pagadas"], ["", "Todas"]];
+  $("avFiltros").innerHTML = `
+    <div class="av-grid">
+      <label>Estado<select data-av="estado">${opciones(estados, f.estado)}</select></label>
+      <label>Vencida hace más de (días)<input data-av="vencidaMasDe" type="number" min="0" step="1" inputmode="numeric" value="${esc(f.vencidaMasDe)}" placeholder="Cualquiera"></label>
+      <div class="av-chips" role="group" aria-label="Atajos de antigüedad">${[30, 90, 180, 365].map((d) => `<button type="button" class="chip${String(f.vencidaMasDe) === String(d) ? " on" : ""}" data-av-dias="${d}">${d === 365 ? "+1 año" : `+${d} días`}</button>`).join("")}
+        ${f.vencidaMasDe !== "" ? '<button type="button" class="chip" data-av-dias="">Cualquiera</button>' : ""}</div>
+      <label>Emitida desde<input data-av="emisionDesde" type="date" value="${esc(f.emisionDesde)}"></label>
+      <label>Emitida hasta<input data-av="emisionHasta" type="date" value="${esc(f.emisionHasta)}"></label>
+      <label>Cliente<select data-av="cliente">${opciones(clientes, f.cliente, "Todos los clientes")}</select></label>
+      <label>Centro de costo<select data-av="centro">${opciones(centros, f.centro, "Todos los centros")}</select></label>
+      <label>Origen<select data-av="origen">${opciones([["Histórico", "Histórico (Excel)"], ["App", "Creadas en la plataforma"]], f.origen, "Todas")}</select></label>
+      <label>Saldo desde ($)<input data-av="saldoMin" inputmode="decimal" value="${esc(f.saldoMin)}" placeholder="0"></label>
+      <label>Saldo hasta ($)<input data-av="saldoMax" inputmode="decimal" value="${esc(f.saldoMax)}" placeholder="Sin tope"></label>
+      <div class="av-chips"><button type="button" class="btn sm ghost" data-av-limpiar>Limpiar filtros</button></div>
+    </div>`;
+}
+function renderAvLista() {
+  const filas = avFilas(), sel = filas.filter(({ f }) => !av.excluidas.has(f.id)), t = totalesSeleccion(sel);
+  $("avLista").innerHTML = !filas.length ? '<p class="empty">Ninguna factura calza con esos filtros.</p>' : `
+    <div class="av-tot" role="status"><b>${plural(t.n, "factura")} seleccionada${t.n === 1 ? "" : "s"}</b> de ${fmtNum(filas.length)} · saldo ${clp(t.saldo)}${t.retencion ? ` · retención por cobrar ${clp(t.retencion)}` : ""}</div>
+    <div class="table-wrap"><table class="grid cots av-tabla"><thead><tr><th><input type="checkbox" id="avTodas" aria-label="Marcar todas"${sel.length === filas.length ? " checked" : ""}></th>
+      <th>Factura</th><th>Cliente</th><th>Emisión</th><th>Vence</th><th class="num">Saldo</th><th>Estado</th></tr></thead><tbody>
+      ${filas.map(({ f, e }) => `<tr><td><input type="checkbox" data-av-fac="${esc(f.id)}"${av.excluidas.has(f.id) ? "" : " checked"} aria-label="Incluir factura ${esc(f.folio)}"></td>
+        <td data-label="Factura"><b>N° ${esc(f.folio)}</b>${esHistorica(f) ? ' <span class="ftag">Histórico</span>' : ""}${f.porRevisar && e.saldo ? ' <span class="ftag revisar">Por revisar</span>' : ""}<span class="sub">${esc(centroTxt(f))}</span></td>
+        <td data-label="Cliente">${esc(f.cliente || centroDe(f.centroId)?.clienteNombre || "")}</td>
+        <td data-label="Emisión">${esc(fechaNum(f.fechaEmision))}</td><td data-label="Vence">${esc(fechaNum(e.vence))}</td>
+        <td class="num" data-label="Saldo">${clp(e.saldo)}${e.retencion ? `<span class="sub">+ ${clp(e.retencion)} ret.</span>` : ""}</td>
+        <td data-label="Estado">${pillCorto(e)}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  const b = $("avAplicar"); if (b) actualizarBotonAv();
+}
+function renderAvAccion() {
+  const seg = ACCIONES_AV.map(([v, t]) => `<button type="button" role="radio" data-av-accion="${v}" aria-checked="${av.accion === v}">${t}</button>`).join("");
+  const form = av.accion === "pago" ? `
+    <div class="g3">
+      <label>Fecha del pago<input type="date" name="fecha" value="${esc(state.hoy)}" max="${esc(state.hoy)}" required></label>
+      <label>Medio<select name="medio">${opciones(cfg.medios, cfg.medios[0])}</select></label>
+      <label>Referencia o N° de operación<input name="referencia" placeholder="Opcional"></label>
+    </div>
+    <label>Nota del lote<input name="nota" placeholder="Ej.: conciliado con cartola de octubre 2024"></label>
+    <label class="check"><input type="checkbox" name="conRetencion"> Incluir también la retención del mandante (cuando ya la devolvió)</label>
+    <label class="check"><input type="checkbox" name="verificado"> Verifiqué estos abonos en la cartola del banco o en el SII</label>
+    <p class="note">Se registra un pago por el saldo completo de cada factura seleccionada, todos con el mismo número de lote. Si te equivocas, abajo puedes deshacer el lote completo.</p>`
+    : av.accion === "exportar" ? '<p class="note">Descarga en Excel sólo las facturas seleccionadas.</p>'
+    : `<p class="note">${av.accion === "revisar" ? "Las facturas «por revisar» no salen en el correo diario de avisos mientras buscas el pago." : "Vuelven a avisarse por correo si están vencidas."}</p>`;
+  $("avAccion").innerHTML = `<div class="seg" role="radiogroup" aria-label="Acción" id="avSeg">${seg}</div><div class="av-form">${form}</div>`;
+  actualizarBotonAv();
+}
+function actualizarBotonAv() {
+  const sel = avSeleccion(), t = totalesSeleccion(sel), b = $("avAplicar");
+  const conRet = !!$("avAccion").querySelector("[name=conRetencion]")?.checked;
+  b.textContent = av.accion === "pago" ? `Registrar pago de ${plural(t.n, "factura")} · ${fmtCLP(t.saldo + (conRet ? t.retencion : 0))}`
+    : av.accion === "exportar" ? `Exportar ${plural(t.n, "factura")}` : `${av.accion === "revisar" ? "Marcar" : "Quitar marca a"} ${plural(t.n, "factura")}`;
+  b.disabled = !t.n || av.ocupado;
+}
+function renderAvLotes() {
+  const lotes = lotesDePagos(state.pagos);
+  $("avLotes").innerHTML = !lotes.length ? "" : `<h3 class="sub-title">Pagos registrados en lote</h3>
+    <ul class="av-lotes">${lotes.map((l) => `<li><span><b>${plural(l.n, "factura")} · ${clp(l.total)}</b>
+      <span class="sub">Pago del ${esc(fechaNum(l.fecha))} · ${esc(l.medio || "")}${l.referencia ? ` ${esc(l.referencia)}` : ""}${l.nota ? ` · ${esc(l.nota)}` : ""} · registró ${esc(l.confirmadoNombre)} el ${esc(fechaNum(l.fechaConfirmacion))}</span>
+      <span class="sub">Folios ${esc(l.folios.slice(0, 15).join(", "))}${l.folios.length > 15 ? "…" : ""}</span></span>
+      <button type="button" class="btn sm danger" data-av-deshacer="${esc(l.lote)}">${ic("undo")} Deshacer lote</button></li>`).join("")}</ul>`;
+}
+async function aplicarAvanzada() {
+  const msg = $("avMsg"), sel = avSeleccion();
+  msg.className = "note"; msg.textContent = "";
+  if (!sel.length) return;
+  if (av.accion === "exportar") { await exportar(sel.map(({ f }) => f), "Facturas_seleccion"); return; }
+  if (av.accion === "revisar" || av.accion === "norevisar") {
+    const val = av.accion === "revisar";
+    const cambian = sel.filter(({ f }) => !!f.porRevisar !== val);
+    if (!cambian.length) { msg.textContent = `Todas ya ${val ? "están" : "están sin marca de"} «por revisar».`; return; }
+    if (!confirm(`¿${val ? "Marcar" : "Quitar la marca a"} ${plural(cambian.length, "factura")} ${val ? "como «por revisar»" : "«por revisar»"}?`)) return;
+    await enBloque(cambian, async ({ f }) => actualizarColumnasFactura({ ...f, porRevisar: val }), val ? "marcada" : "actualizada");
+    return;
+  }
+  // Pago en lote
+  const form = $("avAccion");
+  const val = (n) => form.querySelector(`[name=${n}]`);
+  let plan;
+  try {
+    plan = pagosEnLote(sel, { fecha: val("fecha").value, medio: val("medio").value, referencia: val("referencia").value, nota: val("nota").value,
+      verificado: val("verificado").checked, conRetencion: val("conRetencion").checked, lote: `L${Date.now().toString(36).toUpperCase()}`,
+      confirmadoPor: state.me.email, confirmadoNombre: state.me.name, fechaConfirmacion: new Date().toISOString() }, state.pagos, state.hoy);
+  } catch (e) { msg.className = "note err"; msg.textContent = e.message; return; }
+  if (!plan.pagos.length) { msg.className = "note err"; msg.textContent = plan.omitidas[0]?.motivo || "No hay pagos que registrar."; return; }
+  const total = plan.pagos.reduce((s, p) => s + p.monto, 0);
+  const omit = plan.omitidas.length ? `\n\nSe omiten ${plural(plan.omitidas.length, "factura")}: ${plan.omitidas.slice(0, 5).map((o) => `N° ${o.f.folio} (${o.motivo})`).join("; ")}${plan.omitidas.length > 5 ? "…" : ""}` : "";
+  const resp = prompt(`Vas a registrar ${plural(plan.pagos.length, "pago")} por un total de ${fmtCLP(total)}, con fecha ${fechaNum(plan.pagos[0].fecha)}.${omit}\n\nPara confirmar, escribe la cantidad de facturas (${plan.pagos.length}).`);
+  if (resp === null) return;
+  if (String(resp).trim() !== String(plan.pagos.length)) { msg.className = "note err"; msg.textContent = "La cantidad no coincide; no se registró nada."; return; }
+  const porId = new Map(sel.map((x) => [x.f.id, x]));
+  await enBloque(plan.pagos.map((p) => ({ f: porId.get(p.facturaId).f, p })), async ({ f, p }) => {
+    const g = await state.fin.guardarPago(p); state.pagos.push(g);
+    await actualizarColumnasFactura(f).catch((e) => console.warn("No se actualizó el saldo de la factura", e));
+  }, "pagada", `Lote de ${fmtCLP(total)} registrado.`);
+}
+// Aplica fn a cada elemento en orden; si una falla, se detiene y dice cuántas quedaron hechas.
+async function enBloque(lista, fn, participio, fin = "") {
+  const msg = $("avMsg"); av.ocupado = true; actualizarBotonAv();
+  let n = 0;
+  try {
+    for (const x of lista) { await fn(x); n++; msg.className = "note"; msg.textContent = `Procesando… ${n} de ${lista.length}`; }
+    msg.textContent = ""; toast(`${plural(n, "factura")} ${participio}${n === 1 ? "" : "s"}. ${fin}`.trim());
+  } catch (e) { msg.className = "note err"; msg.textContent = `Se detuvo en la factura N° ${lista[n]?.f?.folio}: ${e.message}. Quedaron ${n} de ${lista.length} hechas.`; }
+  finally { av.ocupado = false; av.excluidas = new Set(); renderAvLista(); renderAvAccion(); renderAvLotes(); render(); }
+}
+async function deshacerLote(lote) {
+  const l = lotesDePagos(state.pagos).find((x) => x.lote === lote); if (!l) return;
+  if (!confirm(`¿Deshacer el lote del ${fechaNum(l.fecha)}? Se quitan ${plural(l.n, "pago")} por ${fmtCLP(l.total)} y esas facturas vuelven a tener saldo.`)) return;
+  const msg = $("avMsg"); av.ocupado = true; actualizarBotonAv();
+  let n = 0;
+  try {
+    for (const id of l.ids) {
+      const p = state.pagos.find((x) => x.id === id); if (!p) continue;
+      await state.fin.quitarPago(id); state.pagos = state.pagos.filter((x) => x.id !== id); n++;
+      const f = state.facturas.find((x) => x.id === p.facturaId);
+      if (f) await actualizarColumnasFactura(f).catch((e) => console.warn(e));
+      msg.className = "note"; msg.textContent = `Deshaciendo… ${n} de ${l.n}`;
+    }
+    msg.textContent = ""; toast(`Lote deshecho: ${plural(n, "pago")} quitado${n === 1 ? "" : "s"}.`);
+  } catch (e) { msg.className = "note err"; msg.textContent = `Se quitaron ${n} de ${l.n} pagos: ${e.message}. Vuelve a intentar para quitar el resto.`; }
+  finally { av.ocupado = false; renderAvLista(); renderAvAccion(); renderAvLotes(); render(); }
+}
+function wireAvanzadas() {
+  const fl = $("avFiltros");
+  const leer = (t) => { if (!t.dataset.av) return false; av.f[t.dataset.av] = t.value; av.excluidas = new Set(); renderAvLista(); return true; };
+  fl.addEventListener("change", (e) => { if (leer(e.target) && e.target.dataset.av === "vencidaMasDe") renderAvFiltros(); });
+  fl.addEventListener("input", (e) => { if (e.target.tagName === "INPUT" && e.target.type !== "date") leer(e.target); });
+  fl.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-av-dias]");
+    if (c) { av.f.vencidaMasDe = c.dataset.avDias; if (c.dataset.avDias && !["", "pendientes", "vencidas", "revisar"].includes(av.f.estado)) av.f.estado = "pendientes"; av.excluidas = new Set(); renderAvFiltros(); renderAvLista(); }
+    if (e.target.closest("[data-av-limpiar]")) { av.f = { ...FILTROS_AV_VACIOS }; av.excluidas = new Set(); renderAvFiltros(); renderAvLista(); }
+  });
+  $("avLista").addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.avFac) { t.checked ? av.excluidas.delete(t.dataset.avFac) : av.excluidas.add(t.dataset.avFac); renderAvLista(); }
+    if (t.id === "avTodas") { av.excluidas = t.checked ? new Set() : new Set(avFilas().map(({ f }) => f.id)); renderAvLista(); }
+  });
+  $("avAccion").addEventListener("click", (e) => { const b = e.target.closest("[data-av-accion]"); if (b) { av.accion = b.dataset.avAccion; renderAvAccion(); } });
+  $("avAccion").addEventListener("change", (e) => { if (e.target.name === "conRetencion") actualizarBotonAv(); });
+  $("avAplicar").addEventListener("click", () => { if (!av.ocupado) aplicarAvanzada(); });
+  $("avLotes").addEventListener("click", (e) => { const b = e.target.closest("[data-av-deshacer]"); if (b && !av.ocupado) deshacerLote(b.dataset.avDeshacer); });
 }
 
 // Carpeta de archivos de una factura del histórico sin centro: "Histórico - <cliente>".
@@ -821,6 +990,7 @@ function wire() {
     if (t.closest("#btnNueva")) { abrirFactura(null, { ccId: state.filtro.centro }); return; }
     if (t.closest("#btnExcel")) { exportar(); return; }
     if (t.closest("#btnAsignar")) { abrirAsignar(); return; }
+    if (t.closest("#btnAvanzadas")) { abrirAvanzadas(); return; }
     const be = t.closest("#btnEnviar"); if (be) { enviarAhora(be); return; }
     const tr = t.closest("tr[data-factura]"); if (tr && !t.closest("a, button")) abrirFactura(state.facturas.find((f) => f.id === tr.dataset.factura));
   });
@@ -845,6 +1015,7 @@ function wire() {
       if (pares.length && confirm(`¿Asignar ${pares.length} facturas al centro sugerido (por OC o número de cotización)?`)) asignarCentros(pares);
     }
   });
+  wireAvanzadas();
   $("pagoBody").addEventListener("click", (e) => { const b = e.target.closest("[data-quitar-pago]"); if (b) quitarPago(b.dataset.quitarPago); });
   $("setup").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-setup]"); if (!b) return;

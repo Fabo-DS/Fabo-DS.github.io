@@ -113,3 +113,27 @@ table.imp-filas select { max-width: 220px; padding: 5px 6px; border: 1px solid v
 #asignarBody .search input { flex: 1; border: 0; background: transparent; padding: 9px 0; font: inherit; color: var(--text); outline: none; min-width: 0; }
 table.imp-filas input[type=date], table.imp-filas select { max-width: 100%; min-width: 0; box-sizing: border-box; }
 @media (max-width: 720px) { table.imp-filas td { min-width: 0; overflow-wrap: anywhere; } table.imp-filas input[type=date] { width: 100%; } }
+
+/* acciones avanzadas */
+.dlg.av { width: min(1040px, calc(100vw - 24px)); }
+.dlg.av .dlg-body { max-height: 72vh; }
+.av-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.av-grid input, .av-grid select { width: 100%; min-width: 0; box-sizing: border-box; }
+.av-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; grid-column: span 2; padding-bottom: 6px; }
+.av-grid > .av-chips:last-child { grid-column: auto; justify-content: flex-end; }
+.chip { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 99px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chip.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+.av-tot { padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); font-size: 13.5px; }
+table.av-tabla td .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+table.av-tabla td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#avLista .table-wrap { max-height: 320px; overflow: auto; }
+.av-form { display: grid; gap: 10px; margin-top: 10px; }
+.av-lotes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.av-lotes li { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.av-lotes .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+#avMsg.err { color: var(--rej); }
+@media (max-width: 720px) {
+  .av-grid { grid-template-columns: 1fr 1fr; }
+  .av-chips { grid-column: 1 / -1; }
+  .av-lotes li { flex-direction: column; align-items: stretch; }
+}

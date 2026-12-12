@@ -34,6 +34,11 @@ export function datosDemo(hoy = hoyISO()) {
     ...bResto,
     emitir(c1, cc3, -60),            // proyecto completo, vencida hace 30 días
   ];
+  // Del histórico (Excel), sin centro: varias vencidas hace más de un año, para probar las acciones avanzadas.
+  const hist = (folio, dias, neto, porRevisar = true) => { const fechaEmision = d(dias), m = montosFactura(neto);
+    return { id: `h${folio}`, origen: "Histórico", folio: String(folio), cliente: "Minera Demo", estadoPago: `EDP ${folio}`, fechaEmision, plazoDias: 30,
+      fechaVencimiento: vencimientoFactura(fechaEmision, 30), moneda: "CLP", ivaPct: 19, porRevisar, ...m }; };
+  facturas.push(hist(1012, -520, 8400000), hist(1018, -480, 12600000), hist(1025, -430, 5300000), hist(1090, -150, 3100000, false));
   const quien = { confirmadoPor: "ana.perez@absolute.example", confirmadoNombre: "Ana Pérez" };
   const pagos = [
     { id: "p1", facturaId: facturas[0].id, folio: facturas[0].folio, centroId: cc1.id, centro: cc1.codigo, fecha: d(-12), monto: facturas[0].total, medio: "Transferencia", referencia: "004512338", ...quien, fechaConfirmacion: d(-12) },
