@@ -120,7 +120,7 @@ legend { padding: 0 4px; font-weight: 500; }
 .dlg-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--line); }
 .grow { flex: 1; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg);
-  padding: 10px 16px; border-radius: 8px; z-index: 20; max-width: calc(100vw - 32px); }
+  padding: 10px 16px; border-radius: 8px; z-index: 70; max-width: calc(100vw - 32px); }
 
 /* ---------- Cotizaciones ---------- */
 .kpi-s { color: var(--muted); font-size: 12px; margin-top: 6px; }
@@ -432,3 +432,59 @@ table.registro tfoot td { font-weight: 700; padding: 10px 8px; border-top: 1px s
   display: inline-flex; align-items: center; justify-content: center; }
 .orto-n[hidden] { display: none; }
 #btnOrto.con-errores { border-color: color-mix(in srgb, #e0281b 45%, var(--line)); }
+
+/* ---------- Calculadoras flotantes (utilidad e importaciones; calculadoras.js) ---------- */
+.cf-fab { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: inline-flex; align-items: center; gap: 8px;
+  padding: 11px 16px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent);
+  font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px rgba(15, 30, 50, .22); }
+.cf-fab:hover { filter: brightness(1.08); }
+body:has(.ed-bar) .cf-fab { bottom: 78px; }
+.cf-fab[hidden], .cf-win[hidden] { display: none; }
+.cf-win { position: fixed; z-index: 61; width: 380px; max-width: calc(100vw - 16px); max-height: min(82vh, 680px);
+  display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--line-2);
+  border-radius: 12px; box-shadow: 0 14px 40px rgba(15, 30, 50, .28); overflow: hidden; }
+.cf-win.arrastrando { user-select: none; opacity: .96; }
+.cf-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--line);
+  background: var(--accent-soft); cursor: move; touch-action: none; }
+.cf-win.min .cf-head { border-bottom: 0; }
+.cf-grip { display: grid; color: var(--muted); }
+.cf-grip .ic { width: 16px; height: 16px; }
+.cf-tabs { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.cf-tabs button { border: 0; background: transparent; color: var(--muted); padding: 5px 10px; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.cf-tabs button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.cf-body { padding: 12px 14px 14px; overflow: auto; overscroll-behavior: contain; }
+.cf-win.min .cf-body { display: none; }
+.cf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-bottom: 8px; }
+.cf-grid.cf-tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cf-f { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--muted); font-weight: 600; }
+.cf-f > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cf-in { display: flex; align-items: center; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.cf-in:focus-within { border-color: var(--accent); }
+.cf-in input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 7px 8px; font: inherit; font-size: 14px; color: var(--text); text-align: right; outline: none; }
+.cf-in input:disabled { color: var(--muted); }
+.cf-in i { font-style: normal; color: var(--muted); padding-right: 8px; font-size: 12px; }
+.cf-f select, .cf-f > input { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.cf-f.fijo .cf-in { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.cf-f.fijo > span:first-child { color: var(--accent); }
+.cf-sub { margin: 4px 0 8px; font-size: 12px; color: var(--muted); }
+.cf-check { display: flex; align-items: center; gap: 6px; margin: -2px 0 10px; font-size: 12.5px; color: var(--muted); }
+.cf-res { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin: 10px 0 0; padding: 10px 12px; border-radius: 9px;
+  background: var(--bg); border: 1px solid var(--line); font-size: 13.5px; }
+.cf-res dt { color: var(--muted); }
+.cf-res dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.cf-res .muted { color: var(--muted); }
+.cf-res .bien { color: var(--ok); } .cf-res .ojo { color: var(--rev); } .cf-res .mal { color: var(--rej); }
+.cf-res dt.cf-barra { align-self: center; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.cf-res dt.cf-barra span { display: block; height: 100%; width: var(--m); background: currentColor; }
+.cf-res dd.bien, .cf-res dd.ojo, .cf-res dd.mal { font-weight: 600; }
+.cf-pasar { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line-2); }
+.cf-pasar .cf-grid { margin-bottom: 6px; }
+.cf-acc { display: flex; justify-content: flex-end; margin-top: 10px; }
+@media (max-width: 720px) {
+  .cf-fab { right: 12px; bottom: 12px; padding: 12px; }
+  .cf-fab .lbl { display: none; }
+  body:has(.ed-bar) .cf-fab { bottom: 70px; }
+  .cf-win { width: calc(100vw - 16px); max-height: 72vh; }
+  .cf-in input, .cf-f select, .cf-f > input { font-size: 16px; } /* evita el zoom de iOS al escribir */
+}
+@media print { .cf-fab, .cf-win { display: none !important; } }
