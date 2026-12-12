@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v79";
+const VERSION = "v80";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -122,11 +122,12 @@ const OPCIONALES = [
   "/proveedores/demo.js",
   "/config/proveedores.js",
   "/finanzas/",
-  "/finanzas/app.js?v=4",
-  "/finanzas/styles.css?v=3",
+  "/finanzas/app.js?v=5",
+  "/finanzas/styles.css?v=4",
   "/finanzas/datos.js",
   "/finanzas/importar.js",
   "/finanzas/demo.js",
+  "/finanzas/masivo.js",
   "/config/finanzas.js",
   "/compartido/excel.js",
   // Word de cotizaciones (cotizaciones/word.js)
