@@ -30,7 +30,7 @@ Página: `/finanzas/` (demo sin SharePoint: `/finanzas/?demo=1`; como persona de
 - **Estado calculado:** saldo cero = Pagada; con abono = Pago parcial; con saldo después del vencimiento = **Vencida
   (automática)**. Anulada, con su motivo (nota de crédito). La app guarda el estado en la lista para el flujo.
 - **Avisos por correo** desde la cuenta de finanzas con un flujo diario de Power Automate:
-  ver [`AVISOS-POWER-AUTOMATE.md`](AVISOS-POWER-AUTOMATE.md).
+  ver la guía [`avisos-power-automate.html`](avisos-power-automate.html) (resumen técnico en [`AVISOS-POWER-AUTOMATE.md`](AVISOS-POWER-AUTOMATE.md)).
 - **Acceso (Ignacio, 2026-12-11):** **sólo** los correos de `ConfigFinanzas.Acceso` (hoy Ignacio y Fabián); los
   demás administradores no ven Finanzas ni la «Facturación y cobro» de los centros de costo. Con la lista vacía entran
   los administradores, para configurarla. Al proteger Finanzas en SharePoint (Gestión de usuarios), las listas y las

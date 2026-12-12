@@ -889,7 +889,7 @@ function vistaAvisos() {
           <div class="mail-h"><span><b>Para:</b> ${esc((c.destinatarios || []).join("; ") || "(sin destinatarios)")}</span><span><b>Asunto:</b> ${esc(correo.asunto)}</span></div>
           <div class="mail-b">${av.length ? correo.html : '<p class="muted">Hoy no hay nada que avisar: el flujo no envía correo.</p>'}</div>
         </div>
-        <p class="note">El correo lo envía todos los días un flujo de Power Automate desde la cuenta de finanzas, con estas mismas reglas: lo vencido se avisa el día siguiente al vencimiento y luego cada ${esc(c.repetirCadaDias)} días; lo que vence, ${esc(c.diasAntes)} días antes. Ver <a href="/finanzas/AVISOS-POWER-AUTOMATE.md" target="_blank" rel="noopener">cómo se configura el flujo</a>.</p>
+        <p class="note">El correo lo envía todos los días un flujo de Power Automate desde la cuenta de finanzas, con estas mismas reglas: lo vencido se avisa el día siguiente al vencimiento y luego cada ${esc(c.repetirCadaDias)} días; lo que vence, ${esc(c.diasAntes)} días antes. Usa el botón sólo si un día el correo de las 8:00 no llegó: si no, llega dos veces. Ver <a href="/finanzas/avisos-power-automate.html" target="_blank" rel="noopener">cómo se configura el flujo</a>.</p>
       </section>
     </div>`;
 }
@@ -923,7 +923,7 @@ async function enviarAhora(btn) {
   const c = state.conf, av = avisosDelDia(state.facturas, state.pagos, state.cots, c, state.hoy);
   if (!av.length) return;
   const correo = correoResumen(av, { hoy: state.hoy, fmt: (n, mo) => fmt(n, mo, ccCfg) });
-  if (!confirm(`¿Enviar “${correo.asunto}” a ${c.destinatarios.join(", ")} desde ${state.me.email}?`)) return;
+  if (!confirm(`¿Enviar “${correo.asunto}” a ${c.destinatarios.join(", ")} desde ${state.me.email}?\n\nEl flujo diario ya envía este correo a las 8:00. Úsalo sólo si hoy no llegó.`)) return;
   if (DEMO) { toast("Modo demostración: no se envía ningún correo."); return; }
   btn.disabled = true;
   try {
@@ -932,7 +932,7 @@ async function enviarAhora(btn) {
     const r = await fetch("https://graph.microsoft.com/v1.0/me/sendMail", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ message: { subject: correo.asunto, body: { contentType: "HTML", content: correo.html },
         toRecipients: c.destinatarios.map((address) => ({ emailAddress: { address } })), ccRecipients: cc.map((address) => ({ emailAddress: { address } })) }, saveToSentItems: true }) });
-    if (!r.ok) throw new Error(r.status === 403 ? "falta el permiso Mail.Send en la app de Entra ID (ver AVISOS-POWER-AUTOMATE.md)" : `Graph ${r.status}`);
+    if (!r.ok) throw new Error(r.status === 403 ? "falta el permiso Mail.Send en la app de Entra ID (ver finanzas/AVISOS-POWER-AUTOMATE.md)" : `Graph ${r.status}`);
     toast("Correo enviado.");
   } catch (e) { banner("No se pudo enviar el correo: " + e.message, true); }
   finally { btn.disabled = false; }
