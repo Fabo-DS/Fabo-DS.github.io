@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v78";
+const VERSION = "v79";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -123,7 +123,7 @@ const OPCIONALES = [
   "/config/proveedores.js",
   "/finanzas/",
   "/finanzas/app.js?v=4",
-  "/finanzas/styles.css?v=2",
+  "/finanzas/styles.css?v=3",
   "/finanzas/datos.js",
   "/finanzas/importar.js",
   "/finanzas/demo.js",

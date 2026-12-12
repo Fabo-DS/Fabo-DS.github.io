@@ -16,7 +16,12 @@ table.facturas td.c-fecha { white-space: nowrap; font-variant-numeric: tabular-n
 table.facturas td.c-act { text-align: right; white-space: nowrap; }
 table.facturas td { padding: 10px 12px; }
 table.facturas td.c-cc .muted, table.facturas td.c-est .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
-table.facturas td.c-ep { min-width: 190px; }
+/* El listado debe caber completo (hasta el botón Registrar pago) sin desplazar a lo ancho: el cliente y el
+   estado de pago se ajustan en varias líneas; el resto de las columnas toma solo lo que necesita. */
+table.facturas th, table.facturas td { padding-left: 10px; padding-right: 10px; }
+table.facturas td.c-cc { min-width: 120px; max-width: 220px; }
+table.facturas td.c-cc .muted { white-space: normal; overflow-wrap: anywhere; }
+table.facturas td.c-ep { min-width: 150px; overflow-wrap: anywhere; }
 table.facturas td.c-ep .muted { white-space: nowrap; }
 .filters .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .filters .seg button { white-space: nowrap; }
@@ -60,8 +65,21 @@ table.facturas td.c-ep .muted { white-space: nowrap; }
   #facturaBody .span2, #pagoBody .span2 { grid-column: auto; }
   table.facturas td.c-act { text-align: left; margin-top: 4px; grid-column: 1 / -1; }
   table.facturas td.c-ep { min-width: 0; grid-column: 1 / -1; }
+  table.facturas td.c-cc, table.facturas td.c-tit { min-width: 0; max-width: none; }
 }
-table.facturas td.c-tit { white-space: nowrap; }
+/* Pantallas medianas: botón y celdas más compactos para que la acción no quede fuera. */
+@media (min-width: 721px) and (max-width: 1200px) {
+  table.facturas th, table.facturas td { padding-left: 7px; padding-right: 7px; }
+  table.facturas td { font-size: 13px; }
+  table.facturas td.c-act { white-space: normal; }
+  table.facturas td.c-act .btn { padding: 6px 9px; font-size: 12px; }
+  table.facturas td.c-est .sub { white-space: normal; min-width: 70px; }
+  table.facturas td.c-ep { min-width: 120px; }
+  table.facturas td.c-cc { max-width: 160px; }
+  table.facturas td.c-act .btn.primary { white-space: normal; line-height: 1.15; max-width: 72px; text-align: center; }
+}
+table.facturas td.c-tit { min-width: 110px; }
+table.facturas td.c-tit b { white-space: nowrap; }
 table.facturas td.c-cc a { color: inherit; text-decoration: none; white-space: nowrap; }
 table.facturas td.c-cc a:hover { text-decoration: underline; }
 #facturaBody input[type=file], #pagoBody input[type=file] { min-width: 0; width: 100%; }
