@@ -92,3 +92,12 @@ muestra (se recuerda en el navegador); en pantallas angostas se abre a pantalla 
 son aproximados: el índice y la paginación exacta se ven en Word.
 
 Pruebas: `node --test cotizaciones/tests/*.mjs`
+
+## Corrector ortográfico
+
+En el editor de cotizaciones y de plantillas, las palabras que no están en el diccionario español (Chile) se
+subrayan en rojo ondulado, como en Word. Clic derecho (PC) o tocar la palabra (celular) muestra sugerencias,
+**Omitir todo** y **Agregar al diccionario** (se guarda en ese equipo). El botón **Ortografía** (o F7) muestra
+cuántas hay y las recorre una por una; al descargar el Word, si quedan faltas, avisa antes.
+No revisa palabras en MAYÚSCULAS (siglas), con números, correos ni enlaces, ni los nombres de clientes, contactos
+y equipo. Código en `/compartido/ortografia/` (diccionario Hunspell es-CL de LibreOffice con nspell, en un Web Worker).

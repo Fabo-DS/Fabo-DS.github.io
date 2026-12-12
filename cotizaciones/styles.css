@@ -426,3 +426,9 @@ table.registro tfoot td { font-weight: 700; padding: 10px 8px; border-top: 1px s
 #centroBody .g2 { margin-top: 8px; }
 @media (max-width: 720px) { .kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 #centroBody .totales { margin-top: 0; } #centroBody .sub-title { margin-top: 16px; }
+
+/* Corrector ortográfico: contador de faltas en el botón Ortografía */
+.orto-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #e0281b; color: #fff; font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; }
+.orto-n[hidden] { display: none; }
+#btnOrto.con-errores { border-color: color-mix(in srgb, #e0281b 45%, var(--line)); }

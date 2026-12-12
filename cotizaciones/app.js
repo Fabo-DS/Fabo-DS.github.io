@@ -18,6 +18,7 @@ import { generarWord, nombreArchivo } from "./word.js?v=14";
 import { libroExcel } from "/compartido/excel.js";
 import { montarVistaPrevia } from "./vista-previa.js?v=14";
 import { datosDemo } from "./demo.js?v=15";
+import { montarOrtografia } from "/compartido/ortografia/ortografia.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -89,6 +90,7 @@ function render() {
   document.body.classList.toggle("con-vista", enEditor);
   document.body.classList.remove("vista-modal");
   window.scrollTo(0, 0);
+  ortografia?.desmontar(); ortografia = null;
   const v = $("view");
   try {
     if (vista === "cotizaciones") v.innerHTML = vistaLista();
@@ -653,6 +655,29 @@ function accionesListas(root, d, repintar) {
 }
 
 // ---------- editor de cotización ----------
+// ---------- ortografía ----------
+// Corrector tipo Word en los cuadros de texto del editor (ver /compartido/ortografia/ortografia.js).
+// No marca como error los nombres de clientes, contactos, equipo ni de la empresa.
+let ortografia = null;
+const BTN_ORTOGRAFIA = `<button type="button" class="btn ghost" id="btnOrto" title="Revisar ortografía (F7)">${ic("ortografia")}<span class="lbl"> Ortografía</span><span class="orto-n" id="ortoN" hidden></span></button>`;
+function montarCorrector(form) {
+  const b = $("btnOrto"), n = $("ortoN");
+  ortografia = montarOrtografia(form, {
+    palabras: () => [cfg.empresa?.nombre, cfg.empresa?.razonSocial, ...state.clientes.flatMap((c) => [c.nombre, ...(c.contactos || []).map((k) => k.nombre)]),
+      ...state.equipo.map((m) => m.nombre), ...state.usuarios.map((u) => u.nombre)].filter(Boolean),
+    alContar: (k) => {
+      if (!b) return;
+      b.hidden = k < 0;
+      n.hidden = k <= 0; n.textContent = k > 0 ? String(k) : "";
+      b.classList.toggle("con-errores", k > 0);
+      b.title = k > 0 ? `${k} posible${k === 1 ? "" : "s"} falta${k === 1 ? "" : "s"} de ortografía: clic para revisarlas (F7)` : "Sin faltas de ortografía (F7 revisa)";
+    },
+    alTerminar: (k) => toast(k ? "Revisión terminada." : "Revisión terminada: no hay faltas de ortografía."),
+  });
+  b?.addEventListener("click", () => ortografia?.revisar());
+}
+addEventListener("keydown", (e) => { if (e.key === "F7" && ortografia) { e.preventDefault(); ortografia.revisar(); } });
+
 function editorCotizacion(id) {
   let d;
   if (id === "nueva") {
@@ -720,6 +745,7 @@ function editorCotizacion(id) {
     <div class="ed-bar">
       ${d._soloLectura ? "" : `<button type="button" class="btn primary" id="btnGuardar">${ic("check")} Guardar</button>`}
       <button type="button" class="btn" id="btnWord">${ic("download")}<span class="lbl"> Descargar</span> Word</button>
+      ${d._soloLectura ? "" : BTN_ORTOGRAFIA}
       ${!d._soloLectura && d.id && d.estado === ESTADOS.GANADA && !d.centroCosto ? `<button type="button" class="btn" id="btnCentro">${ic("plus")}<span class="lbl"> Crear</span> centro de costo</button>` : ""}
       ${!d._soloLectura && d.id ? `<button type="button" class="btn ghost" id="btnRevision" title="Copia esta oferta como Rev.${(d.revision ?? 0) + 1}">${ic("history")}<span class="lbl"> Nueva revisión</span></button>` : ""}
       <span class="grow"></span>
@@ -758,6 +784,7 @@ function editorCotizacion(id) {
     obtener: () => ({ cot: { ...limpiar(d), numero: d.id ? d.numero : numeroProvisorio(d, state.todas, cfg) }, cliente: clientePorId(d.clienteId), cfg, equipo: state.equipo, imagen: blobImagen }) });
   enlazarSecciones(form, d, repintar, vista.actualizar);
   enVistaCambios(form, vista);
+  if (!d._soloLectura) montarCorrector(form);
   $("selContacto").addEventListener("change", (e) => {
     const c = clientePorId(d.clienteId), k = c?.contactos?.[Number(e.target.value)];
     d.contacto = k ? { nombre: k.nombre, cargo: k.cargo, correo: k.correo, telefono: k.telefono } : { nombre: "", cargo: "", correo: "", telefono: "" };
@@ -865,6 +892,8 @@ async function descargarWord(d) {
   const falta = validar(d);
   mostrarFaltan(falta);
   if (falta.length) { toast("Completa lo obligatorio para descargar el Word."); return; }
+  const faltas = ortografia?.total() || 0;
+  if (faltas > 0 && !confirm(`Hay ${faltas} posible${faltas === 1 ? "" : "s"} falta${faltas === 1 ? "" : "s"} de ortografía (subrayadas en rojo).\n\nAceptar: descargar el Word igual.\nCancelar: revisarlas ahora.`)) { ortografia.revisar(); return; }
   const b = $("btnWord"); b.disabled = true; $("edMsg").textContent = "Generando Word…";
   try {
     const blob = await generarWord(limpiar(d), { cliente: clientePorId(d.clienteId), cfg, equipo: state.equipo, imagen: blobImagen });
@@ -977,7 +1006,7 @@ function editorPlantilla(id) {
     <aside class="vista" id="vista" aria-label="Vista preliminar del Word"></aside>
     </div>
     <div class="ed-bar">
-      ${d._soloLectura ? "" : `<button type="button" class="btn primary" id="btnGuardar">${ic("check")} Guardar plantilla</button>`}
+      ${d._soloLectura ? "" : `<button type="button" class="btn primary" id="btnGuardar">${ic("check")} Guardar plantilla</button>${BTN_ORTOGRAFIA}`}
       <span class="grow"></span>
       ${d.id && !d._soloLectura ? `<button type="button" class="btn danger" id="btnEliminar">${ic("trash")}<span class="lbl"> Eliminar</span></button>` : ""}
       <span id="edMsg" class="muted" role="status"></span>
@@ -998,6 +1027,7 @@ function editorPlantilla(id) {
     nota: "Ejemplo con un cliente y proyecto ficticios; en la cotización se completan con los datos reales." });
   enlazarSecciones(form, d, repintar, vista.actualizar);
   enVistaCambios(form, vista);
+  if (!d._soloLectura) montarCorrector(form);
   $("btnUsar").addEventListener("click", () => { if (state.dirty && d.id === undefined) { toast("Guarda la plantilla primero."); return; } nuevaCot(d.id); });
   $("btnGuardar")?.addEventListener("click", async () => {
     if (!String(d.nombre || "").trim()) { toast("Ponle nombre a la plantilla."); form.querySelector("[data-k=nombre]").focus(); return; }

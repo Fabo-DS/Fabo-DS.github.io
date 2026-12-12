@@ -37,6 +37,7 @@
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
     type: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+    ortografia: '<path d="M3 16 7 5l4 11M4.4 12.5h5.2"/><path d="m13 15.5 3 3 5.5-6.5"/>',
     pen: '<path d="M3 21c3-1 4-4 7-4s2 3 5 3 3-2 4-3"/><path d="m14 4 3 3-7 7H7v-3z"/>',
     marker: '<path d="m9 15 7.5-7.5a2.1 2.1 0 0 0-3-3L6 12l-1 4 4-1Z"/><path d="M4 20h16" stroke-width="3"/>',
     eraser: '<path d="m7 21-4-4a2 2 0 0 1 0-2.8L13.2 4a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L10 21Z"/><path d="M7 21h13M8.5 8.5l7 7"/>',
