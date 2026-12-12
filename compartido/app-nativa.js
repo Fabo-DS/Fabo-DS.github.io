@@ -1,5 +1,6 @@
 /*
- * Integración con la app nativa Android/iOS (Capacitor, carpeta /app-nativa/ del repo).
+ * Integración con la app nativa Android/iOS (Capacitor, carpeta /app-nativa/ del repo) y con la
+ * app de escritorio para Windows (Electron, carpeta /app-windows/, expone window.AbsoluteEscritorio).
  *
  * La app es un WebView que carga este mismo sitio (https://documentos.abscontrol.cl), así
  * que todo lo publicado llega solo a la app. Este script sólo actúa dentro de la app:
@@ -15,12 +16,14 @@
  */
 (() => {
   const cap = window.Capacitor;
-  const enApp = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+  const capNativo = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+  const escritorio = window.AbsoluteEscritorio || null; // app de Windows (app-windows/preload.js)
+  const enApp = capNativo || !!escritorio;
   const PLUGIN = "AbsoluteNativo";
   const TROZO = 3 * 1024 * 1024; // igual que el máximo del plugin nativo
 
   const llamar = (metodo, datos = {}) => {
-    if (!enApp) return Promise.reject(new Error("Sólo disponible en la app"));
+    if (!capNativo) return Promise.reject(new Error("Sólo disponible en la app"));
     const p = cap.Plugins && cap.Plugins[PLUGIN];
     if (p && typeof p[metodo] === "function") return p[metodo](datos);
     return cap.nativePromise(PLUGIN, metodo, datos);
@@ -49,6 +52,10 @@
 
   // Lee un PDF recibido desde otra app y lo devuelve como File.
   async function leerCompartido(id) {
+    if (escritorio) {
+      const r = await escritorio.leerCompartido(id);
+      return new File([r.datos], r.nombre || "documento.pdf", { type: "application/pdf" });
+    }
     const info = await llamar("archivoCompartido", { id });
     const partes = [];
     for (let desde = 0; ; desde += TROZO) {
@@ -59,10 +66,13 @@
     return new File(partes, info.nombre || "documento.pdf", { type: "application/pdf" });
   }
 
-  window.AbsoluteNativo = Object.freeze({ enApp, guardarArchivo, leerCompartido });
+  const plataforma = escritorio ? "windows" : capNativo ? (typeof cap.getPlatform === "function" ? cap.getPlatform() : "nativo") : "web";
+  window.AbsoluteNativo = Object.freeze({ enApp, plataforma, guardarArchivo, leerCompartido });
   if (!enApp) return;
 
   document.documentElement.classList.add("app-nativa");
+  // En Windows las descargas las maneja la propia app (cuadro "Guardar como").
+  if (!capNativo) return;
 
   // En la app, compartir archivos lo resuelve guardarArchivo (la Web Share API con
   // archivos no siempre existe en el WebView): así el código cae en el enlace de descarga.

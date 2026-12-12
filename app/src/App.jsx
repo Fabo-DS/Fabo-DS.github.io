@@ -162,9 +162,11 @@ function AvisoActualizacion() {
   );
 }
 
-// Dentro de la app nativa (Capacitor, /app-nativa/) ya está instalada.
+// Dentro de la app (Android/iOS en /app-nativa/, Windows en /app-windows/) ya está instalada.
 const EN_APP_NATIVA = !!window.AbsoluteNativo?.enApp;
 const ANDROID = /Android/i.test(navigator.userAgent);
+const WINDOWS = !ANDROID && /Windows/i.test(navigator.userAgent);
+const CELULAR = ANDROID || /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 function TarjetaInstalar({ compacta = false }) {
   const { modo, instalar } = useInstalacion();
@@ -189,7 +191,7 @@ function TarjetaInstalar({ compacta = false }) {
     <section className="tarjeta instalar">
       <img src="/plataforma/icons/icon-192.png" alt="" width="48" height="48" />
       <div>
-        <h2>Instala la app en tu celular</h2>
+        <h2>{CELULAR ? "Instala la app en tu celular" : "Instala la app en tu computador"}</h2>
         {modo === "boton" && (
           <>
             <p className="nota">
@@ -207,18 +209,24 @@ function TarjetaInstalar({ compacta = false }) {
             <strong>Agregar a inicio</strong>.
           </p>
         )}
-        {modo === "no-disponible" && (
+        {modo === "no-disponible" && !WINDOWS && (
           <p className="nota">
             Abre esta página en el celular con Chrome o Edge (Android) o Safari (iPhone) y elige{" "}
             <strong>Instalar app</strong> o <strong>Agregar a inicio</strong> en el menú del
             navegador.
           </p>
         )}
-        {!compacta && modo !== "ios" && (
+        {!compacta && ANDROID && (
           <p className="nota">
-            {ANDROID ? "También puedes" : "En Android también puedes"} bajar la{" "}
-            <a href="/descargar-app/">app Absolute para Android</a>, que además abre PDF desde
-            WhatsApp, Gmail o Archivos.
+            También puedes bajar la <a href="/descargar-app/">app Absolute para Android</a>, que
+            además abre PDF desde WhatsApp, Gmail o Archivos.
+          </p>
+        )}
+        {!compacta && WINDOWS && (
+          <p className="nota">
+            {modo === "boton" ? "O baja" : "Baja"} la{" "}
+            <a href="/descargar-app/">app Absolute para Windows</a>: se abre en su propia ventana y
+            abre los PDF del computador con "Abrir con".
           </p>
         )}
       </div>
