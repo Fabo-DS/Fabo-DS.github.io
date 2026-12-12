@@ -1,0 +1,71 @@
+# Compila la app de escritorio para Windows (Electron) de /app-windows/.
+# En main publica el instalador en la release "app-windows" del repo como Absolute-Setup.exe
+# (enlace fijo), que es lo que baja https://documentos.abscontrol.cl/descargar-app/ en un PC.
+# La app carga https://documentos.abscontrol.cl: los cambios del sitio NO necesitan recompilarla.
+name: App Windows
+
+on:
+  push:
+    paths: ["app-windows/**", ".github/workflows/app-windows.yml"]
+  pull_request:
+    paths: ["app-windows/**", ".github/workflows/app-windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app-windows
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app-windows/package-lock.json
+
+      - name: Compilar el instalador
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm ci
+          npm version --no-git-tag-version "1.0.${{ github.run_number }}" >/dev/null
+          npx electron-builder --win nsis --publish never
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: absolute-windows
+          path: app-windows/dist/Absolute-Setup.exe
+          if-no-files-found: error
+
+  publicar:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: absolute-windows
+          path: salida
+
+      - name: Publicar en la release app-windows
+        run: |
+          notas="App de Windows de la plataforma Absolute. Versión 1.0.${{ github.run_number }} del commit ${GITHUB_SHA::7}. Se instala desde https://documentos.abscontrol.cl/descargar-app/"
+          if ! gh release view app-windows >/dev/null 2>&1; then
+            gh release create app-windows --title "App Windows (Absolute)" --notes "$notas" --latest=false
+          else
+            gh release edit app-windows --notes "$notas"
+          fi
+          gh release upload app-windows salida/Absolute-Setup.exe --clobber

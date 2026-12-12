@@ -67,7 +67,9 @@ El service worker del sitio (`/sw.js`) funciona dentro de la app igual que en el
 Cada compilación de `main` deja el APK en la release **app-android** del repo
 (`/releases/download/app-android/Absolute.apk`, enlace fijo). La página `/descargar-app/` tiene el
 botón de descarga, la fecha de la versión y los pasos para instalar (orígenes desconocidos, Play
-Protect). El portal la enlaza desde la pestaña Cuenta. Para publicar una versión nueva sin cambiar
+Protect). La página detecta el equipo: en un PC ofrece la app de Windows (`/app-windows/`) y
+en el celular la de Android; `?para=android|windows|ios` muestra otra. El portal la enlaza desde la
+pestaña Cuenta. Para publicar una versión nueva sin cambiar
 nada: Actions → App nativa → Run workflow sobre `main`.
 
 ### Sin instalar nada (GitHub Actions)

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f4c81">
-  <title>Descargar app Android · Absolute</title>
+  <title>Descargar app · Absolute</title>
   <link rel="icon" href="/plataforma/icons/favicon.svg" type="image/svg+xml">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
@@ -31,6 +31,10 @@
     .aviso { border-left: 4px solid var(--acento); }
     .nota { color: var(--suave); font-size: .92rem; margin: 0; }
     a { color: var(--acento); }
+    .otras { display: flex; flex-direction: column; gap: 10px; }
+    .otra { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--borde); border-radius: 10px; text-decoration: none; color: var(--texto); }
+    .otra small { display: block; color: var(--suave); }
+    .otra span.ir { color: var(--acento); font-weight: 600; white-space: nowrap; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -39,84 +43,144 @@
   <div class="cabeza">
     <img src="/plataforma/icons/icon-192.png" alt="">
     <div>
-      <h1>App Absolute para Android</h1>
-      <p class="sub">La plataforma a pantalla completa, con apertura de PDF desde otras apps.</p>
+      <h1 id="titulo">App Absolute</h1>
+      <p class="sub" id="subtitulo">La plataforma en su propia ventana, sin barra de navegador, y con apertura de PDF.</p>
     </div>
   </div>
 
-  <!-- Dentro de la app nativa no tiene sentido bajarla otra vez -->
+  <!-- Dentro de la app (Android o Windows) no tiene sentido bajarla otra vez -->
   <section class="tarjeta aviso" id="enApp" hidden>
     <h2>Ya estás usando la app</h2>
     <p class="nota">Las novedades de la plataforma llegan solas; no hace falta volver a instalarla.</p>
   </section>
 
-  <section class="tarjeta aviso" id="ios" hidden>
-    <h2>¿Usas iPhone o iPad?</h2>
-    <p class="nota">Esta descarga es sólo para Android. En iPhone o iPad abre
-      <a href="/plataforma/">documentos.abscontrol.cl</a> en Safari, toca <strong>Compartir</strong> y luego
-      <strong>Agregar a inicio</strong>.</p>
-  </section>
+  <!-- ===== Android ===== -->
+  <div data-plataforma="android" hidden>
+    <section class="tarjeta">
+      <a class="boton" href="https://github.com/Fabo-DS/Fabo-DS.github.io/releases/download/app-android/Absolute.apk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        Descargar app para Android
+      </a>
+      <p class="info" data-info="app-android"></p>
+    </section>
+    <section class="tarjeta">
+      <h2>Cómo instalarla en Android</h2>
+      <ol>
+        <li>Toca <strong>Descargar app para Android</strong>. Si Chrome avisa que el archivo puede ser dañino, elige
+          <strong>Descargar de todas formas</strong>.</li>
+        <li>Abre <strong>Absolute.apk</strong> desde la notificación de descarga o desde la app Archivos → Descargas.</li>
+        <li>La primera vez Android pide permiso: toca <strong>Configuración</strong>, activa
+          <strong>Permitir de esta fuente</strong> y vuelve atrás.</li>
+        <li>Toca <strong>Instalar</strong>. Si aparece Google Play Protect, elige
+          <strong>Instalar de todas formas</strong> (la app no está en Play Store, por eso avisa).</li>
+        <li>Abre <strong>Absolute</strong> e inicia sesión con tu cuenta de Microsoft 365.</li>
+      </ol>
+    </section>
+    <section class="tarjeta">
+      <h2>Abrir PDF con la app</h2>
+      <p class="nota">Desde WhatsApp, Gmail o Archivos, toca un PDF → <strong>Abrir con</strong> → <strong>Absolute</strong>
+        (elige <strong>Siempre</strong> para dejarla como predeterminada). También aparece en <strong>Compartir</strong>.</p>
+    </section>
+  </div>
 
-  <section class="tarjeta" id="descarga">
-    <a class="boton" id="boton" href="https://github.com/Fabo-DS/Fabo-DS.github.io/releases/download/app-android/Absolute.apk">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      Descargar app (APK)
-    </a>
-    <p class="info" id="info"></p>
-  </section>
+  <!-- ===== Windows ===== -->
+  <div data-plataforma="windows" hidden>
+    <section class="tarjeta">
+      <a class="boton" href="https://github.com/Fabo-DS/Fabo-DS.github.io/releases/download/app-windows/Absolute-Setup.exe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        Descargar app para Windows
+      </a>
+      <p class="info" data-info="app-windows"></p>
+    </section>
+    <section class="tarjeta">
+      <h2>Cómo instalarla en Windows</h2>
+      <ol>
+        <li>Haz clic en <strong>Descargar app para Windows</strong>. Si el navegador avisa que el archivo no se
+          descarga con frecuencia, elige <strong>Conservar</strong> (en Edge, en el menú <strong>…</strong> de la descarga).</li>
+        <li>Abre <strong>Absolute-Setup.exe</strong>. Si aparece <strong>Windows protegió su PC</strong>, haz clic en
+          <strong>Más información</strong> → <strong>Ejecutar de todas formas</strong> (la app aún no tiene firma de editor, por eso avisa).</li>
+        <li>Se instala sola en segundos, sin pedir clave de administrador, y deja un acceso directo en el escritorio y en Inicio.</li>
+        <li>Abre <strong>Absolute</strong> e inicia sesión con tu cuenta de Microsoft 365.</li>
+      </ol>
+    </section>
+    <section class="tarjeta">
+      <h2>Abrir PDF con la app</h2>
+      <p class="nota">Clic derecho en un PDF → <strong>Abrir con</strong> → <strong>Absolute</strong>. Para que sea la
+        predeterminada: <strong>Elegir otra aplicación</strong> → Absolute → <strong>Siempre</strong>.</p>
+    </section>
+  </div>
 
-  <section class="tarjeta" id="pasos">
-    <h2>Cómo instalarla</h2>
-    <ol>
-      <li>Toca <strong>Descargar app</strong>. Si Chrome avisa que el archivo puede ser dañino, elige
-        <strong>Descargar de todas formas</strong>.</li>
-      <li>Abre <strong>Absolute.apk</strong> desde la notificación de descarga o desde la app Archivos → Descargas.</li>
-      <li>La primera vez Android pide permiso: toca <strong>Configuración</strong>, activa
-        <strong>Permitir de esta fuente</strong> y vuelve atrás.</li>
-      <li>Toca <strong>Instalar</strong>. Si aparece Google Play Protect, elige
-        <strong>Instalar de todas formas</strong> (la app no está en Play Store, por eso avisa).</li>
-      <li>Abre <strong>Absolute</strong> e inicia sesión con tu cuenta de Microsoft 365.</li>
-    </ol>
-  </section>
+  <!-- ===== iPhone / iPad ===== -->
+  <div data-plataforma="ios" hidden>
+    <section class="tarjeta aviso">
+      <h2>En iPhone o iPad</h2>
+      <p class="nota">Abre <a href="/plataforma/">documentos.abscontrol.cl</a> en Safari, toca <strong>Compartir</strong>
+        y luego <strong>Agregar a inicio</strong>. Queda como app a pantalla completa en la pantalla de inicio.</p>
+    </section>
+  </div>
 
-  <section class="tarjeta">
-    <h2>Abrir PDF con la app</h2>
-    <p class="nota">Desde WhatsApp, Gmail o Archivos, toca un PDF → <strong>Abrir con</strong> → <strong>Absolute</strong>
-      (elige <strong>Siempre</strong> para dejarla como predeterminada). También aparece en <strong>Compartir</strong>.</p>
+  <!-- ===== Mac / Linux / otros ===== -->
+  <div data-plataforma="otro" hidden>
+    <section class="tarjeta aviso">
+      <h2>En este computador</h2>
+      <p class="nota">Abre <a href="/plataforma/">documentos.abscontrol.cl</a> en Chrome o Edge y elige
+        <strong>Instalar app</strong> en el menú del navegador (o el ícono de instalar en la barra de direcciones).</p>
+    </section>
+  </div>
+
+  <section class="tarjeta" id="otrasPlataformas">
+    <h2>¿Otro equipo?</h2>
+    <div class="otras">
+      <a class="otra" data-otra="android" href="?para=android"><div>Android<small>Celular o tablet</small></div><span class="ir">Ver</span></a>
+      <a class="otra" data-otra="windows" href="?para=windows"><div>Windows<small>Computador o notebook</small></div><span class="ir">Ver</span></a>
+      <a class="otra" data-otra="ios" href="?para=ios"><div>iPhone o iPad<small>Desde Safari</small></div><span class="ir">Ver</span></a>
+    </div>
   </section>
 
   <section class="tarjeta">
     <h2>Actualizaciones</h2>
-    <p class="nota">Lo nuevo de la plataforma llega solo a la app, sin reinstalar. Sólo hay que bajar el
-      APK de nuevo cuando cambie la app misma; si Android dice que <strong>no se pudo instalar</strong>
-      encima de la anterior, desinstala Absolute y vuelve a instalar.</p>
+    <p class="nota">Lo nuevo de la plataforma llega solo a la app, sin reinstalar. Sólo hay que bajar la app de nuevo
+      cuando cambie la app misma; si no se instala encima de la anterior, desinstala Absolute y vuelve a instalar.</p>
   </section>
 </main>
 <script>
   (function () {
     var ua = navigator.userAgent;
     var ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    var enApp = !!(window.AbsoluteNativo && window.AbsoluteNativo.enApp);
-    if (enApp) {
+    var detectada = /Android/i.test(ua) ? "android" : ios ? "ios" : /Windows/i.test(ua) ? "windows" : "otro";
+    // ?para=windows|android|ios deja ver la descarga de otro equipo (p. ej. bajar el APK desde el PC).
+    var pedida = new URLSearchParams(location.search).get("para");
+    var plataforma = ["android", "windows", "ios", "otro"].indexOf(pedida) >= 0 ? pedida : detectada;
+    var nombres = { android: "Android", windows: "Windows", ios: "iPhone y iPad", otro: "tu computador" };
+
+    var nat = window.AbsoluteNativo;
+    if (nat && nat.enApp && !pedida) {
       document.getElementById("enApp").hidden = false;
-      document.getElementById("descarga").hidden = true;
-      document.getElementById("pasos").hidden = true;
+      document.getElementById("otrasPlataformas").hidden = true;
       return;
     }
-    if (ios) document.getElementById("ios").hidden = false;
+    document.getElementById("titulo").textContent = "App Absolute para " + nombres[plataforma];
+    document.title = "Descargar app para " + nombres[plataforma] + " · Absolute";
+    document.querySelectorAll("[data-plataforma]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-plataforma") !== plataforma;
+    });
+    document.querySelectorAll("[data-otra]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-otra") === plataforma;
+    });
 
-    // Fecha y tamaño de la última compilación (release "app-android" del repositorio).
-    var info = document.getElementById("info");
-    fetch("https://api.github.com/repos/Fabo-DS/Fabo-DS.github.io/releases/tags/app-android")
-      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(function (rel) {
-        var apk = (rel.assets || []).filter(function (a) { return a.name === "Absolute.apk"; })[0];
-        if (!apk) return;
-        var fecha = new Date(apk.updated_at).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" });
-        var mb = (apk.size / 1048576).toFixed(1).replace(".", ",");
-        info.textContent = "Versión del " + fecha + " · " + mb + " MB";
-      })
-      .catch(function () { info.textContent = ""; });
+    // Fecha y tamaño de la última compilación (releases "app-android" y "app-windows" del repositorio).
+    document.querySelectorAll("[data-plataforma]:not([hidden]) [data-info]").forEach(function (info) {
+      var tag = info.getAttribute("data-info");
+      fetch("https://api.github.com/repos/Fabo-DS/Fabo-DS.github.io/releases/tags/" + tag)
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (rel) {
+          var a = (rel.assets || []).filter(function (x) { return /\.(apk|exe)$/i.test(x.name); })[0];
+          if (!a) return;
+          var fecha = new Date(a.updated_at).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" });
+          info.textContent = "Versión del " + fecha + " · " + (a.size / 1048576).toFixed(1).replace(".", ",") + " MB";
+        })
+        .catch(function () { info.textContent = ""; });
+    });
   })();
 </script>
 </body>

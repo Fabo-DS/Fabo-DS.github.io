@@ -1,0 +1,59 @@
+{
+  "name": "absolute-escritorio",
+  "productName": "Absolute",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App de escritorio para Windows que abre la plataforma desde https://documentos.abscontrol.cl",
+  "author": "Absolute Control",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "cl.abscontrol.documentos",
+    "productName": "Absolute",
+    "artifactName": "Absolute-Setup.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "sin-conexion.html",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Absolute"
+    },
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "Documento PDF",
+        "description": "Documento PDF",
+        "mimeType": "application/pdf",
+        "role": "Viewer"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}
