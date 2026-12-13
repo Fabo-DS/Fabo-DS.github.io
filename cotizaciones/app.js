@@ -19,6 +19,8 @@ import { libroExcel } from "/compartido/excel.js";
 import { montarVistaPrevia } from "./vista-previa.js?v=14";
 import { datosDemo } from "./demo.js?v=15";
 import { montarOrtografia } from "/compartido/ortografia/ortografia.js?v=1";
+import { montarCalculadoras } from "./calculadoras.js?v=1";
+import { TipoCambio, TipoCambioDemo } from "/centros-costo/tipo-cambio.js";
 
 const $ = (id) => document.getElementById(id);
 const P = new URLSearchParams(location.search);
@@ -91,6 +93,7 @@ function render() {
   document.body.classList.remove("vista-modal");
   window.scrollTo(0, 0);
   ortografia?.desmontar(); ortografia = null;
+  editorAbierto = null;
   const v = $("view");
   try {
     if (vista === "cotizaciones") v.innerHTML = vistaLista();
@@ -101,6 +104,30 @@ function render() {
     else if (vista === "plantilla") editorPlantilla(id);
     else v.innerHTML = vistaResumen();
   } catch (e) { console.error(e); v.innerHTML = `<p class="empty err">${esc(e.message)}</p>`; }
+  calculadoras?.refrescar();
+}
+
+// ---------- calculadoras flotantes (utilidad e importaciones; ver calculadoras.js) ----------
+// Simuladores: no guardan montos en SharePoint. El precio que resulta se puede pasar a un ítem de la cotización abierta.
+let calculadoras = null, editorAbierto = null;
+function montarHerramientas() {
+  const tc = DEMO ? new TipoCambioDemo() : new TipoCambio({ fuente: cfg.centrosCosto?.tipoCambio?.fuente });
+  calculadoras = montarCalculadoras({
+    cfg, toast,
+    tipoCambio: async (moneda) => (await tc.valor(moneda, state.hoy))?.valor || null,
+    editor: () => {
+      const e = editorAbierto; if (!e) return null;
+      return {
+        moneda: e.d.moneda,
+        items: (e.d.items || []).map((it, i) => [i, it.descripcion]),
+        agregar: ({ descripcion, cantidad, precio }) => {
+          (e.d.items ||= []).push({ id: uid("i"), descripcion, detalle: "", categoria: "Servicios", unidad: "gl", cantidad, precio, opcional: false, incluido: true });
+          state.dirty = true; e.repintar("items"); e.vista.actualizar();
+        },
+        fijarPrecio: (i, precio) => { e.d.items[i].precio = precio; state.dirty = true; e.repintar("items"); e.vista.actualizar(); },
+      };
+    },
+  });
 }
 
 // ---------- resumen ----------
@@ -785,6 +812,7 @@ function editorCotizacion(id) {
   enlazarSecciones(form, d, repintar, vista.actualizar);
   enVistaCambios(form, vista);
   if (!d._soloLectura) montarCorrector(form);
+  editorAbierto = d._soloLectura ? null : { d, repintar, vista };
   $("selContacto").addEventListener("change", (e) => {
     const c = clientePorId(d.clienteId), k = c?.contactos?.[Number(e.target.value)];
     d.contacto = k ? { nombre: k.nombre, cargo: k.cargo, correo: k.correo, telefono: k.telefono } : { nombre: "", cargo: "", correo: "", telefono: "" };
@@ -1329,6 +1357,7 @@ async function main() {
   $("sub").textContent = state.perm.permiso;
   $("tabs").hidden = false;
   $("btnNueva").hidden = !state.perm.crear || !!faltanListas().length;
+  montarHerramientas();
   render();
 }
 

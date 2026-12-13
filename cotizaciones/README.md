@@ -101,3 +101,16 @@ subrayan en rojo ondulado, como en Word. Clic derecho (PC) o tocar la palabra (c
 cuántas hay y las recorre una por una; al descargar el Word, si quedan faltas, avisa antes.
 No revisa palabras en MAYÚSCULAS (siglas), con números, correos ni enlaces, ni los nombres de clientes, contactos
 y equipo. Código en `/compartido/ortografia/` (diccionario Hunspell es-CL de LibreOffice con nspell, en un Web Worker).
+
+## Calculadoras flotantes (utilidad e importaciones)
+
+Botón **Calculadoras** abajo a la derecha (`calculadoras.js`, cálculos puros en `calculos-precio.js`). Ventana que se
+arrastra por su barra, se minimiza y recuerda su lugar y los últimos valores en el equipo (localStorage). Son
+simuladores: no guardan montos en SharePoint (si algún día lo hacen, en `/sites/Administracion`).
+
+- **Utilidad**: costo unitario + gastos generales %; se fija margen sobre venta, recargo sobre costo o precio y los
+  otros dos se calculan. Muestra utilidad, IVA y total. Con una cotización abierta, pasa el precio a un ítem nuevo o
+  existente, convirtiendo a la moneda de la oferta con el valor del día (UF/USD/EUR, Banco Central vía mindicador.cl).
+- **Importación**: FOB + flete + seguro (presunto 2 % de FOB + flete sin póliza) = CIF; arancel 6 % (editable, 0 % con
+  TLC); IVA 19 % sobre CIF + arancel, mostrado aparte porque es crédito fiscal; gastos locales en pesos. Da el costo
+  puesto en bodega y el unitario, que se puede llevar a la calculadora de utilidad.

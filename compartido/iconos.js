@@ -37,6 +37,7 @@
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
     type: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+    calculadora: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8v3H8zM8.5 13.5h.01M12 13.5h.01M15.5 13.5h.01M8.5 17h.01M12 17h.01M15.5 17h.01"/>',
     ortografia: '<path d="M3 16 7 5l4 11M4.4 12.5h5.2"/><path d="m13 15.5 3 3 5.5-6.5"/>',
     pen: '<path d="M3 21c3-1 4-4 7-4s2 3 5 3 3-2 4-3"/><path d="m14 4 3 3-7 7H7v-3z"/>',
     marker: '<path d="m9 15 7.5-7.5a2.1 2.1 0 0 0-3-3L6 12l-1 4 4-1Z"/><path d="M4 20h16" stroke-width="3"/>',
