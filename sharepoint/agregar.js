@@ -115,7 +115,31 @@ async function loadImage(file) {
   } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
 }
 
-// Dibuja la foto con texto abajo a la izquierda: "Absolute Control", fecha y hora, iniciales y proyecto.
+// Isotipo de la empresa (/config/logo.svg) como imagen para el canvas. Se le pone ancho y alto al SVG
+// porque algunos navegadores no dibujan en canvas un SVG que solo trae viewBox. Si no carga (sin
+// conexión y sin caché), la foto sale igual, solo con el texto.
+let logoPromise = null;
+function loadLogo() {
+  if (!logoPromise) {
+    logoPromise = (async () => {
+      const src = globalThis.ABSOLUTE_MARCA?.logo || "/config/logo.svg";
+      const res = await fetch(src);
+      if (!res.ok) throw new Error(`logo ${res.status}`);
+      let svg = await res.text();
+      if (!/<svg[^>]*\swidth=/.test(svg)) svg = svg.replace(/<svg\b/, '<svg width="512" height="512"');
+      const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        return img;
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    })().catch(() => { logoPromise = null; return null; });
+  }
+  return logoPromise;
+}
+
+// Dibuja la foto con texto abajo a la izquierda: logo, "Absolute Control", fecha y hora, iniciales y proyecto.
 export async function stampPhoto(file, { fecha = new Date(), iniciales = "XX", proyecto = "" } = {}) {
   const img = await loadImage(file);
   const w0 = img.width, h0 = img.height, k = Math.min(1, MAX_SIDE / Math.max(w0, h0));
@@ -129,12 +153,27 @@ export async function stampPhoto(file, { fecha = new Date(), iniciales = "XX", p
   const pad = Math.round(u * 0.7), bandH = Math.round(u * 2.9);
   g.textBaseline = "alphabetic";
   g.shadowColor = "rgba(0,0,0,.85)"; g.shadowBlur = Math.round(u / 3); g.shadowOffsetX = g.shadowOffsetY = Math.max(1, Math.round(u / 12));
+  // Logo a la izquierda del texto: cuadro blanco redondeado (como en la cabecera) del alto de las dos líneas.
+  let x = pad;
+  const logo = await loadLogo();
+  if (logo) {
+    const top = h - bandH + pad * 0.55, size = Math.round(h - pad * 0.55 - top);
+    const r = Math.round(size * 0.18), m = Math.round(size * 0.1);
+    g.fillStyle = "#fff";
+    g.beginPath();
+    if (g.roundRect) g.roundRect(pad, top, size, size, r); else g.rect(pad, top, size, size);
+    g.fill();
+    g.shadowColor = "transparent";
+    g.drawImage(logo, pad + m, top + m, size - 2 * m, size - 2 * m);
+    g.shadowColor = "rgba(0,0,0,.85)";
+    x = pad + size + Math.round(u * 0.5);
+  }
   g.fillStyle = "#fff";
   g.font = `700 ${u}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-  g.fillText("Absolute Control", pad, h - bandH + pad + u * 0.85);
+  g.fillText("Absolute Control", x, h - bandH + pad + u * 0.85);
   g.font = `500 ${Math.round(u * 0.78)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
   const sub = [stampDate(fecha), iniciales, proyecto].filter(Boolean).join("  ·  ");
-  g.fillText(sub, pad, h - pad * 0.8);
+  g.fillText(sub, x, h - pad * 0.8);
   const blob = await new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo procesar la foto"))), "image/jpeg", 0.9));
   return new File([blob], photoName(fecha, iniciales), { type: "image/jpeg", lastModified: fecha.getTime() });
 }
