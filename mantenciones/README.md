@@ -1,0 +1,46 @@
+# Mantenciones (`/mantenciones/`)
+
+Bitácora técnica e informes mensuales de los servicios de mantención de sistemas de control (PLC, HMI, comunicaciones),
+para que **los clientes** los consulten en línea (pedido de Ignacio, 2026-12-15). Los clientes sólo consultan; el equipo
+de Absolute registra los meses, sube los PDF e importa la bitácora en Excel.
+
+- **Qué ve el cliente**: un buscador sobre la bitácora (palabras clave, trabajos, áreas, N° de informe o el mes; sin
+  distinguir tildes y por comienzo de palabra: `ua` encuentra *OPC UA* y no *guardar*), filtros por año y área, la
+  línea de tiempo mes a mes con los trabajos realizados y el botón **Ver informe** (el PDF se abre en la página; en el
+  celular se descarga). Pestaña *Informes* con todos los PDF.
+- **Quién edita**: ingenieros, jefes de proyecto y administradores registrados en Gestión de usuarios registran meses,
+  suben informes e importan la bitácora. Jefes y administradores eliminan. Sólo un administrador crea las listas.
+  Quien no está registrado (el cliente invitado) o es Visita, sólo consulta.
+- **Dónde** (regla de `CLAUDE.md`): en sitios de SharePoint **propios** (`/config/mantenciones.js`), nunca en Tovaku ni
+  en Administración, porque entran invitados de fuera. Aquí no van montos. Por cada sitio:
+  - `ContratosMantencion`: código, cliente, servicio, planta.
+  - `BitacoraMantencion`: un registro por contrato y mes (`Periodo` = `AAAA-MM`): N° de informe, palabras clave, trabajos
+    por área, enlaces y el PDF (en `Datos`, JSON).
+  - Biblioteca del sitio: `Informes de mantención/<contrato>/<N° de informe>.pdf`.
+  Las listas se crean con el botón **Crear las listas** (un administrador), una vez creado el sitio en SharePoint.
+
+## Acceso de los clientes
+
+Lo que cada uno ve lo decide SharePoint: la app sólo lee los sitios a los que la persona tiene acceso.
+
+1. Invitar al cliente como **invitado** del Microsoft 365 de Absolute, con su correo de empresa.
+2. Darle **Lectura** (grupo *Visitantes*) sólo en el sitio de su contrato.
+3. Enviarle `https://documentos.abscontrol.cl/plataforma/`. Entra con su correo; el portal le muestra **sólo**
+   Mantenciones (las apps con `clientes: true` en `app/src/aplicaciones.js`) porque no está en Gestión de usuarios.
+
+El cliente **no** se registra en Gestión de usuarios: así no necesita leer la lista de usuarios del sitio de
+administración. Para que un cliente no vea los contratos de otro, cada cliente va en su propio sitio: se crea el sitio y
+se agrega a `sitios` en `/config/mantenciones.js` (el equipo de Absolute ve todos los que puede leer).
+
+## Carga
+
+- **Importar bitácora**: lee la planilla (.xlsx) en el navegador. Usa las hojas con la fila de títulos *Fecha*,
+  *Palabras claves*, *Número de Informe* y los pares *Área / Descripción* (el último par = *Trabajos realizados*; la
+  pre planificación no se importa). Toma el contrato, cliente, servicio y planta del encabezado y ofrece crear el
+  contrato. Un mes que ya existe se actualiza (conserva su PDF). Los enlaces relativos de la planilla no se importan.
+- **Subir informes**: se eligen varios PDF; cada uno va al mes que tiene su N° de informe (leído del nombre del archivo,
+  ej. `042401_INFMAN_021 REV.1.pdf`). Si ningún mes lo tiene, se elige el mes y se crea.
+- **Registrar mes**: propone el mes y el N° de informe siguientes.
+
+Demo: `?demo=1` (administrador), `&como=ana` (ingeniera), `&como=cliente` (invitado, sólo consulta).
+Pruebas: `node --test mantenciones/tests/*.mjs`.

@@ -544,7 +544,9 @@ function saludo(hora = new Date().getHours()) {
 // Si no se puede leer (sin señal, sesión caducada) se usa lo último que se supo en este equipo para esa
 // cuenta; si nunca se supo, sólo se muestra Gestión documental. Cada aplicación vuelve a revisar al abrirse.
 const CLAVE_ACCESO = "portal.acceso";
-const SIN_ACCESO = { admin: false, centros: false, clientes: false, proveedores: false, cotizaciones: false, finanzas: false };
+//   mantenciones  todos: la app muestra sólo los contratos que SharePoint deja leer a cada uno.
+//   externo   quien entra y no está en Gestión de usuarios (cliente invitado): ve sólo las apps con "clientes: true".
+const SIN_ACCESO = { admin: false, centros: false, clientes: false, proveedores: false, cotizaciones: false, finanzas: false, mantenciones: true, externo: false };
 
 function accesoGuardado(correo) {
   try {
@@ -557,7 +559,7 @@ function accesoGuardado(correo) {
 
 function useAcceso() {
   const { instance } = useMsal();
-  const [acceso, setAcceso] = useState({ admin: null, centros: null, clientes: null, proveedores: null, cotizaciones: null, finanzas: null });
+  const [acceso, setAcceso] = useState({ admin: null, centros: null, clientes: null, proveedores: null, cotizaciones: null, finanzas: null, mantenciones: null, externo: null });
   useEffect(() => {
     let vigente = true;
     const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
@@ -578,7 +580,12 @@ function useAcceso() {
           if (!r.ok) throw Object.assign(new Error(`Graph ${r.status}`), { status: r.status });
           return r.json();
         };
-        const { user } = await new RoleRegistry(graph).whoAmI({ email: account.username, name: account.name });
+        const registro = new RoleRegistry(graph);
+        const { user } = await registro.whoAmI({ email: account.username, name: account.name });
+        // Cliente invitado: no está en la lista de usuarios, o no tiene permiso para leerla (401, 403 o 404 del sitio). Un error de red
+        // no cuenta: ahí se sigue mostrando lo de siempre.
+        const registrado = !!(user && (user.registered || user.provisional || user.source === "config"));
+        const externo = !registrado && (registro.users.status === "ok" || /\b40[134]\b/.test(registro.users.error || ""));
         const admin = user?.role === ROLES.ADMIN;
         const centros = puedeCentrosCosto(user);
         // Mismo criterio que Centros de costo (jefes y administradores); el respaldo cubre un roles.js antiguo en caché.
@@ -607,7 +614,7 @@ function useAcceso() {
             finanzas = false; // sin lista o sin permiso en el sitio de administración
           }
         }
-        const nuevo = { admin, centros, clientes, proveedores, cotizaciones, finanzas };
+        const nuevo = { admin, centros, clientes, proveedores, cotizaciones, finanzas, mantenciones: true, externo };
         try {
           localStorage.setItem(CLAVE_ACCESO, JSON.stringify({ correo, acceso: nuevo }));
         } catch {}
@@ -636,7 +643,9 @@ function Inicio() {
   const account = instance.getActiveAccount() || accounts[0];
   const nombre = (account?.name || "").split(" ")[0];
   const acceso = useAcceso();
-  const apps = APLICACIONES.filter((a) => (!a.soloAdmin || acceso.admin) && (!a.requiere || acceso[a.requiere]));
+  const apps = acceso.externo
+    ? APLICACIONES.filter((a) => a.clientes)
+    : APLICACIONES.filter((a) => (!a.soloAdmin || acceso.admin) && (!a.requiere || acceso[a.requiere]));
   const fecha = new Date().toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" });
 
   useEffect(() => {

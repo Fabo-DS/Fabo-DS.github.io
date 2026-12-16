@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f4c81">
+  <title>Mantenciones · Absolute</title>
+  <!-- Mismos estilos base que Cotizaciones y las carteras, más los propios de esta app -->
+  <link rel="stylesheet" href="/cotizaciones/styles.css?v=5">
+  <link rel="stylesheet" href="/clientes/styles.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=1">
+  <script src="/config/tema.js"></script>
+  <script src="/compartido/iconos.js"></script>
+  <script src="/compartido/app-nativa.js"></script>
+  <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js')"></script>
+  <script src="/config/sitio-admin.js" onerror="console.info('Sin /config/sitio-admin.js')"></script>
+  <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
+  <script src="/config/mantenciones.js" onerror="console.info('Sin /config/mantenciones.js')"></script>
+  <script src="/config/marca.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▣</span>
+      <div>
+        <div class="title">Mantenciones</div>
+        <div class="subtitle" id="sub">Conectando…</div>
+      </div>
+    </div>
+    <div class="user"><span id="userName" class="user-name"></span></div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner" hidden></div>
+
+    <header class="page-head" id="head">
+      <div>
+        <p class="eyebrow">Servicio de mantención</p>
+        <h1>Bitácora técnica e informes</h1>
+        <p class="lead">Busca un tema técnico, mira en qué mes se trabajó y abre el informe mensual.</p>
+      </div>
+      <div class="head-acts" id="headActs" hidden>
+        <button id="btnImportar" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-file-sheet"/></svg> Importar bitácora</button>
+        <button id="btnSubir" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg> Subir informes</button>
+        <button id="btnNuevo" class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Registrar mes</button>
+      </div>
+    </header>
+
+    <div id="setup" class="setup" hidden></div>
+    <section id="view" aria-live="polite"></section>
+  </main>
+
+  <!-- Mes de la bitácora -->
+  <dialog id="dlgRegistro" class="dlg wide" aria-labelledby="dlgRegistroT">
+    <form id="formRegistro" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgRegistroT">Registrar mes</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="registroBody"></div>
+      <div class="dlg-foot">
+        <button type="button" id="btnQuitarRegistro" class="btn danger" hidden>Eliminar</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Contrato -->
+  <dialog id="dlgContrato" class="dlg" aria-labelledby="dlgContratoT">
+    <form id="formContrato" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgContratoT">Contrato</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="contratoBody"></div>
+      <div class="dlg-foot">
+        <button type="button" id="btnQuitarContrato" class="btn danger" hidden>Eliminar</button>
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Subir varios informes -->
+  <dialog id="dlgSubir" class="dlg wide" aria-labelledby="dlgSubirT">
+    <form id="formSubir" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgSubirT">Subir informes en PDF</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="subirBody"></div>
+      <div class="dlg-foot">
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary" id="btnSubirOk" disabled>Subir</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Importar la bitácora en Excel -->
+  <dialog id="dlgImportar" class="dlg wide" aria-labelledby="dlgImportarT">
+    <form id="formImportar" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgImportarT">Importar bitácora desde Excel</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="importarBody"></div>
+      <div class="dlg-foot">
+        <span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary" id="btnImportarOk" disabled>Importar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Informe en PDF -->
+  <dialog id="dlgPdf" class="dlg pdf" aria-labelledby="dlgPdfT">
+    <div class="dlg-head"><h2 id="dlgPdfT">Informe</h2>
+      <span class="grow"></span>
+      <span class="pdf-acts" id="pdfActs"></span>
+      <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+    <div class="pdf-body" id="pdfBody"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="app.js?v=1"></script>
+</body>
+</html>
