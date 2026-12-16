@@ -12,7 +12,7 @@ import { GraphLibrary } from "/sharepoint/graph.js";
 import { RoleRegistry, MockRoleRegistry, DEMO_USERS } from "/sharepoint/roles.js";
 import { cargarJSZip } from "/cotizaciones/word.js";
 import { sugerirPalabras } from "./sugerencias.js";
-import { armarInforme, analizarBase, nombreInforme, fechaDMA, lineasTexto, ordenarPorArea } from "./informe-word.js";
+import { armarInforme, analizarBase, nombreInforme, fechaDMA, lineasTexto, ordenarPorArea, revisionDe, siguienteRevision } from "./informe-word.js";
 import {
   mantencionesConfig, permisosMantenciones, MantencionesStore, MockMantencionesStore, etiquetaPeriodo, periodoValido, siguienteInforme,
   siguientePeriodo, registroPorInforme, areasDe, parseLista,
@@ -49,7 +49,7 @@ function borradorNuevo(codigo, periodo) {
   const previo = JSON.parse(localStorage.getItem("mant-inf-firmas") || "{}");
   const delMes = regs.find((r) => r.periodo === p && r.informe); // el mes ya tiene N° en la bitácora: ése
   return { contrato: codigo, periodo: p, numero: delMes?.informe || siguienteInforme(state.registros, codigo), fecha: hoy(), prep: previo.prep || "", rev: previo.rev || "", apro: previo.apro || "",
-    areas: [], actividades: [], word: null, guardado: "" };
+    areas: [], actividades: [], word: null, guardado: "", obs: "", revisiones: [], emitido: null };
 }
 // Para guardar: sin blobs ni URLs locales.
 const paraGuardar = (b) => ({ ...b, actividades: b.actividades.map((a) => ({ ...a, fotos: a.fotos.map(({ local, url, ...f }) => f) })) });
@@ -65,6 +65,7 @@ async function cargarBorrador(codigo, periodo) {
   }
   b.actividades = (b.actividades || []).map((a) => actividadVacia({ ...a, area: String(a.area || "").trim() || "General", fotos: (a.fotos || []).map((f) => ({ ...f })) }));
   b.areas = [...new Set([...(b.areas || []), ...b.actividades.map((a) => a.area)])];
+  b.revisiones = b.revisiones || []; b.obs = b.obs || ""; b.emitido = b.emitido || null;
   ordenar(b);
   state.b = b; state.sucio = false;
   await cargarBase();
@@ -207,6 +208,8 @@ function render() {
         <label>Revisado por<input data-b="rev" value="${esc(b.rev)}" placeholder="Iniciales"></label>
         <label>Aprobado por<input data-b="apro" value="${esc(b.apro)}" placeholder="Iniciales"></label>
       </div>
+      ${(b.revisiones || []).length ? `<label>Motivo de la revisión ${esc(revisionDe(b.numero))} <span class="muted sm">(va en "Observaciones" de la tabla de revisiones)</span>
+        <input id="fObs" data-b="obs" value="${esc(b.obs)}" placeholder="Ej.: corrección de fotos y títulos" ${b.emitido ? "disabled" : ""}></label>` : ""}
       ${vistaPlantilla()}
     </section>
     <div class="bar inf-bar"><h2 class="section-title">Trabajos del mes por área · ${plural(b.areas.length, "área")} · ${plural(b.actividades.length, "trabajo")} · ${plural(fotos, "foto")}</h2>
@@ -225,18 +228,24 @@ function render() {
         <li><b>Generar Word.</b> Se descarga y queda guardado junto a los informes. Si quieres, ábrelo y ajústalo; al abrirlo, Word actualiza el índice con los números de página (guárdalo).</li>
         <li><b>Emitir PDF.</b> Convierte el Word guardado a PDF y lo deja en ${esc(etiquetaPeriodo(b.periodo))} de la bitácora, con los títulos como temas y palabras clave sugeridas.</li>
       </ol>
+      ${b.emitido ? `<div class="inf-emitido">${ic("check")} <div><b>Emitido · REV.${esc(b.emitido.revision)}</b><br><span class="muted sm">${esc(b.emitido.pdf || "")} · ${esc(fechaDMA(b.emitido.fecha))}</span></div></div>` : ""}
       <div class="inf-acciones">
+        <button type="button" class="btn" id="btnVista" ${state.ocupado || !contrato()?.plantilla || !b.actividades.length ? "disabled" : ""}>${ic("eye")} Vista previa</button>
+        ${b.emitido ? `<button type="button" class="btn primary" id="btnRevision" ${state.ocupado ? "disabled" : ""}>${ic("pencil")} Editar: nueva revisión REV.${esc(siguienteRevision(b.emitido.revision))}</button>` : `
         <button type="button" class="btn" id="btnGuardar" ${state.ocupado ? "disabled" : ""}>${ic("check")} Guardar borrador</button>
         <button type="button" class="btn" id="btnWord" ${state.ocupado || !contrato()?.plantilla || !b.actividades.length ? "disabled" : ""}>${ic("file-text")} Generar Word</button>
-        <button type="button" class="btn primary" id="btnEmitir" ${state.ocupado || !b.word ? "disabled" : ""}>${ic("upload")} Emitir PDF y vincular</button>
+        <button type="button" class="btn primary" id="btnEmitir" ${state.ocupado || !b.word ? "disabled" : ""}>${ic("upload")} Emitir PDF y vincular</button>`}
       </div>
+      ${(b.revisiones || []).length ? `<h3 class="section-title inf-rev-t">Revisiones</h3><ul class="inf-revs">
+        ${b.emitido ? "" : `<li><b>REV.${esc(revisionDe(b.numero))}</b> <span class="muted">en edición</span></li>`}
+        ${b.revisiones.map((r) => `<li><b>REV.${esc(r.revision)}</b> · ${esc(r.fecha)} <span class="muted">${esc(r.obs || "")}</span></li>`).join("")}</ul>` : ""}
       <p class="note" id="estado">${esc(state.msg || (b.word ? `Word guardado: ${b.word.nombre}` : b.guardado ? `Borrador guardado ${new Date(b.guardado).toLocaleString("es-CL")}` : "Aún sin guardar."))}</p>
       ${b.word?.webUrl ? `<p><a class="linkish sm" href="${esc(b.word.webUrl)}" target="_blank" rel="noopener">Abrir el Word en SharePoint</a></p>` : ""}
       ${regMes?.archivo ? `<p class="note">${esc(etiquetaPeriodo(b.periodo))} ya tiene un PDF (${esc(regMes.archivo.nombre)}). Al emitir se reemplaza el enlace del mes.</p>` : ""}
     </section>
    </aside></div>`;
 }
-function ocupado(si, msg = "") { state.ocupado = si; state.msg = msg; const e = $("estado"); if (e) e.textContent = msg; ["btnGuardar", "btnWord", "btnEmitir"].forEach((id) => { const x = $(id); if (x) x.disabled = si || x.disabled; }); }
+function ocupado(si, msg = "") { state.ocupado = si; state.msg = msg; const e = $("estado"); if (e) e.textContent = msg; ["btnGuardar", "btnWord", "btnEmitir", "btnVista", "btnRevision"].forEach((id) => { const x = $(id); if (x) x.disabled = si || x.disabled; }); }
 
 // ---------- acciones ----------
 async function guardarBorrador({ silencioso = false } = {}) {
@@ -268,6 +277,24 @@ function validar() {
   b.actividades.forEach((a, i) => { if (!a.titulo.trim()) err.push(`el trabajo ${i + 1} (${a.area}) no tiene título`); });
   return err;
 }
+// Arma el Word en memoria (para la vista previa y para generarlo).
+async function armarBlob() {
+  const c = contrato(), b = state.b;
+  const JSZip = await cargarJSZip();
+  const zip = await JSZip.loadAsync(await (await state.store.archivo(c.plantilla)).arrayBuffer());
+  const fotos = new Map();
+  for (const a of b.actividades) for (const f of a.fotos) {
+    const blob = f.local || (f.ref ? await state.store.archivo(f.ref) : null);
+    if (blob) fotos.set(f.id, { bytes: new Uint8Array(await blob.arrayBuffer()), tipo: blob.type || f.ref?.tipo || "image/jpeg" });
+  }
+  const firmas = { fecha: fechaDMA(b.fecha), prep: b.prep.trim(), rev: b.rev.trim(), apro: b.apro.trim() };
+  // Con revisiones anteriores, la tabla de la portada lleva una fila por revisión (la vigente arriba).
+  const revisiones = (b.revisiones || []).length ? [{ ...firmas, revision: revisionDe(b.numero), obs: b.obs.trim() || "Revisión" }, ...b.revisiones] : null;
+  const datos = { areas: b.areas, numero: b.numero.trim(), periodo: b.periodo, ...firmas, revisiones,
+    actividades: b.actividades.map((a) => ({ ...a, fotos: a.fotos.map((f) => ({ ref: f.id, ancho: f.ancho, alto: f.alto, pie: f.pie, nombre: f.nombre })) })) };
+  await armarInforme(zip, datos, fotos);
+  return zip.generateAsync({ type: "blob", mimeType: DOCX, compression: "DEFLATE" });
+}
 async function generarWord() {
   const err = validar();
   if (err.length) { toast(`No se puede generar: ${err.join(", ")}.`); return; }
@@ -275,17 +302,7 @@ async function generarWord() {
   try {
     await guardarBorrador({ silencioso: true });
     ocupado(true, "Armando el Word…");
-    const JSZip = await cargarJSZip();
-    const zip = await JSZip.loadAsync(await (await state.store.archivo(c.plantilla)).arrayBuffer());
-    const fotos = new Map();
-    for (const a of b.actividades) for (const f of a.fotos) {
-      const blob = f.local || (f.ref ? await state.store.archivo(f.ref) : null);
-      if (blob) fotos.set(f.id, { bytes: new Uint8Array(await blob.arrayBuffer()), tipo: blob.type || f.ref?.tipo || "image/jpeg" });
-    }
-    const datos = { areas: b.areas, numero: b.numero.trim(), periodo: b.periodo, fecha: fechaDMA(b.fecha), prep: b.prep.trim(), rev: b.rev.trim(), apro: b.apro.trim(),
-      actividades: b.actividades.map((a) => ({ ...a, fotos: a.fotos.map((f) => ({ ref: f.id, ancho: f.ancho, alto: f.alto, pie: f.pie, nombre: f.nombre })) })) };
-    await armarInforme(zip, datos, fotos);
-    const blob = await zip.generateAsync({ type: "blob", mimeType: DOCX, compression: "DEFLATE" });
+    const blob = await armarBlob();
     const nombre = nombreInforme(b.numero);
     descargar(blob, nombre);
     ocupado(true, "Guardando el Word en SharePoint…");
@@ -295,6 +312,62 @@ async function generarWord() {
     toast("Word generado y guardado.");
   } catch (e) { console.error(e); toast(`No se pudo generar el Word: ${e.message}`); }
   ocupado(false); render();
+}
+
+// ---------- vista previa ----------
+const DOCX_PREVIEW = "https://cdn.jsdelivr.net/npm/docx-preview@0.3.6/dist/docx-preview.min.js";
+let previewP = null;
+function cargarVistaPrevia() {
+  return (previewP ||= cargarJSZip().then(() => (window.docx?.renderAsync ? window.docx : new Promise((ok, mal) => {
+    const sc = document.createElement("script"); sc.src = DOCX_PREVIEW;
+    sc.onload = () => ok(window.docx); sc.onerror = () => { previewP = null; mal(new Error("No se pudo cargar la vista previa (sin conexión).")); };
+    document.head.appendChild(sc);
+  }))));
+}
+// Vista previa fiel: el Word se sube como borrador y Microsoft 365 lo convierte a PDF (igual que al emitir).
+// En la demostración, o si la conversión falla, se dibuja el Word en la página (docx-preview: aproximado en la portada).
+async function vistaPrevia() {
+  const err = validar();
+  if (err.length) { toast(`Falta para la vista previa: ${err.join(", ")}.`); return; }
+  const dlg = $("dlgVista"), cont = $("vistaCont"), nota = $("vistaNota"), c = contrato(), b = state.b;
+  $("dlgVistaT").textContent = `Vista previa · ${b.numero}`;
+  cont.innerHTML = `<p class="muted vista-cargando">${ic("spinner")} Armando el informe…</p>`;
+  nota.textContent = "El índice muestra los títulos; los números de página los pone Word al abrir el archivo.";
+  dlg.showModal();
+  if (state.vistaUrl) { URL.revokeObjectURL(state.vistaUrl); state.vistaUrl = null; }
+  let blob;
+  try { blob = await armarBlob(); } catch (e) { cont.innerHTML = `<p class="err vista-cargando">No se pudo armar el informe: ${esc(e.message)}</p>`; return; }
+  if (!DEMO) {
+    try {
+      cont.innerHTML = `<p class="muted vista-cargando">${ic("spinner")} Convirtiendo a PDF con Microsoft 365…</p>`;
+      const ref = await state.store.subirArchivo(c.sitio, c.codigo, `Borradores/${b.periodo}/vista-previa.docx`, new File([blob], "vista-previa.docx", { type: DOCX }));
+      const pdf = await state.store.convertirPdf(ref);
+      if (!dlg.open) return;
+      state.vistaUrl = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+      cont.innerHTML = `<iframe class="vista-pdf" src="${state.vistaUrl}" title="Vista previa del informe"></iframe>`;
+      return;
+    } catch (e) { console.warn("Vista previa con Microsoft 365 no disponible", e); }
+  }
+  try {
+    const docx = await cargarVistaPrevia();
+    if (!dlg.open) return;
+    cont.innerHTML = "";
+    nota.textContent = "Vista aproximada (la portada puede verse desordenada). Para verla exacta, genera el Word.";
+    await docx.renderAsync(blob, cont, null, { className: "docx", inWrapper: true, renderHeaders: true, renderFooters: true, experimental: true });
+  } catch (e) { console.error(e); cont.innerHTML = `<p class="err vista-cargando">No se pudo mostrar la vista previa: ${esc(e.message)}</p>`; }
+}
+
+// ---------- revisiones ----------
+// Un informe emitido se edita como una revisión nueva: REV.1 → REV.2. La anterior queda en la tabla de revisiones.
+async function nuevaRevision() {
+  const b = state.b, r = revisionDe(b.numero) || "1", sig = siguienteRevision(r);
+  if (!confirm(`Se creará la revisión ${sig} de ${b.numero.replace(/\s*REV\.?\s*\w+$/i, "")}. Podrás cambiar trabajos y fotos, y al emitir reemplazará el PDF de ${etiquetaPeriodo(b.periodo)} en la bitácora. ¿Continuar?`)) return;
+  b.revisiones = [{ fecha: fechaDMA(b.emitido?.fecha || b.fecha), prep: b.prep, rev: b.rev, apro: b.apro, revision: r, obs: b.obs.trim() || (b.revisiones.length ? "Revisión" : "Entrega Cliente") }, ...(b.revisiones || [])];
+  b.numero = /REV\.?\s*\w+\s*$/i.test(b.numero) ? b.numero.replace(/(REV\.?\s*)\w+\s*$/i, `$1${sig}`) : `${b.numero.trim()} REV.${sig}`;
+  b.obs = ""; b.word = null; b.emitido = null; b.fecha = hoy(); state.msg = "";
+  try { await guardarBorrador({ silencioso: true }); toast(`Revisión ${sig} creada: edita y vuelve a emitir.`); } catch (e) { toast(e.message); }
+  render();
+  $("fObs")?.focus();
 }
 function descargar(blob, nombre) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
@@ -323,6 +396,8 @@ async function emitir() {
     };
     const g = await state.store.guardarRegistro(reg);
     state.registros = state.registros.filter((r) => r.id !== g.id).concat(g);
+    b.emitido = { revision: revisionDe(b.numero) || "1", fecha: b.fecha, pdf: archivo.nombre, en: new Date().toISOString() };
+    await guardarBorrador({ silencioso: true });
     ocupado(false);
     state.msg = `Emitido: ${nombre} quedó en ${etiquetaPeriodo(b.periodo)}${sug.length ? `, con ${plural(sug.length, "palabra clave sugerida", "palabras clave sugeridas")}` : ""}.`;
     toast("Informe emitido.");
@@ -398,6 +473,8 @@ function wire() {
     else if (t.id === "btnPrecargar") precargar();
     else if (t.id === "btnGuardar") guardarBorrador().catch((err) => { ocupado(false); toast(err.message); }).finally(render);
     else if (t.id === "btnWord") generarWord();
+    else if (t.id === "btnVista") vistaPrevia();
+    else if (t.id === "btnRevision") nuevaRevision();
     else if (t.id === "btnEmitir") emitir();
     else if (t.dataset.quitar) { const i = Number(t.dataset.quitar); if (!acts[i].fotos.length && !acts[i].texto || confirm("¿Quitar esta actividad y sus fotos?")) { acts.splice(i, 1); state.sucio = true; render(); } }
     else if (t.dataset.mov) { const [i, d] = t.dataset.mov.split(":").map(Number); if (acts[i + d]?.area === acts[i].area) { [acts[i], acts[i + d]] = [acts[i + d], acts[i]]; state.sucio = true; render(); } }

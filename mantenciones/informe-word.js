@@ -80,6 +80,43 @@ export function fijarFilasRevision(xml, { fecha = "", prep = "", rev = "", apro 
   });
 }
 
+// Tablas de revisiones (portada con "Observaciones" y pie): filas = revisiones de la más nueva a la más antigua,
+// { fecha, emitido, prep, rev, apro, numero, revision, obs } (lo que no venga queda como estaba).
+//   - Portada: las filas con N° de revisión (1, 2…) se reemplazan por `filas`; las de letra (A = revisión interna)
+//     quedan al final con la fecha e iniciales de la revisión más antigua.
+//   - Pie (sin "Observaciones"): una fila, la revisión vigente.
+const RE_TBL = /<w:tbl>(?:(?!<w:tbl>)[\s\S])*?<\/w:tbl>/g;
+export function aplicarRevisiones(xml, filas = []) {
+  if (!filas.length) return xml;
+  const celdasDe = (tr) => tr.match(RE_TC) || [];
+  const llenar = (tr, f) => {
+    let out = tr;
+    const vals = [f.fecha, f.emitido, f.prep, f.rev, f.apro, f.numero, f.revision, f.obs];
+    celdasDe(tr).forEach((c, i) => { if (vals[i]) out = out.replace(c, textoCelda(c, String(vals[i]))); });
+    return out;
+  };
+  return xml.replace(RE_TBL, (tbl) => {
+    const fechas = [...tbl.matchAll(RE_TR)].filter((m) => { const c = celdasDe(m[0]); return c.length >= 5 && RE_FECHA.test(textoXml(c[0])); });
+    if (!fechas.length) return tbl;
+    let nuevas;
+    if (celdasDe(fechas[0][0]).length < 8) nuevas = [llenar(fechas[0][0], filas[0]), ...fechas.slice(1).map((m) => m[0])];
+    else {
+      const revDe = (tr) => textoXml(celdasDe(tr)[6] || "").trim();
+      const numericas = fechas.filter((m) => !/^[A-Z]$/i.test(revDe(m[0])));
+      const letras = fechas.filter((m) => !numericas.includes(m));
+      const molde = (numericas[0] || fechas[0])[0], ult = filas[filas.length - 1];
+      nuevas = [...filas.map((f, i) => llenar(i < numericas.length ? numericas[i][0] : molde, f)),
+        ...letras.map((m) => llenar(m[0], { fecha: ult.fecha, prep: ult.prep, rev: ult.rev, apro: ult.apro }))];
+    }
+    const ini = fechas[0].index, fin = fechas.at(-1).index + fechas.at(-1)[0].length;
+    return tbl.slice(0, ini) + nuevas.join("") + tbl.slice(fin);
+  });
+}
+// "042401_INFMAN_024 REV.2" → "2"; sin revisión → "".
+export const revisionDe = (numero) => (/REV\.?\s*(\w+)\s*$/i.exec(String(numero || "")) || [])[1]?.toUpperCase() || "";
+// Siguiente revisión: 1 → 2, A → B.
+export const siguienteRevision = (r) => (/^\d+$/.test(r) ? String(Number(r) + 1) : /^[A-Y]$/i.test(r) ? String.fromCharCode(r.toUpperCase().charCodeAt(0) + 1) : "2");
+
 // ---------- lectura de la base ----------
 const estiloPorNombre = (styles, nombre) => {
   const m = new RegExp(`<w:style\\b[^>]*w:styleId="([^"]+)"[^>]*>(?:(?!</w:style>)[\\s\\S])*?<w:name w:val="${nombre}"/>`, "i").exec(styles);
@@ -302,8 +339,12 @@ export function reemplazosComunes(xml, datos, base) {
     const forma = (orig, m) => (orig === orig.toUpperCase() ? m : orig[0] === orig[0].toUpperCase() ? m[0] + m.slice(1).toLowerCase() : m.toLowerCase());
     reglas.push([new RegExp(`\\b(${mesB})(\\s+(?:del?\\s+(?:año\\s+)?)?)${ya}\\b`, "gi"), (m, mes, medio) => `${forma(mes, mesN)}${medio}${yn}`]);
   }
+  // La revisión que sigue al N° nuevo ("… REV.1" → "… REV.2"); el documento anterior conserva la suya.
+  const rev = revisionDe(datos.numero);
+  if (nuevo && rev) reglas.push([new RegExp(`(${nuevo.replace(/[_-]/g, "[_-]")})(\\s*REV\\.?\\s*)(\\w+)`, "gi"), (m, n, sep) => `${n}${sep}${rev}`]);
   let x = reglas.length ? reemplazarTexto(xml, reglas) : xml;
-  if (datos.fecha || datos.prep || datos.rev || datos.apro) x = fijarFilasRevision(x, datos);
+  const filas = datos.revisiones?.length ? datos.revisiones : [{ fecha: datos.fecha, prep: datos.prep, rev: datos.rev, apro: datos.apro, revision: rev }];
+  if (filas.some((f) => f.fecha || f.prep || f.rev || f.apro)) x = aplicarRevisiones(x, filas);
   return x;
 }
 
