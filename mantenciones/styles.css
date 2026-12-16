@@ -147,3 +147,12 @@ button.hm[data-tip]:hover::after, button.hm[data-tip]:focus-visible::after {
 .temas ul { margin: 0; padding: 8px 12px 8px 28px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; display: grid; gap: 3px; font-size: 14px; }
 .temas li.dim { opacity: .55; }
 .temas-t + .trabajos { margin-top: 4px; }
+
+/* Palabras clave sugeridas desde el PDF */
+.sugeridas { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: -6px; }
+.sug-t { font-size: 12.5px; color: var(--muted); margin-right: 2px; }
+.chip.sug { border: 1px dashed var(--accent); background: transparent; color: var(--accent); cursor: pointer; font: inherit; font-size: 12.5px; }
+.chip.sug:hover { background: var(--accent-soft); }
+.chip.sug.on { border-style: solid; background: var(--accent); color: var(--on-accent); }
+.grid.subir tr.sug-fila td { padding-top: 0; border-top: 0; }
+.grid.subir tr.sug-fila td > * { margin: 2px 4px 2px 0; vertical-align: middle; }

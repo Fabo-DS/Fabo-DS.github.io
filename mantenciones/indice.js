@@ -11,7 +11,7 @@
 // (introducción, actividades realizadas, conclusiones…). Si el PDF no trae índice, no hay temas: se escriben a mano.
 //
 // Parte pura (node --test mantenciones/tests/*.mjs): lineasDeItems, temasDeLineas.
-// Navegador: temasDePdf(blob) con PDF.js (la misma versión que el visor PDF).
+// Navegador: leerPdf(blob) → { temas, texto } y temasDePdf(blob), con PDF.js (la misma versión que el visor PDF).
 
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
 const PDFJS_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
@@ -29,6 +29,15 @@ export function lineasDeItems(items) {
   }
   return filas.sort((a, b) => b.y - a.y)
     .map((f) => f.partes.sort((a, b) => a.x - b.x).map((p) => p.s).join(" ").replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+
+// Quita las líneas que se repiten en más de la mitad de las páginas (encabezado y pie: título del informe, planta,
+// cuadro de revisión), para que no cuenten al sugerir palabras clave.
+export function sinEncabezados(porPagina) {
+  if (porPagina.length < 3) return porPagina;
+  const veces = new Map();
+  for (const p of porPagina) for (const l of new Set(p)) veces.set(l, (veces.get(l) || 0) + 1);
+  return porPagina.map((p) => p.filter((l) => veces.get(l) <= porPagina.length / 2));
 }
 
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
@@ -60,17 +69,19 @@ async function pdfjs() {
   pdfjsP ||= import(PDFJS).then((m) => { m.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; return m; });
   return pdfjsP;
 }
-// Blob o File de un PDF → títulos de los temas ([] si no se pudo leer o no tiene índice).
-export async function temasDePdf(blob) {
+// Blob o File de un PDF → { temas, texto } (temas: títulos del índice; texto: todas las páginas, hasta 60, para
+// sugerir palabras clave). Si no se pudo leer: { temas: [], texto: "" }.
+export async function leerPdf(blob, { paginas = 60 } = {}) {
   try {
     const lib = await pdfjs();
     const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
-    const lineas = [];
-    for (let i = 1; i <= Math.min(PAGINAS, doc.numPages); i++) lineas.push(...lineasDeItems((await (await doc.getPage(i)).getTextContent()).items));
+    const porPagina = [];
+    for (let i = 1; i <= Math.min(paginas, doc.numPages); i++) porPagina.push(lineasDeItems((await (await doc.getPage(i)).getTextContent()).items));
     doc.destroy?.();
-    return temasDeLineas(lineas);
+    return { temas: temasDeLineas(porPagina.slice(0, PAGINAS).flat()), texto: sinEncabezados(porPagina).map((l) => l.join("\n")).join("\n\n") };
   } catch (e) {
-    console.warn("No se pudo leer el índice del PDF", e);
-    return [];
+    console.warn("No se pudo leer el PDF", e);
+    return { temas: [], texto: "" };
   }
 }
+export async function temasDePdf(blob) { return (await leerPdf(blob, { paginas: PAGINAS })).temas; }

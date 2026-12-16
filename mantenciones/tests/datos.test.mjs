@@ -197,3 +197,21 @@ test("los temas del informe entran en la búsqueda", () => {
   assert.deepEqual(buscarRegistros(D.registros, { q: "tunneller" })[0].temas, [2]);
   assert.deepEqual(validarRegistro({ contrato: "C", periodo: "2027-02", temas: "A\nB\nA" }, []).temas, ["A", "B"]);
 });
+
+test("sugerencias de palabras clave: vocabulario técnico, tags y términos, sin las que ya están", async () => {
+  const { sugerirPalabras } = await import("../sugerencias.js");
+  const { sinEncabezados } = await import("../indice.js");
+  const texto = `Se instala WinCC RT Profesional V16 con OPC UA Server. La conexión OPC UA se prueba con Matrikon.
+    Se aceptan los certificados del servidor OPC UA. Matrikon Explorer lee el tag. El servicio OpcUaServerWinCCPro queda corriendo.
+    OpcUaServerWinCCPro en servicios. Se revisa la válvula 740-HV-007 y la 740-HV-007 queda con interlock. Interlock probado.
+    Correa CV-01 detenida. Documento 042401_INFMAN_021 REV.1. ABSolute Control SPA, electricidad e instrumentación.`;
+  const s = sugerirPalabras(texto, { temas: ["Habilitación de Matrikon en Windows"], existentes: ["Certificados"] });
+  const p = s.map((x) => x.palabra);
+  assert.equal(p[0], "Matrikon"); // en los títulos del índice pesa más
+  for (const w of ["OPC UA", "740-HV-007", "Interlock", "OpcUaServerWinCCPro", "CV-01"]) assert.ok(p.includes(w), w);
+  assert.ok(!p.includes("Certificados")); // ya estaba
+  assert.ok(!p.includes("Instrumentación")); // una sola mención en la introducción
+  assert.ok(!p.some((x) => /INFMAN|042401/.test(x)));
+  // Encabezados repetidos en cada página no cuentan.
+  assert.deepEqual(sinEncabezados([["TÍTULO", "a"], ["TÍTULO", "b"], ["TÍTULO", "c"]]), [["a"], ["b"], ["c"]]);
+});
