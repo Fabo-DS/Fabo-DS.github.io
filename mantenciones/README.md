@@ -46,6 +46,12 @@ se agrega a `sitios` en `/config/mantenciones.js` (el equipo de Absolute ve todo
 - **Temas del informe**: al elegir o subir un PDF se leen los títulos de su índice («Contenido»: los subtítulos de
   *Actividades realizadas*, sin introducción ni conclusiones) con PDF.js (`indice.js`). Aparecen en el mes, entran en
   la búsqueda y se pueden corregir en el mes. Si el PDF no tiene índice, se escriben a mano.
+- **Palabras clave sugeridas** (`sugerencias.js`): al subir un PDF se analiza su texto en el navegador (sin enviarlo a
+  ningún servicio) y se sugieren palabras clave: vocabulario técnico conocido (PLC, HMI, SCADA, redes, software), tags
+  de planta (740-HV-007, CV-01) y términos propios que se repiten. Sin los encabezados repetidos en cada página ni las
+  que el mes ya tiene. En *Subir informes* se marcan las 5 primeras (se pueden quitar o agregar); en el mes hay chips
+  para agregar y el botón *Sugerir palabras clave desde el informe* para un PDF ya subido. El vocabulario se amplía en
+  `VOCABULARIO`.
 
 Demo: `?demo=1` (administrador), `&como=ana` (ingeniera), `&como=cliente` (invitado, sólo consulta).
 Pruebas: `node --test mantenciones/tests/*.mjs`.

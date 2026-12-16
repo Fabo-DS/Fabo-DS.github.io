@@ -8,10 +8,11 @@
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary } from "/sharepoint/graph.js";
 import { RoleRegistry, MockRoleRegistry, DEMO_USERS } from "/sharepoint/roles.js";
-import { temasDePdf } from "./indice.js";
+import { leerPdf } from "./indice.js";
+import { sugerirPalabras } from "./sugerencias.js";
 import {
   mantencionesConfig, permisosMantenciones, MantencionesStore, MockMantencionesStore, etiquetaPeriodo, validarContrato, validarRegistro,
-  buscarRegistros, areasDe, aniosDe, resumenContrato, historial, informeDeArchivo, siguienteInforme, siguientePeriodo, registroPorInforme, contratoVacio,
+  buscarRegistros, areasDe, aniosDe, resumenContrato, historial, parseLista, informeDeArchivo, siguienteInforme, siguientePeriodo, registroPorInforme, contratoVacio,
 } from "./datos.js";
 
 const $ = (id) => document.getElementById(id);
@@ -307,6 +308,7 @@ function abrirRegistro(r = null) {
       <textarea name="temas" rows="3" placeholder="Instalación de herramientas OPC UA Server en PC&#10;Servicio OpcUaServerWinCCPro">${esc((editando.temas || []).join("\n"))}</textarea></label>
     <label>Palabras clave <span class="muted sm">(una por línea: equipos, tags, protocolos, temas)</span>
       <textarea name="palabras" rows="3" placeholder="OPC UA&#10;ET200SP&#10;Interlock bombas">${esc((editando.palabras || []).join("\n"))}</textarea></label>
+    <div class="sugeridas" id="sugeridas">${editando.archivo ? `<button type="button" class="btn ghost sm" id="btnSugerir">${ic("search")} Sugerir palabras clave desde el informe</button>` : ""}</div>
     <fieldset><legend>Trabajos realizados</legend>
       <div id="trabajos">${(editando.trabajos?.length ? editando.trabajos : [{}]).map((t) => filaTrabajo(t)).join("")}</div>
       <button type="button" class="btn ghost sm" id="addTrabajo">${ic("plus")} Agregar trabajo</button></fieldset>
@@ -349,6 +351,30 @@ async function quitarRegistro() {
   if (!editando?.id || !confirm(`¿Eliminar ${etiquetaPeriodo(editando.periodo)} de la bitácora? El PDF queda en SharePoint.`)) return;
   try { await state.store.quitarRegistro(editando); state.registros = state.registros.filter((x) => x.id !== editando.id); $("dlgRegistro").close(); toast("Mes eliminado."); render(); }
   catch (err) { $("registroMsg").className = "note err"; $("registroMsg").textContent = err.message; }
+}
+
+// Lee el PDF (temas del índice y texto) y muestra las palabras clave sugeridas, que se agregan con un toque.
+async function analizarEnDialogo(blob, nombre) {
+  const f = $("formRegistro"), nota = $("pdfNuevo"), box = $("sugeridas");
+  if (nombre) nota.textContent = `${nombre} · analizando el informe…`;
+  box.innerHTML = `<span class="muted sm">${ic("spinner")} Analizando el informe para sugerir palabras clave…</span>`;
+  const { temas, texto } = await leerPdf(blob);
+  if (!f.isConnected || !$("dlgRegistro").open) return;
+  if (temas.length && !f.elements.temas.value.trim()) f.elements.temas.value = temas.join("\n");
+  if (nombre) nota.textContent = `${nombre}${temas.length ? ` · ${plural(temas.length, "tema leído", "temas leídos")} del índice` : " · sin índice: escribe los temas a mano"}`;
+  pintarSugeridas(sugerirPalabras(texto, { temas: parseLista(f.elements.temas.value), existentes: parseLista(f.elements.palabras.value) }), !texto);
+}
+function pintarSugeridas(lista, sinTexto = false) {
+  const box = $("sugeridas");
+  editando.sugeridas = lista;
+  box.innerHTML = lista.length
+    ? `<span class="sug-t">Sugeridas desde el informe:</span>${lista.map((x, i) => `<button type="button" class="chip sug" data-sug="${i}" title="Aparece ${plural(x.veces, "vez", "veces")} en el informe">+ ${esc(x.palabra)}</button>`).join("")}
+       <button type="button" class="linkish sm" id="sugTodas">Agregar todas</button>`
+    : `<span class="muted sm">${sinTexto ? "No se pudo leer el texto del PDF (¿es una imagen escaneada?)." : "No encontré palabras clave nuevas para sugerir."}</span>`;
+}
+function agregarPalabra(p) {
+  const ta = $("formRegistro").elements.palabras, act = parseLista(ta.value);
+  if (!act.some((x) => x.toLowerCase() === p.toLowerCase())) ta.value = [...act, p].join("\n");
 }
 
 // ---------- contratos ----------
@@ -416,13 +442,16 @@ function pintarSubir() {
       <td>${r ? `${esc(etiquetaPeriodo(r.periodo))}${r.archivo ? ' <span class="muted sm">(reemplaza el PDF)</span>' : ""}`
         : `<input type="month" name="mes" value="${esc(a.periodo || "")}" aria-label="Mes de ${esc(a.file.name)}"> <span class="muted sm">mes nuevo</span>`}</td>
       <td class="c-est">${esc(a.estado || "")}</td>
-    </tr>`;
+    </tr>
+    <tr class="sug-fila" data-i="${i}"><td colspan="4">${!a.analisis ? `<span class="muted sm">${ic("spinner")} Analizando el informe…</span>`
+      : a.analisis.sugeridas.length ? `<span class="sug-t">Palabras clave para el mes (toca para quitar o agregar):</span>${a.analisis.sugeridas.map((x, k) => `<button type="button" class="chip sug${a.elegidas.has(k) ? " on" : ""}" data-elegir="${k}" aria-pressed="${a.elegidas.has(k)}">${esc(x.palabra)}</button>`).join("")}`
+      : '<span class="muted sm">Sin palabras clave nuevas para sugerir.</span>'}${a.analisis?.temas.length ? ` <span class="muted sm">· ${plural(a.analisis.temas.length, "tema", "temas")} del índice</span>` : ""}</td></tr>`;
   }).join("");
   $("subirBody").innerHTML = `
     <label>Contrato<select name="contrato">${opciones(cs.map((c) => [c.codigo, `${c.cliente} · ${c.codigo}`]), s.contrato)}</select></label>
     <label class="btn">${ic("upload")} Elegir PDF (puedes elegir varios)<input type="file" name="pdfs" accept="application/pdf,.pdf" multiple hidden></label>
     <p class="note">Cada informe se asigna al mes que tiene su N° en la bitácora, leído del nombre del archivo (ej. <i>042401_INFMAN_021 REV.1.pdf</i>).
-      Los temas del informe se leen de su índice y aparecen en el mes (si el mes ya tenía temas, se conservan).</p>
+      Los temas del informe se leen de su índice y aparecen en el mes (si el mes ya tenía temas, se conservan). Las palabras clave marcadas se agregan al mes.</p>
     ${filas ? `<div class="table-wrap"><table class="grid subir"><thead><tr><th>Archivo</th><th>N° de informe</th><th>Mes</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>` : ""}
     <p id="subirMsg" class="note" role="status"></p>`;
   $("btnSubirOk").disabled = !s.archivos.length || s.subiendo;
@@ -431,7 +460,7 @@ function pintarSubir() {
 async function subirTodos(e) {
   e.preventDefault();
   const s = subida, msg = () => $("subirMsg");
-  document.querySelectorAll("#subirBody tr[data-i]").forEach((tr) => { const m = tr.querySelector("[name=mes]"); if (m) s.archivos[tr.dataset.i].periodo = m.value; });
+  document.querySelectorAll("#subirBody tr[data-i]:not(.sug-fila)").forEach((tr) => { const m = tr.querySelector("[name=mes]"); if (m) s.archivos[tr.dataset.i].periodo = m.value; });
   const falta = s.archivos.find((a) => !a.registro && !a.periodo);
   if (falta) { msg().className = "note err"; msg().textContent = `Elige el mes de ${falta.file.name}.`; return; }
   const c = contratoDe(s.contrato);
@@ -442,9 +471,11 @@ async function subirTodos(e) {
     try {
       a.estado = "Subiendo…"; pintarEstado(s);
       let r = a.registro || state.registros.find((x) => x.contrato === s.contrato && x.periodo === a.periodo);
-      const [archivo, temas] = await Promise.all([state.store.subirInforme(c.sitio, c.codigo, a.file, a.informe ? `${a.informe}.pdf` : a.file.name), temasDePdf(a.file)]);
-      r = r ? { ...r, archivo, informe: r.informe || a.informe, temas: r.temas?.length ? r.temas : temas }
-        : validarRegistro({ contrato: c.codigo, sitio: c.sitio, periodo: a.periodo, informe: a.informe, temas, palabras: [], trabajos: [], enlaces: [], archivo }, state.registros);
+      const an = a.analisis || await analizarArchivo(a);
+      const archivo = await state.store.subirInforme(c.sitio, c.codigo, a.file, a.informe ? `${a.informe}.pdf` : a.file.name);
+      const temas = an.temas, nuevas = an.sugeridas.filter((_, k) => a.elegidas.has(k)).map((x) => x.palabra);
+      r = r ? { ...r, archivo, informe: r.informe || a.informe, temas: r.temas?.length ? r.temas : temas, palabras: [...new Set([...(r.palabras || []), ...nuevas])] }
+        : validarRegistro({ contrato: c.codigo, sitio: c.sitio, periodo: a.periodo, informe: a.informe, temas, palabras: nuevas, trabajos: [], enlaces: [], archivo }, state.registros);
       const g = await state.store.guardarRegistro(r);
       state.registros = state.registros.filter((x) => x.id !== g.id).concat(g);
       a.estado = "Listo"; ok++;
@@ -456,7 +487,15 @@ async function subirTodos(e) {
   if (ok === s.archivos.length) { $("dlgSubir").close(); toast(`${plural(ok, "informe subido", "informes subidos")}.`); }
   else { pintarSubir(); msg().className = "note err"; msg().textContent = `Se subieron ${ok} de ${s.archivos.length}. Revisa los que tienen error y vuelve a intentar.`; }
 }
-function pintarEstado(s) { document.querySelectorAll("#subirBody tr[data-i]").forEach((tr) => { tr.querySelector(".c-est").textContent = s.archivos[tr.dataset.i].estado || ""; }); }
+// Temas y palabras clave sugeridas de un PDF de la subida. Se marcan las 5 primeras sugeridas.
+async function analizarArchivo(a) {
+  const { temas, texto } = await leerPdf(a.file);
+  const r = registroPorInforme(state.registros, subida.contrato, a.informe);
+  a.analisis = { temas, sugeridas: sugerirPalabras(texto, { temas, existentes: r?.palabras || [], max: 10 }) };
+  a.elegidas = new Set(a.analisis.sugeridas.slice(0, 5).map((_, k) => k));
+  return a.analisis;
+}
+function pintarEstado(s) { document.querySelectorAll("#subirBody tr[data-i]:not(.sug-fila)").forEach((tr) => { tr.querySelector(".c-est").textContent = s.archivos[tr.dataset.i].estado || ""; }); }
 
 // ---------- importar bitácora en Excel ----------
 let imp = null;
@@ -573,6 +612,13 @@ function wire() {
   $("dlgRegistro").addEventListener("click", (e) => {
     if (e.target.closest("#addTrabajo")) { const box = $("trabajos"); box.insertAdjacentHTML("beforeend", filaTrabajo()); box.lastElementChild.querySelector("input").focus(); }
     const q = e.target.closest("[data-quitar-trabajo]"); if (q) q.closest(".trabajo").remove();
+    const sg = e.target.closest("[data-sug]");
+    if (sg) { agregarPalabra(editando.sugeridas[sg.dataset.sug].palabra); sg.remove(); }
+    if (e.target.closest("#sugTodas")) { editando.sugeridas.forEach((x) => agregarPalabra(x.palabra)); $("sugeridas").innerHTML = '<span class="muted sm">Agregadas. Revisa y quita las que no correspondan.</span>'; }
+    if (e.target.closest("#btnSugerir")) {
+      $("sugeridas").innerHTML = `<span class="muted sm">${ic("spinner")} Descargando el informe…</span>`;
+      state.store.pdf(editando.archivo).then((b) => analizarEnDialogo(b)).catch((err) => { $("sugeridas").innerHTML = `<span class="err sm">No se pudo leer el informe: ${esc(err.message)}</span>`; });
+    }
     if (e.target.closest("#quitarPdf")) { editando.archivo = null; $("pdfActual").innerHTML = '<span class="muted sm">Sin PDF (el archivo queda en SharePoint)</span>'; }
   });
   $("dlgRegistro").addEventListener("change", (e) => {
@@ -581,25 +627,28 @@ function wire() {
       $("pdfNuevo").textContent = file ? `${file.name} · ${mb(file.size)}` : "";
       const n = file && informeDeArchivo(file.name);
       if (n && !f.elements.informe.value.trim()) f.elements.informe.value = n;
-      // Temas: los títulos del índice del PDF, si el campo está vacío.
-      if (file && !f.elements.temas.value.trim()) {
-        $("pdfNuevo").textContent += " · leyendo el índice…";
-        temasDePdf(file).then((t) => {
-          if (t.length && !f.elements.temas.value.trim()) f.elements.temas.value = t.join("\n");
-          $("pdfNuevo").textContent = `${file.name} · ${mb(file.size)}${t.length ? ` · ${plural(t.length, "tema leído", "temas leídos")} del índice` : " · sin índice: escribe los temas a mano"}`;
-        });
-      }
+      // Temas (títulos del índice, si el campo está vacío) y sugerencias de palabras clave.
+      if (file) analizarEnDialogo(file, `${file.name} · ${mb(file.size)}`);
     }
     if (e.target.name === "contrato" && !editando.id) {
       const f = $("formRegistro"), c = e.target.value, ult = state.registros.filter((x) => x.contrato === c).sort((a, b) => b.periodo.localeCompare(a.periodo))[0];
       f.elements.informe.value = siguienteInforme(state.registros, c); if (ult) f.elements.periodo.value = siguientePeriodo(ult.periodo);
     }
   });
+  $("dlgSubir").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-elegir]"); if (!b) return;
+    const a = subida.archivos[b.closest("tr").dataset.i], k = Number(b.dataset.elegir);
+    if (a.elegidas.has(k)) a.elegidas.delete(k); else a.elegidas.add(k);
+    b.classList.toggle("on", a.elegidas.has(k)); b.setAttribute("aria-pressed", a.elegidas.has(k));
+  });
   $("dlgSubir").addEventListener("change", (e) => {
     if (e.target.name === "contrato") { subida.contrato = e.target.value; pintarSubir(); }
     if (e.target.name === "pdfs") {
-      for (const file of e.target.files) if (!subida.archivos.some((a) => a.file.name === file.name)) subida.archivos.push({ file, informe: informeDeArchivo(file.name) });
+      const nuevos = [];
+      for (const file of e.target.files) if (!subida.archivos.some((a) => a.file.name === file.name)) { const a = { file, informe: informeDeArchivo(file.name), elegidas: new Set() }; subida.archivos.push(a); nuevos.push(a); }
       pintarSubir();
+      // Se analizan de a uno (PDF.js), y la tabla se repinta al terminar cada uno.
+      (async () => { for (const a of nuevos) { await analizarArchivo(a); if ($("dlgSubir").open && !subida.subiendo) pintarSubir(); } })();
     }
   });
   $("dlgImportar").addEventListener("change", async (e) => {
