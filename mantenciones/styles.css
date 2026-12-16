@@ -141,3 +141,9 @@ button.hm[data-tip]:hover::after, button.hm[data-tip]:focus-visible::after {
   .pdf-dot { top: 3px; right: 3px; width: 5px; height: 5px; }
   button.hm[data-tip]:hover::after { display: none; }
 }
+
+/* Temas del informe (índice del PDF) dentro del mes */
+.temas-t { display: flex; align-items: center; gap: 6px; margin: 12px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.temas ul { margin: 0; padding: 8px 12px 8px 28px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; display: grid; gap: 3px; font-size: 14px; }
+.temas li.dim { opacity: .55; }
+.temas-t + .trabajos { margin-top: 4px; }

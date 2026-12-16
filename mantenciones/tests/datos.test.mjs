@@ -173,3 +173,27 @@ test("historial: meses por año, trabajos por área y filtro de área", async ()
   assert.equal(f.totales.meses, 6);
   assert.equal(f.anios[0].meses[0].registro, null); // enero sólo tuvo trabajos de CHANCADO
 });
+
+test("índice del PDF: títulos de las actividades, sin los genéricos", async () => {
+  const { temasDeLineas, lineasDeItems } = await import("../indice.js");
+  const lineas = ["INFORME MENSUAL", "Contenido",
+    "1 Introducción ........................................ 3",
+    "2 Actividades realizadas .................................. 3",
+    "2.1 Instalación de herramientas OPC UA Server en PC ................................ ............ 3",
+    "2.2 Servicio OpcUaServerWinCCPro ................................ 4",
+    "3 Pruebas de comunicación Profibus ........ 11",
+    "4 Conclusiones ........ 12",
+    "Tabla de Ilustraciones",
+    "Ilustración 1 Carpeta de herramientas ........ 4"];
+  assert.deepEqual(temasDeLineas(lineas), ["Instalación de herramientas OPC UA Server en PC", "Servicio OpcUaServerWinCCPro", "Pruebas de comunicación Profibus"]);
+  assert.deepEqual(temasDeLineas(["Informe sin índice", "1 Algo"]), []);
+  const items = [{ str: "2.1", transform: [0, 0, 0, 0, 80, 500] }, { str: "Título", transform: [0, 0, 0, 0, 120, 501] }, { str: "Contenido", transform: [0, 0, 0, 0, 70, 700] }];
+  assert.deepEqual(lineasDeItems(items), ["Contenido", "2.1 Título"]);
+});
+
+test("los temas del informe entran en la búsqueda", () => {
+  const ids = buscarRegistros(D.registros, { q: "tunneller" }).map((x) => x.registro.id);
+  assert.deepEqual(ids, ["r7"]);
+  assert.deepEqual(buscarRegistros(D.registros, { q: "tunneller" })[0].temas, [2]);
+  assert.deepEqual(validarRegistro({ contrato: "C", periodo: "2027-02", temas: "A\nB\nA" }, []).temas, ["A", "B"]);
+});

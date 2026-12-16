@@ -88,7 +88,8 @@ export function validarContrato(c, todos = []) {
 }
 
 // ---------- registros (un mes de un contrato) ----------
-//   { id, sitio, contrato, periodo: "2025-01", informe, palabras: [..], trabajos: [{ area, descripcion }], enlaces: [url],
+//   { id, sitio, contrato, periodo: "2025-01", informe, temas: [títulos del índice del informe], palabras: [..],
+//     trabajos: [{ area, descripcion }], enlaces: [url],
 //     archivo: { driveId, itemId, nombre, webUrl, tamano } | null, modificado, modificadoPor }
 export const parseLista = (x) => [...new Set((Array.isArray(x) ? x : String(x || "").split(/[\n;]/)).map((s) => String(s).trim()).filter(Boolean))];
 export function validarRegistro(r, todos = []) {
@@ -101,9 +102,9 @@ export function validarRegistro(r, todos = []) {
   if (repetido) throw new Error(`El informe ${informe} ya está en ${etiquetaPeriodo(repetido.periodo)}.`);
   const trabajos = (r.trabajos || []).map((t) => ({ area: String(t.area || "").trim(), descripcion: String(t.descripcion || "").trim() })).filter((t) => t.descripcion);
   const enlaces = parseLista(r.enlaces).map((u) => (/^https?:\/\//i.test(u) ? u : `https://${u}`));
-  const palabras = parseLista(r.palabras);
-  if (!palabras.length && !trabajos.length && !r.archivo) throw new Error("Agrega palabras clave, algún trabajo realizado o el informe en PDF.");
-  return { ...r, informe, palabras, trabajos, enlaces, archivo: r.archivo || null };
+  const palabras = parseLista(r.palabras), temas = parseLista(r.temas);
+  if (!palabras.length && !trabajos.length && !temas.length && !r.archivo) throw new Error("Agrega palabras clave, algún trabajo realizado o el informe en PDF.");
+  return { ...r, informe, temas, palabras, trabajos, enlaces, archivo: r.archivo || null };
 }
 
 // ---------- búsqueda ----------
@@ -114,11 +115,11 @@ export function empiezaPalabra(texto, w) {
   for (let i = texto.indexOf(w); i >= 0; i = texto.indexOf(w, i + 1)) if (i === 0 || !ALFANUM.test(texto[i - 1])) return true;
   return false;
 }
-const textoRegistro = (r, contrato) => [r.informe, etiquetaPeriodo(r.periodo), r.periodo, ...(r.palabras || []),
+const textoRegistro = (r, contrato) => [r.informe, etiquetaPeriodo(r.periodo), r.periodo, ...(r.temas || []), ...(r.palabras || []),
   ...(r.trabajos || []).flatMap((t) => [t.area, t.descripcion]), contrato?.planta].join(" ");
 // Registros que cumplen los filtros, del mes más nuevo al más antiguo. Cada palabra buscada debe aparecer en el mes
 // (en sus palabras clave, trabajos, áreas, N° de informe o el nombre del mes). Marca qué trabajos y palabras coinciden.
-//   → [{ registro, trabajos: [índices], palabras: [índices] }]
+//   → [{ registro, trabajos: [índices], palabras: [índices], temas: [índices] }]
 export function buscarRegistros(registros, { q = "", contrato = "", anio = "", area = "" } = {}, contratos = []) {
   const t = terminos(q);
   const conA = (x) => t.some((w) => empiezaPalabra(normNombre(x), w));
@@ -131,6 +132,7 @@ export function buscarRegistros(registros, { q = "", contrato = "", anio = "", a
       registro: r,
       trabajos: t.length ? (r.trabajos || []).map((x, i) => (conA(`${x.area} ${x.descripcion}`) ? i : -1)).filter((i) => i >= 0) : [],
       palabras: t.length ? (r.palabras || []).map((x, i) => (conA(x) ? i : -1)).filter((i) => i >= 0) : [],
+      temas: t.length ? (r.temas || []).map((x, i) => (conA(x) ? i : -1)).filter((i) => i >= 0) : [],
     }));
 }
 // Áreas de un trabajo: "DLC/TRIPP" cuenta como DLC y TRIPP; "P.S.J" y "psj" son la misma (PSJ).
@@ -193,13 +195,13 @@ export const COLS_BITACORA = ["Contrato", "Periodo", "Informe", { name: "Palabra
 export const registroDeItem = (it, sitio = "") => {
   const f = it.fields || {}, d = parse(f.Datos, {});
   return { id: it.id, sitio, contrato: String(f.Contrato || "").toUpperCase(), periodo: f.Periodo || "", informe: f.Informe || "",
-    palabras: d.palabras || parseLista(f.PalabrasClave), trabajos: d.trabajos || [], enlaces: d.enlaces || [], archivo: d.archivo || null,
+    temas: d.temas || [], palabras: d.palabras || parseLista(f.PalabrasClave), trabajos: d.trabajos || [], enlaces: d.enlaces || [], archivo: d.archivo || null,
     modificado: it.lastModifiedDateTime || "", modificadoPor: it.lastModifiedBy?.user?.displayName || "" };
 };
 export const registroACampos = (r) => ({
   Title: r.informe || `${r.contrato} ${r.periodo}`, Contrato: r.contrato, Periodo: r.periodo, Informe: r.informe || "",
   PalabrasClave: (r.palabras || []).join("; "), Areas: areasDe([r]).join(", ").slice(0, 255),
-  Datos: JSON.stringify({ palabras: r.palabras || [], trabajos: r.trabajos || [], enlaces: r.enlaces || [], archivo: r.archivo || null }),
+  Datos: JSON.stringify({ temas: r.temas || [], palabras: r.palabras || [], trabajos: r.trabajos || [], enlaces: r.enlaces || [], archivo: r.archivo || null }),
 });
 
 const nombres = (cols) => cols.map((c) => c.name || c);

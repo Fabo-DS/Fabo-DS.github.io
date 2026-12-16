@@ -8,6 +8,7 @@
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary } from "/sharepoint/graph.js";
 import { RoleRegistry, MockRoleRegistry, DEMO_USERS } from "/sharepoint/roles.js";
+import { temasDePdf } from "./indice.js";
 import {
   mantencionesConfig, permisosMantenciones, MantencionesStore, MockMantencionesStore, etiquetaPeriodo, validarContrato, validarRegistro,
   buscarRegistros, areasDe, aniosDe, resumenContrato, historial, informeDeArchivo, siguienteInforme, siguientePeriodo, registroPorInforme, contratoVacio,
@@ -119,11 +120,12 @@ function fichaContrato(codigo) {
       <div><dt>Desde</dt><dd>${esc(r.desde ? etiquetaPeriodo(r.desde) : "—")}</dd></div>
     </dl></section>`;
 }
-function tarjetaMes({ registro: r, trabajos: tm, palabras: pm }) {
+function tarjetaMes({ registro: r, trabajos: tm, palabras: pm, temas: tem = [] }) {
   const q = state.q, buscando = !!q.trim();
   const pal = (r.palabras || []).map((p, i) => `<span class="chip${buscando && pm.includes(i) ? " hit" : ""}">${resaltar(p, q)}</span>`).join("");
   const trab = (r.trabajos || []).map((t, i) => `<li class="${buscando && !tm.includes(i) ? "dim" : ""}">
       ${t.area ? `<span class="area">${esc(t.area)}</span>` : ""}<span>${resaltar(t.descripcion, q)}</span></li>`).join("");
+  const temas = (r.temas || []).map((x, i) => `<li class="${buscando && !tem.includes(i) ? "dim" : ""}">${resaltar(x, q)}</li>`).join("");
   const enl = (r.enlaces || []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">${ic("link")} ${esc(u.replace(/^https?:\/\//, "").slice(0, 60))}</a>`).join("");
   return `<article class="mes" id="m-${esc(r.id)}">
     <header class="mes-head">
@@ -135,7 +137,8 @@ function tarjetaMes({ registro: r, trabajos: tm, palabras: pm }) {
       </div>
     </header>
     ${pal ? `<div class="chips pal">${pal}</div>` : ""}
-    ${trab ? `<ol class="trabajos">${trab}</ol>` : ""}
+    ${temas ? `<div class="temas"><p class="temas-t">${ic("file-text")} Temas del informe</p><ul>${temas}</ul></div>` : ""}
+    ${trab ? `${temas ? '<p class="temas-t">Trabajos realizados</p>' : ""}<ol class="trabajos">${trab}</ol>` : ""}
     ${enl ? `<div class="enlaces">${enl}</div>` : ""}
   </article>`;
 }
@@ -300,6 +303,8 @@ function abrirRegistro(r = null) {
       <label>Mes<input name="periodo" type="month" required value="${esc(editando.periodo)}"></label>
       <label>N° de informe<input name="informe" value="${esc(editando.informe)}" placeholder="042401_INFMAN_024 REV.1"></label>
     </div>
+    <label>Temas del informe <span class="muted sm">(títulos del índice del PDF, uno por línea; se llenan solos al elegir el PDF)</span>
+      <textarea name="temas" rows="3" placeholder="Instalación de herramientas OPC UA Server en PC&#10;Servicio OpcUaServerWinCCPro">${esc((editando.temas || []).join("\n"))}</textarea></label>
     <label>Palabras clave <span class="muted sm">(una por línea: equipos, tags, protocolos, temas)</span>
       <textarea name="palabras" rows="3" placeholder="OPC UA&#10;ET200SP&#10;Interlock bombas">${esc((editando.palabras || []).join("\n"))}</textarea></label>
     <fieldset><legend>Trabajos realizados</legend>
@@ -325,7 +330,7 @@ async function guardarRegistro(e) {
   const trabajos = [...f.querySelectorAll(".trabajo")].map((row) => ({ area: row.querySelector("[name=t_area]").value.trim().toUpperCase(), descripcion: row.querySelector("[name=t_desc]").value.trim() }));
   const contrato = editando.id ? editando.contrato : v("contrato");
   const c = contratoDe(contrato);
-  const datos = { ...editando, contrato, sitio: editando.sitio || c?.sitio, periodo: v("periodo"), informe: v("informe"), palabras: v("palabras"), trabajos, enlaces: v("enlaces") };
+  const datos = { ...editando, contrato, sitio: editando.sitio || c?.sitio, periodo: v("periodo"), informe: v("informe"), temas: v("temas"), palabras: v("palabras"), trabajos, enlaces: v("enlaces") };
   const file = f.elements.pdf.files[0];
   msg.className = "note";
   try {
@@ -416,7 +421,8 @@ function pintarSubir() {
   $("subirBody").innerHTML = `
     <label>Contrato<select name="contrato">${opciones(cs.map((c) => [c.codigo, `${c.cliente} · ${c.codigo}`]), s.contrato)}</select></label>
     <label class="btn">${ic("upload")} Elegir PDF (puedes elegir varios)<input type="file" name="pdfs" accept="application/pdf,.pdf" multiple hidden></label>
-    <p class="note">Cada informe se asigna al mes que tiene su N° en la bitácora, leído del nombre del archivo (ej. <i>042401_INFMAN_021 REV.1.pdf</i>).</p>
+    <p class="note">Cada informe se asigna al mes que tiene su N° en la bitácora, leído del nombre del archivo (ej. <i>042401_INFMAN_021 REV.1.pdf</i>).
+      Los temas del informe se leen de su índice y aparecen en el mes (si el mes ya tenía temas, se conservan).</p>
     ${filas ? `<div class="table-wrap"><table class="grid subir"><thead><tr><th>Archivo</th><th>N° de informe</th><th>Mes</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>` : ""}
     <p id="subirMsg" class="note" role="status"></p>`;
   $("btnSubirOk").disabled = !s.archivos.length || s.subiendo;
@@ -436,9 +442,9 @@ async function subirTodos(e) {
     try {
       a.estado = "Subiendo…"; pintarEstado(s);
       let r = a.registro || state.registros.find((x) => x.contrato === s.contrato && x.periodo === a.periodo);
-      const archivo = await state.store.subirInforme(c.sitio, c.codigo, a.file, a.informe ? `${a.informe}.pdf` : a.file.name);
-      r = r ? { ...r, archivo, informe: r.informe || a.informe }
-        : validarRegistro({ contrato: c.codigo, sitio: c.sitio, periodo: a.periodo, informe: a.informe, palabras: [], trabajos: [], enlaces: [], archivo }, state.registros);
+      const [archivo, temas] = await Promise.all([state.store.subirInforme(c.sitio, c.codigo, a.file, a.informe ? `${a.informe}.pdf` : a.file.name), temasDePdf(a.file)]);
+      r = r ? { ...r, archivo, informe: r.informe || a.informe, temas: r.temas?.length ? r.temas : temas }
+        : validarRegistro({ contrato: c.codigo, sitio: c.sitio, periodo: a.periodo, informe: a.informe, temas, palabras: [], trabajos: [], enlaces: [], archivo }, state.registros);
       const g = await state.store.guardarRegistro(r);
       state.registros = state.registros.filter((x) => x.id !== g.id).concat(g);
       a.estado = "Listo"; ok++;
@@ -575,6 +581,14 @@ function wire() {
       $("pdfNuevo").textContent = file ? `${file.name} · ${mb(file.size)}` : "";
       const n = file && informeDeArchivo(file.name);
       if (n && !f.elements.informe.value.trim()) f.elements.informe.value = n;
+      // Temas: los títulos del índice del PDF, si el campo está vacío.
+      if (file && !f.elements.temas.value.trim()) {
+        $("pdfNuevo").textContent += " · leyendo el índice…";
+        temasDePdf(file).then((t) => {
+          if (t.length && !f.elements.temas.value.trim()) f.elements.temas.value = t.join("\n");
+          $("pdfNuevo").textContent = `${file.name} · ${mb(file.size)}${t.length ? ` · ${plural(t.length, "tema leído", "temas leídos")} del índice` : " · sin índice: escribe los temas a mano"}`;
+        });
+      }
     }
     if (e.target.name === "contrato" && !editando.id) {
       const f = $("formRegistro"), c = e.target.value, ult = state.registros.filter((x) => x.contrato === c).sort((a, b) => b.periodo.localeCompare(a.periodo))[0];

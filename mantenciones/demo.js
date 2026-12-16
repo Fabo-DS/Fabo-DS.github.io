@@ -7,8 +7,8 @@ export function datosDemo() {
       planta: "Planta Molienda", notas: "" },
   ];
   const t = (area, descripcion) => ({ area, descripcion });
-  const r = (id, contrato, periodo, n, palabras, trabajos, conPdf = true, enlaces = []) => ({
-    id, sitio: "/sites/Mantenciones", contrato, periodo, informe: n ? `${contrato === "CNT-DEMO-001" ? "100" : "200"}_INFMAN_${String(n).padStart(3, "0")} REV.1` : "",
+  const r = (id, contrato, periodo, n, palabras, trabajos, conPdf = true, enlaces = [], temas = []) => ({
+    id, temas, sitio: "/sites/Mantenciones", contrato, periodo, informe: n ? `${contrato === "CNT-DEMO-001" ? "100" : "200"}_INFMAN_${String(n).padStart(3, "0")} REV.1` : "",
     palabras, trabajos, enlaces, archivo: conPdf && n ? { driveId: "demo", itemId: `pdf-${id}`, nombre: `INFMAN_${n}.pdf`, webUrl: "", tamano: 1800000 } : null,
     modificado: `${periodo}-20T12:00:00Z`, modificadoPor: "Equipo Absolute",
   });
@@ -34,7 +34,8 @@ export function datosDemo() {
     r("r7", "CNT-DEMO-001", "2025-08", 7, ["OPC UA Server WinCC", "Matrikon", "Certificados"],
       [t("FILTROS", "Instalación de WinCC OPC UA Server y habilitación del servicio en la estación servidor."),
         t("FILTROS", "Conexión desde Matrikon UA Tunneller del cliente: descarga y aceptación de certificados y prueba de lectura de tags.")],
-      true, ["https://support.industry.siemens.com/"]),
+      true, ["https://support.industry.siemens.com/"],
+      ["Instalación de WinCC OPC UA Server en la estación servidor", "Servicio OPC UA en Windows", "Conexión desde Matrikon UA Tunneller", "Prueba de lectura de tags con Matrikon Explorer"]),
     r("r8", "CNT-DEMO-001", "2025-09", 8, ["Librería de procesos", "Iconos desconectados en SCADA"],
       [t("FILTROS", "Iconos de la librería básica de procesos aparecían desconectados en el SCADA: se vuelven a enlazar desde la librería global.")]),
     r("r9", "CNT-DEMO-001", "2025-10", 9, ["ET200SP", "Integración de nuevos PLC", "Lubricación"],
@@ -42,7 +43,8 @@ export function datosDemo() {
         t("CHANCADO", "Lectura de datos del PLC del sistema de lubricación desde el PLC cabecera.")]),
     r("r10", "CNT-DEMO-001", "2025-11", 10, ["Señal cableada de correa", "Detención de filtros", "Corrientes S7-300"],
       [t("FILTROS", "Se cablea la señal de funcionamiento de la correa desde el DCS al PLC de filtros para detenerlos sin confirmación."),
-        t("FILTROS", "Lectura de corrientes desde el PLC S7-300 de filtros y traspaso al S7-1500 con GET.")]),
+        t("FILTROS", "Lectura de corrientes desde el PLC S7-300 de filtros y traspaso al S7-1500 con GET.")], true, [],
+      ["Señal de funcionamiento de correa hacia PLC de filtros", "Detención automática de filtros", "Lectura de corrientes S7-300 desde S7-1500"]),
     r("r11", "CNT-DEMO-001", "2025-12", 11, ["Respaldo anual", "Actualización de firmware"],
       [t("CHANCADO", "Respaldo anual de proyectos y actualización de firmware de los switches de la red de control.")], false),
     r("r20", "CNT-DEMO-002", "2025-09", 1, ["Profibus DP", "Variador de molino"],

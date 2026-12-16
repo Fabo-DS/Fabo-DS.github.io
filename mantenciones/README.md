@@ -43,6 +43,9 @@ se agrega a `sitios` en `/config/mantenciones.js` (el equipo de Absolute ve todo
 - **Subir informes**: se eligen varios PDF; cada uno va al mes que tiene su N° de informe (leído del nombre del archivo,
   ej. `042401_INFMAN_021 REV.1.pdf`). Si ningún mes lo tiene, se elige el mes y se crea.
 - **Registrar mes**: propone el mes y el N° de informe siguientes.
+- **Temas del informe**: al elegir o subir un PDF se leen los títulos de su índice («Contenido»: los subtítulos de
+  *Actividades realizadas*, sin introducción ni conclusiones) con PDF.js (`indice.js`). Aparecen en el mes, entran en
+  la búsqueda y se pueden corregir en el mes. Si el PDF no tiene índice, se escriben a mano.
 
 Demo: `?demo=1` (administrador), `&como=ana` (ingeniera), `&como=cliente` (invitado, sólo consulta).
 Pruebas: `node --test mantenciones/tests/*.mjs`.
