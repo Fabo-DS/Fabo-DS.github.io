@@ -159,3 +159,17 @@ test("búsqueda: por comienzo de palabra (ua no encuentra guardar)", () => {
   assert.deepEqual(buscarRegistros(regs, { q: "cv-01" }).map((x) => x.registro.id), ["c"]);
   assert.deepEqual(buscarRegistros(regs, { q: "cv" }).map((x) => x.registro.id), ["c"]);
 });
+
+test("historial: meses por año, trabajos por área y filtro de área", async () => {
+  const { historial } = await import("../datos.js");
+  const h = historial(D.registros, { contrato: "CNT-DEMO-001" });
+  assert.deepEqual(h.anios.map((a) => a.anio), ["2025"]);
+  assert.equal(h.anios[0].meses.length, 12);
+  assert.equal(h.anios[0].meses[6].registro, null); // julio sin registro
+  assert.deepEqual(h.totales, { meses: 11, trabajos: 20, informes: 9, areas: 2 });
+  assert.deepEqual(h.porArea, [{ area: "CHANCADO", n: 12 }, { area: "FILTROS", n: 9 }]); // abril cuenta en las dos
+  assert.equal(h.max, 2);
+  const f = historial(D.registros, { contrato: "CNT-DEMO-001", area: "filtros" });
+  assert.equal(f.totales.meses, 6);
+  assert.equal(f.anios[0].meses[0].registro, null); // enero sólo tuvo trabajos de CHANCADO
+});

@@ -124,7 +124,7 @@ export function buscarRegistros(registros, { q = "", contrato = "", anio = "", a
   const conA = (x) => t.some((w) => empiezaPalabra(normNombre(x), w));
   return registros
     .filter((r) => (!contrato || r.contrato === contrato) && (!anio || r.periodo.startsWith(anio))
-      && (!area || (r.trabajos || []).some((x) => normNombre(x.area).split(/[\s/,-]+/).includes(normNombre(area)))))
+      && (!area || (r.trabajos || []).some((x) => areasTrabajo(x).includes(areasTrabajo({ area })[0]))))
     .filter((r) => { const s = normNombre(textoRegistro(r, contratos.find((c) => c.codigo === r.contrato))); return t.every((w) => empiezaPalabra(s, w)); })
     .sort((a, b) => b.periodo.localeCompare(a.periodo) || a.contrato.localeCompare(b.contrato))
     .map((r) => ({
@@ -133,10 +133,44 @@ export function buscarRegistros(registros, { q = "", contrato = "", anio = "", a
       palabras: t.length ? (r.palabras || []).map((x, i) => (conA(x) ? i : -1)).filter((i) => i >= 0) : [],
     }));
 }
-// Áreas que aparecen en los trabajos ("DLC/TRIPP" cuenta como DLC y TRIPP).
-export const areasDe = (registros) => [...new Set(registros.flatMap((r) => (r.trabajos || []).flatMap((t) => String(t.area || "").split(/\s*[/,]\s*/))
-  .map((s) => s.trim().toUpperCase()).filter(Boolean)))].sort((a, b) => a.localeCompare(b, "es"));
+// Áreas de un trabajo: "DLC/TRIPP" cuenta como DLC y TRIPP; "P.S.J" y "psj" son la misma (PSJ).
+export const areasTrabajo = (t) => String(t?.area || "").split(/\s*[/,]\s*/).map((s) => s.replace(/[.\s]+/g, "").toUpperCase()).filter(Boolean);
+// Áreas que aparecen en los trabajos.
+export const areasDe = (registros) => [...new Set(registros.flatMap((r) => (r.trabajos || []).flatMap(areasTrabajo)))].sort((a, b) => a.localeCompare(b, "es"));
 export const aniosDe = (registros) => [...new Set(registros.map((r) => r.periodo.slice(0, 4)).filter(Boolean))].sort().reverse();
+// Historial para la vista gráfica: una fila por año con sus 12 meses, trabajos por área y totales.
+// Con área elegida, sólo cuentan los trabajos de esa área.
+//   → { anios: [{ anio, meses: [{ periodo, registro, trabajos, areas: { AREA: n }, pdf }] }], max,
+//       totales: { meses, trabajos, informes, areas }, porArea: [{ area, n }] }
+export function historial(registros, { contrato = "", area = "" } = {}) {
+  const A = areasTrabajo({ area })[0] || "";
+  const regs = registros.filter((r) => periodoValido(r.periodo) && (!contrato || r.contrato === contrato));
+  const porMes = new Map(), porArea = new Map();
+  for (const r of regs) {
+    const m = porMes.get(r.periodo) || { periodo: r.periodo, registros: [], trabajos: 0, areas: {}, pdf: false };
+    m.registros.push(r); m.pdf ||= !!r.archivo;
+    for (const t of r.trabajos || []) {
+      const as = areasTrabajo(t);
+      if (A && !as.includes(A)) continue;
+      m.trabajos++;
+      for (const a of as.length ? as : ["SIN ÁREA"]) { m.areas[a] = (m.areas[a] || 0) + 1; porArea.set(a, (porArea.get(a) || 0) + 1); }
+    }
+    porMes.set(r.periodo, m);
+  }
+  const conDatos = [...porMes.values()].filter((m) => !A || m.trabajos);
+  const anios = [...new Set(regs.map((r) => r.periodo.slice(0, 4)))].sort();
+  return {
+    anios: anios.map((anio) => ({ anio, meses: Array.from({ length: 12 }, (_, i) => {
+      const periodo = `${anio}-${String(i + 1).padStart(2, "0")}`, m = porMes.get(periodo);
+      return m && (!A || m.trabajos) ? { periodo, registro: m.registros[0], trabajos: m.trabajos, areas: m.areas, pdf: m.pdf }
+        : { periodo, registro: null, trabajos: 0, areas: {}, pdf: false };
+    }) })),
+    max: Math.max(0, ...conDatos.map((m) => m.trabajos)),
+    totales: { meses: conDatos.length, trabajos: conDatos.reduce((s, m) => s + m.trabajos, 0), informes: conDatos.filter((m) => m.pdf).length, areas: porArea.size },
+    porArea: [...porArea].map(([area, n]) => ({ area, n })).sort((a, b) => b.n - a.n || a.area.localeCompare(b.area, "es")),
+  };
+}
+
 // Resumen de un contrato: meses registrados, informes con PDF, primer y último mes.
 export function resumenContrato(registros, codigo) {
   const p = registros.filter((r) => r.contrato === codigo).sort((a, b) => a.periodo.localeCompare(b.periodo));

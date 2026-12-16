@@ -7,7 +7,9 @@ de Absolute registra los meses, sube los PDF e importa la bitácora en Excel.
 - **Qué ve el cliente**: un buscador sobre la bitácora (palabras clave, trabajos, áreas, N° de informe o el mes; sin
   distinguir tildes y por comienzo de palabra: `ua` encuentra *OPC UA* y no *guardar*), filtros por año y área, la
   línea de tiempo mes a mes con los trabajos realizados y el botón **Ver informe** (el PDF se abre en la página; en el
-  celular se descarga). Pestaña *Informes* con todos los PDF.
+  celular se descarga). Pestaña *Historial*: totales (meses, trabajos, informes, áreas), una línea de tiempo con un
+  cuadro por mes (más oscuro = más trabajos, punto = informe publicado; al tocarlo lleva a ese mes en la bitácora) y
+  los trabajos por área (al tocar un área, la línea de tiempo muestra sólo esa). Pestaña *Informes* con todos los PDF.
 - **Quién edita**: ingenieros, jefes de proyecto y administradores registrados en Gestión de usuarios registran meses,
   suben informes e importan la bitácora. Jefes y administradores eliminan. Sólo un administrador crea las listas.
   Quien no está registrado (el cliente invitado) o es Visita, sólo consulta.

@@ -10,7 +10,7 @@ import { GraphLibrary } from "/sharepoint/graph.js";
 import { RoleRegistry, MockRoleRegistry, DEMO_USERS } from "/sharepoint/roles.js";
 import {
   mantencionesConfig, permisosMantenciones, MantencionesStore, MockMantencionesStore, etiquetaPeriodo, validarContrato, validarRegistro,
-  buscarRegistros, areasDe, aniosDe, resumenContrato, informeDeArchivo, siguienteInforme, siguientePeriodo, registroPorInforme, contratoVacio,
+  buscarRegistros, areasDe, aniosDe, resumenContrato, historial, informeDeArchivo, siguienteInforme, siguientePeriodo, registroPorInforme, contratoVacio,
 } from "./datos.js";
 
 const $ = (id) => document.getElementById(id);
@@ -66,18 +66,25 @@ function resaltar(texto, q) {
 
 // ---------- navegación ----------
 function ruta() { const [vista] = location.hash.replace(/^#\/?/, "").split("/"); return vista || "bitacora"; }
-window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { const ir = state.irA; if (!ir) window.scrollTo(0, 0); render(); });
 
 function render() {
   const vista = ruta(), v = $("view");
   $("headActs").hidden = !state.perm.editar || !sitiosOk().length;
   if (!sitiosOk().length) { v.innerHTML = vistaSinContratos(); return; }
-  v.innerHTML = vista === "informes" ? vistaInformes() : vista === "contratos" ? vistaContratos() : vistaBitacora();
+  v.innerHTML = vista === "informes" ? vistaInformes() : vista === "historial" ? vistaHistorial() : vista === "contratos" ? vistaContratos() : vistaBitacora();
+  // Desde el historial: lleva al mes elegido en la bitácora y lo marca un momento.
+  if (state.irA && vista === "bitacora") {
+    const el = document.getElementById(`m-${state.irA}`);
+    if (el) { el.scrollIntoView({ block: "start" }); el.classList.add("destacado"); setTimeout(() => el.classList.remove("destacado"), 2200); }
+    state.irA = null;
+  }
   if (state.enfocar) { const q = $("fQ"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
   state.enfocar = false;
 }
 const tabs = (actual) => `<nav class="tabs" aria-label="Vistas">
   <a href="#/"${actual === "bitacora" ? ' aria-current="page"' : ""}>Bitácora</a>
+  <a href="#/historial"${actual === "historial" ? ' aria-current="page"' : ""}>Historial</a>
   <a href="#/informes"${actual === "informes" ? ' aria-current="page"' : ""}>Informes <span class="muted">${state.registros.filter((r) => r.archivo && (!state.contrato || r.contrato === state.contrato)).length}</span></a>
   <a href="#/contratos"${actual === "contratos" ? ' aria-current="page"' : ""}>${state.perm.editar ? "Contratos y acceso" : "Contrato"}</a></nav>`;
 
@@ -149,6 +156,44 @@ function vistaBitacora() {
     <p class="conteo muted">${filtrando ? `${plural(res.length, "mes", "meses")} de ${total} coinciden${res.length ? "" : "."}` : `${plural(total, "mes", "meses")} registrados`}
       ${filtrando ? ` · <button type="button" class="linkish" id="btnLimpiar">Limpiar búsqueda</button>` : ""}</p>
     <div class="meses">${cards || `<p class="empty">${total ? "Ningún mes coincide con la búsqueda. Prueba con otra palabra o quita los filtros." : state.perm.editar ? "Aún no hay meses registrados: importa la bitácora en Excel o registra el primer mes." : "Aún no hay meses publicados."}</p>`}</div>`;
+}
+
+// ---------- historial (línea de tiempo gráfica) ----------
+const MES_CORTO = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+function vistaHistorial() {
+  const h = historial(state.registros, state), t = h.totales, base = state.registros.filter((r) => !state.contrato || r.contrato === state.contrato);
+  const cods = codigos(), uno = state.contrato || (cods.length === 1 ? cods[0] : "");
+  const nivel = (n) => (!n ? 0 : Math.min(4, Math.ceil((n / (h.max || 1)) * 4)));
+  const celda = (m) => {
+    if (!m.registro) return `<span class="hm vacio" role="gridcell" aria-label="${esc(etiquetaPeriodo(m.periodo))}: sin registro"></span>`;
+    const areas = Object.entries(m.areas).sort((a, b) => b[1] - a[1]).map(([a, n]) => `${a} ${n}`).join(", ");
+    const tip = [etiquetaPeriodo(m.periodo), plural(m.trabajos, "trabajo"), areas, m.pdf ? "Informe publicado" : "Sin informe en PDF"].filter(Boolean).join(" · ");
+    return `<button type="button" class="hm n${nivel(m.trabajos)}" role="gridcell" data-ir="${esc(m.registro.id)}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">
+      <b>${m.trabajos || ""}</b>${m.pdf ? '<i class="pdf-dot" aria-hidden="true"></i>' : ""}</button>`;
+  };
+  const filas = h.anios.map((a) => `<div class="hm-fila" role="row"><span class="hm-anio" role="rowheader">${a.anio}</span>${a.meses.map(celda).join("")}</div>`).join("");
+  const maxA = Math.max(1, ...h.porArea.map((x) => x.n));
+  const barras = h.porArea.map((x) => `<button type="button" class="barra${state.area === x.area ? " activa" : ""}" data-area="${esc(x.area)}" aria-pressed="${state.area === x.area}"
+      title="${state.area === x.area ? "Quitar el filtro" : `Ver sólo ${esc(x.area)} en la línea de tiempo`}">
+      <span class="b-et">${esc(x.area)}</span><span class="b-pista"><span class="b-val" style="width:${(x.n / maxA) * 100}%"></span></span><span class="b-n">${x.n}</span></button>`).join("");
+  const kpi = (n, t2) => `<div class="kpi-h"><b>${n}</b><span>${t2}</span></div>`;
+  return `${tabs("historial")}
+    ${uno ? fichaContrato(uno) : ""}
+    <div class="bar filtros">
+      ${cods.length > 1 ? `<select id="fContrato" aria-label="Contrato">${opciones(cods.map((c) => [c, nombreContrato(c)]), state.contrato, "Todos los contratos")}</select>` : ""}
+      <select id="fArea" aria-label="Área">${opciones(areasDe(base), state.area, "Todas las áreas")}</select>
+    </div>
+    <div class="kpis-h">${kpi(t.meses, "meses con servicio")}${kpi(t.trabajos, "trabajos realizados")}${kpi(t.informes, "informes publicados")}${kpi(t.areas, t.areas === 1 ? "área atendida" : "áreas atendidas")}</div>
+    <section class="card hist-card">
+      <div class="card-head"><h3>Línea de tiempo${state.area ? ` · ${esc(state.area)}` : ""}</h3><span class="muted sm">Toca un mes para ver qué se hizo</span></div>
+      ${filas ? `<div class="hm-scroll"><div class="hm-grid" role="grid" aria-label="Trabajos realizados por mes">
+        <div class="hm-fila hm-cab" role="row"><span></span>${MES_CORTO.map((m) => `<span role="columnheader">${m}</span>`).join("")}</div>${filas}</div></div>
+        <div class="hm-leyenda"><span class="ley">Menos ${[1, 2, 3, 4].map((n) => `<i class="hm n${n}"></i>`).join("")} Más trabajos</span>
+          <span class="ley"><i class="hm n2"><i class="pdf-dot"></i></i> Con informe PDF</span>
+          <span class="ley"><i class="hm vacio"></i> Sin registro</span></div>` : '<p class="empty">Aún no hay meses registrados.</p>'}
+    </section>
+    ${barras ? `<section class="card hist-card"><div class="card-head"><h3>Trabajos por área</h3><span class="muted sm">${state.area ? "Toca de nuevo para ver todas" : "Toca un área para filtrar"}</span></div>
+      <div class="barras">${barras}</div></section>` : ""}`;
 }
 
 // ---------- informes ----------
@@ -508,8 +553,10 @@ function wire() {
   });
   $("view").addEventListener("click", (e) => {
     const reg = (id) => state.registros.find((r) => r.id === id);
-    const b = e.target.closest("[data-pdf],[data-bajar],[data-editar],[data-contrato],#btnNuevoContrato,#btnLimpiar");
+    const b = e.target.closest("[data-pdf],[data-bajar],[data-editar],[data-contrato],[data-ir],[data-area],#btnNuevoContrato,#btnLimpiar");
     if (!b) return;
+    if (b.dataset.ir) { const r = reg(b.dataset.ir); Object.assign(state, { q: "", anio: r.periodo.slice(0, 4), irA: r.id }); location.hash = "#/"; return; }
+    if (b.dataset.area) { state.area = state.area === b.dataset.area ? "" : b.dataset.area; render(); return; }
     if (b.dataset.pdf) verPdf(reg(b.dataset.pdf));
     else if (b.dataset.bajar) verPdf(reg(b.dataset.bajar), true);
     else if (b.dataset.editar) abrirRegistro(reg(b.dataset.editar));

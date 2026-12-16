@@ -85,3 +85,59 @@ mark { background: color-mix(in srgb, #ffd54a 55%, transparent); color: inherit;
   .trabajo textarea { grid-column: 1 / -1; grid-row: 2; }
   .contrato-fila { flex-wrap: wrap; }
 }
+
+/* Historial: línea de tiempo por mes (intensidad = trabajos del mes) y trabajos por área */
+.kpis-h { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 14px; }
+.kpi-h { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 2px; }
+.kpi-h b { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.kpi-h span { color: var(--muted); font-size: 13px; }
+.hist-card { margin-bottom: 14px; }
+.hist-card h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.hm-scroll { padding-bottom: 4px; }
+.hm-grid { display: grid; gap: 6px; min-width: 560px; }
+.hm-fila { display: grid; grid-template-columns: 52px repeat(12, minmax(0, 1fr)); gap: 6px; align-items: center; }
+.hm-cab span { text-align: center; color: var(--muted); font-size: 12px; }
+.hm-anio { font-weight: 600; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.hm { position: relative; display: flex; align-items: center; justify-content: center; height: 44px; border-radius: 6px; border: 0; padding: 0;
+  font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text); background: var(--accent-soft); }
+button.hm { cursor: pointer; }
+button.hm:hover, button.hm:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hm.n1 { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+.hm.n2 { background: color-mix(in srgb, var(--accent) 38%, var(--surface)); }
+.hm.n3 { background: color-mix(in srgb, var(--accent) 62%, var(--surface)); color: var(--on-accent); }
+.hm.n4 { background: var(--accent); color: var(--on-accent); }
+.hm.vacio { background: transparent; border: 1px dashed var(--line); }
+.pdf-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px var(--surface); }
+.hm.n0 .pdf-dot, .hm.n1 .pdf-dot, .hm.n2 .pdf-dot { background: var(--accent); }
+/* Tooltip del mes */
+button.hm[data-tip]:hover::after, button.hm[data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; z-index: 5; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 260px;
+  padding: 7px 10px; border-radius: 8px; background: var(--text); color: var(--surface); font-size: 12.5px; line-height: 1.35; font-weight: 500; text-align: left; white-space: normal;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .18); pointer-events: none; }
+.hm-fila > button.hm:nth-child(-n+4)[data-tip]:hover::after, .hm-fila > button.hm:nth-child(-n+4)[data-tip]:focus-visible::after { left: 0; transform: none; }
+.hm-fila > button.hm:nth-last-child(-n+3)[data-tip]:hover::after, .hm-fila > button.hm:nth-last-child(-n+3)[data-tip]:focus-visible::after { left: auto; right: 0; transform: none; }
+.hm-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 12px; color: var(--muted); font-size: 12.5px; }
+.hm-leyenda .ley { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.hm-leyenda .hm { width: 18px; height: 14px; border-radius: 3px; display: inline-block; position: relative; }
+.hm-leyenda .pdf-dot { top: 4px; right: 6px; width: 5px; height: 5px; box-shadow: none; }
+.barras { display: grid; gap: 4px; }
+.barra { display: grid; grid-template-columns: minmax(70px, 140px) 1fr 40px; gap: 10px; align-items: center; padding: 6px 8px; margin: 0 -8px; border: 0; border-radius: 7px;
+  background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.barra:hover, .barra.activa { background: var(--accent-soft); }
+.b-et { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-pista { height: 12px; }
+.b-val { display: block; height: 100%; min-width: 4px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.b-n { text-align: right; font-variant-numeric: tabular-nums; font-size: 13.5px; }
+.mes.destacado { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .6s; }
+
+@media (max-width: 760px) {
+  .kpis-h { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hm-scroll { overflow-x: auto; }
+  .hm-grid { min-width: 0; }
+  .hm-fila { grid-template-columns: 34px repeat(12, minmax(0, 1fr)); gap: 3px; }
+  .hm { height: 34px; font-size: 11.5px; border-radius: 4px; }
+  .hm-cab span { font-size: 10px; }
+  .hm-anio { font-size: 11.5px; }
+  .pdf-dot { top: 3px; right: 3px; width: 5px; height: 5px; }
+  button.hm[data-tip]:hover::after { display: none; }
+}
