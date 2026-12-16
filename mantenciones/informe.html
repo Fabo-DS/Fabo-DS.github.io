@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f4c81">
+  <title>Crear informe · Mantenciones · Absolute</title>
+  <link rel="stylesheet" href="/cotizaciones/styles.css?v=5">
+  <link rel="stylesheet" href="/clientes/styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
+  <script src="/config/tema.js"></script>
+  <script src="/compartido/iconos.js"></script>
+  <script src="/compartido/app-nativa.js"></script>
+  <script src="/config/auth.js" onerror="console.info('Sin /config/auth.js')"></script>
+  <script src="/config/sitio-admin.js" onerror="console.info('Sin /config/sitio-admin.js')"></script>
+  <script src="/config/roles.js" onerror="console.info('Sin /config/roles.js')"></script>
+  <script src="/config/mantenciones.js" onerror="console.info('Sin /config/mantenciones.js')"></script>
+  <script src="/config/marca.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▣</span>
+      <div>
+        <div class="title">Mantenciones</div>
+        <div class="subtitle" id="sub">Conectando…</div>
+      </div>
+    </div>
+    <div class="user"><span id="userName" class="user-name"></span></div>
+  </header>
+
+  <main class="inf">
+    <div id="banner" class="banner" hidden></div>
+    <p><a id="volver" href="./" class="linkish sm">← Volver a la bitácora</a></p>
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">Informe mensual</p>
+        <h1>Crear informe</h1>
+        <p class="lead">Arma el informe del mes con fotos: la portada, el índice, el encabezado y el pie salen del Word del informe anterior.</p>
+      </div>
+    </header>
+    <section id="view" aria-live="polite"><p class="muted">Cargando…</p></section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module" src="informe.js?v=1"></script>
+</body>
+</html>
