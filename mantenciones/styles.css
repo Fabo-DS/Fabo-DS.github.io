@@ -199,3 +199,16 @@ button.hm[data-tip]:hover::after, button.hm[data-tip]:focus-visible::after {
 .inf .inf-cols-fotos { max-width: 220px; }
 .inf .inf-nueva-area { display: flex; gap: 8px; }
 .inf .inf-nueva-area input { flex: 1; }
+.inf .inf-emitido { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; margin-bottom: 12px; border-radius: 8px; background: var(--accent-soft); color: var(--text); }
+.inf .inf-rev-t { margin-top: 16px; }
+.inf .inf-revs { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.dlg.vista { width: min(1000px, calc(100vw - 24px)); height: calc(100vh - 32px); max-height: none; display: none; flex-direction: column; }
+.dlg.vista[open] { display: flex; }
+.dlg.vista .dlg-head { gap: 12px; }
+.dlg.vista .dlg-head h2 { margin: 0; font-size: 1rem; }
+.dlg.vista .vista-nota { flex: 1; }
+.vista-cont { flex: 1; overflow: auto; background: #e9ebee; }
+.vista-cont .vista-cargando { padding: 24px; text-align: center; }
+.vista-cont .docx-wrapper { background: #e9ebee; padding: 20px 0; }
+.vista-cont .docx-wrapper > section.docx { box-shadow: 0 1px 6px rgba(0, 0, 0, .18); margin-bottom: 20px; }
+.vista-cont .vista-pdf { width: 100%; height: 100%; border: 0; display: block; background: #fff; }

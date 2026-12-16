@@ -81,3 +81,14 @@ Arma el informe mensual con fotos y lo emite como PDF en el mes de la bitácora.
 5. **Emitir PDF:** Microsoft 365 convierte el Word guardado (`/content?format=pdf`), se sube `<N°>.pdf` y el mes de
    la bitácora queda con el PDF, los títulos como temas, las palabras clave sugeridas y (si no tenía) los trabajos.
    Si alguien ajustó el Word en SharePoint antes, se convierte esa versión.
+
+### Vista previa y revisiones
+
+- **Vista previa:** arma el Word en memoria, lo sube como `Borradores/<AAAA-MM>/vista-previa.docx` y lo muestra como
+  PDF convertido por Microsoft 365 (igual que al emitir). En la demostración, o si la conversión falla, se dibuja el
+  Word en la página con `docx-preview` (aproximado: la portada con cuadros de texto se ve desordenada).
+- **Nueva revisión:** un informe emitido se edita creando la revisión siguiente (REV.1 → REV.2, A → B). Se pide el
+  motivo (va en "Observaciones"). El Word nuevo cambia "REV.x" junto al N° (el documento anterior conserva la suya),
+  la tabla de revisiones de la portada lleva una fila por revisión (la vigente arriba; las de letra, como la
+  revisión interna A, al final) y el pie muestra la vigente. Al emitir, el PDF `<N°> REV.2.pdf` reemplaza el enlace
+  del mes; los PDF anteriores quedan en SharePoint.

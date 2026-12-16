@@ -1,7 +1,7 @@
 // Generador del informe en Word (informe-word.js), con la plantilla ficticia de la demostración.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reemplazarListaAreas, ordenarPorArea, reemplazarTexto, fijarFilasRevision, analizarBase, armarDocumento, marcarActualizarCampos, limpiarMarcadores, textoXml, medidaFoto, reemplazosComunes } from "../informe-word.js";
+import { aplicarRevisiones, revisionDe, siguienteRevision, reemplazarListaAreas, ordenarPorArea, reemplazarTexto, fijarFilasRevision, analizarBase, armarDocumento, marcarActualizarCampos, limpiarMarcadores, textoXml, medidaFoto, reemplazosComunes } from "../informe-word.js";
 import { documento, estilos, piePagina } from "../plantilla-demo.js";
 
 const parrafos = (xml) => (xml.match(/<w:p(?:\s[^>]*)?>(?:(?!<w:p[\s>])[\s\S])*?<\/w:p>/g) || []).map(textoXml);
@@ -81,4 +81,20 @@ test("áreas: orden de las actividades y lista de la introducción", () => {
   assert.deepEqual(parrafos(x).slice(0, 3), ["Se contemplan las siguientes áreas:", "Tranque & DLC", "A220"]);
   assert.ok(!x.includes("Vieja") && x.includes("Párrafo largo") && x.includes(`<w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">A220`));
   assert.equal(reemplazarListaAreas(xml, []), xml);
+});
+
+test("revisiones: REV.2 en el N°, tabla de la portada con historial y pie con la vigente", () => {
+  assert.equal(revisionDe("042401_INFMAN_024 REV.2"), "2"); assert.equal(revisionDe("X_INFMAN_1"), "");
+  assert.equal(siguienteRevision("1"), "2"); assert.equal(siguienteRevision("A"), "B");
+  const base = analizarBase(documento(), estilos());
+  const datos = { numero: "100_INFMAN_004 REV.2", periodo: "2025-04", actividades: [{ area: "X", titulo: "T" }],
+    revisiones: [{ fecha: "05/05/2025", prep: "A.B", revision: "2", obs: "Corrección de fotos" }, { fecha: "30/04/2025", prep: "A.B", revision: "1", obs: "Entrega Cliente" }] };
+  const t = parrafos(armarDocumento(documento(), estilos(), datos, base).xml);
+  assert.ok(t.includes("Numero Documento: 100_INFMAN_004 REV.2") && t.includes("100_INFMAN_003 REV.1"), "el anterior conserva su revisión");
+  const i = t.indexOf("Observaciones");
+  assert.deepEqual(t.slice(i + 1, i + 25).filter((x) => /^\d\d\/|^[12A]$|Corrección|Entrega|Interna/.test(x)),
+    ["05/05/2025", "2", "Corrección de fotos", "30/04/2025", "1", "Entrega Cliente", "30/04/2025", "A", "Revisión Interna"]);
+  const pie = parrafos(reemplazosComunes(piePagina(), datos, base));
+  assert.ok(pie.includes("05/05/2025") && pie.includes("2") && !pie.includes("30/04/2025"));
+  assert.equal(aplicarRevisiones("<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Hola</w:t></w:r></w:p></w:tc></w:tr></w:tbl>", [{ fecha: "x" }]).includes("x"), false);
 });

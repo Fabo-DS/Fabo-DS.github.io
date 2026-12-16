@@ -24,7 +24,8 @@ export const documento = () => `<?xml version="1.0" encoding="UTF-8" standalone=
   + pPartido(["INFORME MENSUAL"]) + pPartido(["SERVICIO DE MANTENCIÓN SISTEMAS DE CONTROL SIEMENS"]) + pPartido(["PLANTA NORTE (DEMO)"]) + p("")
   + pPartido(["Periodo ", "MAR", "ZO 2025"]) + pPartido(["CNT-DEMO-001"]) + pPartido(["Numero Documento: ", "100_INFMAN_0", "03", " REV.1"])
   + p("Firma cliente Minera Demo: ________________") + p("NUMERO DOCUMENTO ANTERIOR:", { b: true }) + p("100_INFMAN_002 REV.1")
-  + tabla([REV, ["28/03/2025", "Revisión", "A.B", "C.D", "E.F", "100_INFMAN_003", "1"]])
+  + tabla([[...REV, "Observaciones"], ["28/03/2025", "Revisión", "A.B", "C.D", "E.F", "100_INFMAN_003", "1", "Entrega Cliente"],
+    ["27/03/2025", "Revisión", "A.B", "C.D", "E.F", "100_INFMAN_003", "A", "Revisión Interna"]])
   + p("Contenido", { estilo: "TOCHeading" })
   + campo(' TOC \\o "1-3" \\h \\z \\u ', ["1 Introducción", "2 Actividades realizadas", "2.1 Actividad de ejemplo"], "TDC1")
   + p("Tabla de Ilustraciones")
