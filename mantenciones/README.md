@@ -66,9 +66,12 @@ Arma el informe mensual con fotos y lo emite como PDF en el mes de la bitácora.
    "Actividades realizadas" (Título 1) se reemplaza. Queda en `<carpeta>/<contrato>/Plantilla/` y en el contrato.
    El Word real no va en el repositorio (trae logos y nombres del cliente); la demostración usa
    `plantilla-demo.js`, con datos inventados.
-2. **Actividades:** título (va al índice), área, texto breve y fotos con su pie ("Ilustración N", campo SEQ como
-   lo pone Word), 1 o 2 fotos por fila. Se pueden traer las actividades del mes desde la bitácora. Las fotos se
-   achican a 1600 px (JPEG) antes de subirlas.
+2. **Por áreas:** primero las áreas del mes (con el nombre que irá en el informe) y dentro de cada una los títulos
+   de los trabajos realizados (obligatorios; van al índice). Cada trabajo puede llevar un detalle breve y fotos con
+   su pie ("Ilustración N", campo SEQ como lo pone Word), 1 o 2 por fila. Se pueden traer los trabajos del mes desde
+   la bitácora. Las fotos se achican a 1600 px (JPEG) antes de subirlas. En el Word los trabajos quedan agrupados
+   por área ("Se detallan actividades realizadas en área …") y la lista de áreas de la introducción ("Se contemplan
+   las siguientes áreas:") se reemplaza por las del mes.
 3. **Guardar borrador:** `Borradores/<AAAA-MM>.json` y las fotos en `Borradores/<AAAA-MM>/`.
 4. **Generar Word** (`informe-word.js`): cambia N° de informe, documento anterior (N° − 1), período
    ("ABRIL 2026" → "MAYO 2026", también en la introducción), fecha e iniciales de las filas "Revisión" (portada y
