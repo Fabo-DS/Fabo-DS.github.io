@@ -13,6 +13,9 @@
  *                "proveedores" = jefe de proyecto o administrador;
  *                "cotizaciones" = asignado en Gestión de usuarios;
  *                "finanzas" = administrador o en el acceso de Finanzas, lista ConfigFinanzas)
+ *                "mantenciones" = todos (cada uno ve en la app sólo los contratos que SharePoint le deja leer)
+ *   clientes     true = también la ven los clientes invitados (quien entra y no está en Gestión de usuarios).
+ *                A ellos el portal les muestra SÓLO estas aplicaciones.
  *   etiqueta     texto pequeño opcional junto al título (p. ej. "Administración")
  *
  * El control documental (/control-documental/) sigue publicado, pero no aparece en el
@@ -74,6 +77,17 @@ export const APLICACIONES = [
     etiqueta: "Administración",
   },
   {
+    // Bitácora técnica e informes mensuales de mantención (pedido de Ignacio, 2026-12-15). Única app para los
+    // clientes invitados: consultan sólo los contratos de los sitios de SharePoint a los que se les invitó.
+    id: "mantenciones",
+    titulo: "Mantenciones",
+    descripcion: "Bitácora técnica e informes mensuales de los servicios de mantención.",
+    href: "/mantenciones/",
+    icono: "mantenciones",
+    requiere: "mantenciones",
+    clientes: true,
+  },
+  {
     id: "gestion-usuarios",
     titulo: "Gestión de usuarios",
     descripcion: "Usuarios, roles y acceso a cada proyecto.",
@@ -95,5 +109,6 @@ export const ICONOS_APP = {
   finanzas: "M4 6.5h16v11H4zM4 10h16M7.5 14h3M15 14h1.5",
   clientes: "M3.5 8.5h17v11h-17zM8.5 8.5V6a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 15.5 6v2.5M3.5 13.5h17M10.5 13.5v2h3v-2",
   proveedores: "M3 6.5h11v9H3zM14 9.5h3.5l3 3v3H14M5 17.5a1.75 1.75 0 1 0 3.5 0 1.75 1.75 0 1 0-3.5 0M15.5 17.5a1.75 1.75 0 1 0 3.5 0 1.75 1.75 0 1 0-3.5 0",
+  mantenciones: "M14.5 5.5a4 4 0 0 0-5.2 5.2L4 16v4h4l5.3-5.3a4 4 0 0 0 5.2-5.2l-2.5 2.5-2.5-.5-.5-2.5z",
   flecha: "m9.5 6 6 6-6 6",
 };

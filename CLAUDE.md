@@ -14,6 +14,7 @@ Antes de crear una lista, columna o biblioteca de SharePoint, elige el sitio seg
 | Documentos de proyectos y lo que necesita la gente de cada proyecto (comentarios PDF, historial documental) | `/sites/Tovaku` | `/config/proyectos.js` |
 | Cartera de clientes (nombre, RUT, contactos, logo; **sin montos**), lista `Clientes` única para todas las apps | `/sites/Cotizaciones` | `/config/clientes.js` |
 | Cartera de proveedores: `Proveedores` (nombre, RUT, rubros, contactos; sin montos) y `ComprasProveedores` (materiales con precios) | `/sites/Administracion` | `/config/proveedores.js` |
+| Lo que ven los **clientes invitados**: bitácora e informes de mantención (`ContratosMantencion`, `BitacoraMantencion`, PDF; **sin montos**) | Sitios propios (`/sites/Mantenciones`, uno por cliente), nunca Tovaku ni Administración | `/config/mantenciones.js` |
 
 - **Nunca** crees una lista con datos de dinero en `/sites/Tovaku` (entra mucha gente). Esto aplica también a
   columnas nuevas con montos en listas existentes de Tovaku.
