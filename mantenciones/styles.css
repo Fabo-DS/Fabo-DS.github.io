@@ -190,3 +190,12 @@ button.hm[data-tip]:hover::after, button.hm[data-tip]:focus-visible::after {
 .inf .inf-acciones .btn { justify-content: center; }
 .inf .err { color: var(--danger, #b42318); }
 @media (max-width: 860px) { .inf .inf-cols { grid-template-columns: 1fr; } .inf .inf-side { position: static; } .inf .inf-grid.tres { grid-template-columns: 1fr 1fr 1fr; } }
+.inf .inf-area { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent-soft) 35%, transparent); }
+.inf .inf-area-head { display: flex; align-items: center; gap: 8px; }
+.inf .inf-area-head .eyebrow { flex: none; }
+.inf .inf-area-nom { flex: 1; font-weight: 600; font-size: 15px; }
+.inf .inf-area-head .muted { flex: none; white-space: nowrap; }
+.inf .inf-agregar { justify-self: start; }
+.inf .inf-cols-fotos { max-width: 220px; }
+.inf .inf-nueva-area { display: flex; gap: 8px; }
+.inf .inf-nueva-area input { flex: 1; }

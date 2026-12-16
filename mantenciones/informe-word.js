@@ -216,6 +216,37 @@ export function limpiarMarcadores(xml) {
     .replace(/<w:bookmarkEnd\b[^>]*w:id="(\d+)"[^>]*\/>/g, (m, i) => (ini.has(i) ? m : ""));
 }
 
+// Lista de áreas de la introducción ("Se contemplan las siguientes áreas:" y debajo un párrafo corto por área):
+// se reemplaza por las áreas del informe, con el formato del primer párrafo de la lista. Un párrafo de lista es corto
+// (hasta 6 palabras); el que sigue ("Anexado también se analizan…") no se toca.
+export function reemplazarListaAreas(xml, areas, est = {}) {
+  const lista = areas.map((a) => String(a || "").trim()).filter(Boolean);
+  if (!lista.length) return xml;
+  const hojas = [...xml.matchAll(RE_P_HOJA)];
+  const i = hojas.findIndex((h) => /(?:^|\s)[áa]reas?\s*:\s*$/i.test(textoXml(h[0]).trim()));
+  if (i < 0) return xml;
+  const viejos = [];
+  for (let j = i + 1; j < hojas.length && viejos.length < 15; j++) {
+    const p = hojas[j][0], t = textoXml(p).trim();
+    if (!t || t.length > 70 || t.split(/\s+/).length > 6 || [est.h1, est.h2].includes(estiloDe(p)) || p.includes("<w:drawing")) break;
+    if (viejos.length && hojas[j].index !== viejos.at(-1).index + viejos.at(-1)[0].length) break; // sólo párrafos seguidos
+    viejos.push(hojas[j]);
+  }
+  if (!viejos.length) return xml;
+  const molde = viejos[0][0], ini = molde.match(/^<w:p(?:\s[^>]*)?>/)[0], ppr = (molde.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [""])[0];
+  const rpr = ((molde.match(/<w:r(?:\s[^>]*)?>[\s\S]*?<\/w:r>/g) || []).find((r) => /<w:t[\s>]/.test(r)) || "").match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] || "";
+  const nuevos = lista.map((a) => `${ini}${ppr}<w:r>${rpr}<w:t xml:space="preserve">${escXml(a)}</w:t></w:r></w:p>`).join("");
+  const fin = viejos.at(-1).index + viejos.at(-1)[0].length;
+  return xml.slice(0, viejos[0].index) + nuevos + xml.slice(fin);
+}
+
+// Actividades en el orden de sus áreas (las áreas en el orden dado; dentro de cada una, el orden en que vienen).
+export function ordenarPorArea(actividades, areas = []) {
+  const orden = [...areas.map((a) => String(a).trim()), ...actividades.map((a) => String(a.area || "").trim())];
+  const pos = (a) => orden.indexOf(String(a.area || "").trim());
+  return actividades.map((a, i) => [a, i]).sort((x, y) => pos(x[0]) - pos(y[0]) || x[1] - y[1]).map((x) => x[0]);
+}
+
 // ---------- documento completo ----------
 // datos: { numero, periodo ("2026-05"), fecha ("28/05/2026"), prep, rev, apro, actividades }.
 // base: resultado de analizarBase. Devuelve el document.xml nuevo y los títulos.
@@ -235,7 +266,8 @@ export function armarDocumento(documentXml, styles, datos, base = analizarBase(d
   const nivel = (pos) => { const s = x.slice(cuerpoIni, pos); return (s.match(/<w:tbl>/g) || []).length - (s.match(/<\/w:tbl>/g) || []).length; };
   while (hasta > desde && nivel(hasta) > 0) hasta = x.lastIndexOf("<w:tbl>", hasta - 1);
   const numCapitulo = hojas.filter((h) => h.index <= hAct.index && estiloDe(h[0]) === est.h1).length || 2;
-  const act = xmlActividades(datos.actividades || [], { est, etiqueta: base.etiquetaFigura, numCapitulo });
+  const actividades = ordenarPorArea(datos.actividades || [], datos.areas || []);
+  const act = xmlActividades(actividades, { est, etiqueta: base.etiquetaFigura, numCapitulo });
   x = x.slice(0, desde) + act.xml + x.slice(hasta);
 
   // 2. Índice y tabla de ilustraciones.
@@ -245,7 +277,9 @@ export function armarDocumento(documentXml, styles, datos, base = analizarBase(d
   x = reescribirIndice(x, /TOC\s+\\o/, indice);
   x = reescribirIndice(x, /TOC\s[^<]*\\c\s+&quot;|TOC\s[^<]*\\c\s+"/, act.figuras.map((f) => ({ nivel: 1, texto: f })));
 
-  // 3. N° de informe, documento anterior, período y filas de revisión.
+  // 3. Áreas de la introducción: las que tienen trabajos este mes.
+  x = reemplazarListaAreas(x, [...new Set(actividades.map((a) => String(a.area || "").trim()).filter(Boolean))], est);
+  // 4. N° de informe, documento anterior, período y filas de revisión.
   x = reemplazosComunes(x, datos, base);
   return { xml: limpiarMarcadores(x), titulos: act.titulos, figuras: act.figuras };
 }

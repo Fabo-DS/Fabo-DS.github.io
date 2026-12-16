@@ -12,7 +12,7 @@ import { GraphLibrary } from "/sharepoint/graph.js";
 import { RoleRegistry, MockRoleRegistry, DEMO_USERS } from "/sharepoint/roles.js";
 import { cargarJSZip } from "/cotizaciones/word.js";
 import { sugerirPalabras } from "./sugerencias.js";
-import { armarInforme, analizarBase, nombreInforme, fechaDMA, lineasTexto } from "./informe-word.js";
+import { armarInforme, analizarBase, nombreInforme, fechaDMA, lineasTexto, ordenarPorArea } from "./informe-word.js";
 import {
   mantencionesConfig, permisosMantenciones, MantencionesStore, MockMantencionesStore, etiquetaPeriodo, periodoValido, siguienteInforme,
   siguientePeriodo, registroPorInforme, areasDe, parseLista,
@@ -38,6 +38,9 @@ const contrato = () => state.contratos.find((c) => c.codigo === state.b?.contrat
 const rutaBorrador = (periodo) => `Borradores/${periodo}.json`;
 
 // ---------- borrador ----------
+// El informe se arma por áreas: cada área con sus trabajos (título obligatorio; detalle y fotos opcionales).
+// Las actividades quedan siempre en el orden de sus áreas (así el número 2.N en pantalla es el del Word).
+function ordenar(b = state.b) { b.actividades = ordenarPorArea(b.actividades, b.areas); }
 const actividadVacia = (x = {}) => ({ id: uid(), area: "", titulo: "", texto: "", columnas: 1, fotos: [], ...x });
 function borradorNuevo(codigo, periodo) {
   const regs = state.registros.filter((r) => r.contrato === codigo);
@@ -46,7 +49,7 @@ function borradorNuevo(codigo, periodo) {
   const previo = JSON.parse(localStorage.getItem("mant-inf-firmas") || "{}");
   const delMes = regs.find((r) => r.periodo === p && r.informe); // el mes ya tiene N° en la bitácora: ése
   return { contrato: codigo, periodo: p, numero: delMes?.informe || siguienteInforme(state.registros, codigo), fecha: hoy(), prep: previo.prep || "", rev: previo.rev || "", apro: previo.apro || "",
-    actividades: [], word: null, guardado: "" };
+    areas: [], actividades: [], word: null, guardado: "" };
 }
 // Para guardar: sin blobs ni URLs locales.
 const paraGuardar = (b) => ({ ...b, actividades: b.actividades.map((a) => ({ ...a, fotos: a.fotos.map(({ local, url, ...f }) => f) })) });
@@ -60,7 +63,9 @@ async function cargarBorrador(codigo, periodo) {
       if (blob) b = { ...b, ...JSON.parse(await blob.text()), contrato: codigo };
     } catch (e) { console.warn("No se pudo leer el borrador", e); }
   }
-  b.actividades = (b.actividades || []).map((a) => actividadVacia({ ...a, fotos: (a.fotos || []).map((f) => ({ ...f })) }));
+  b.actividades = (b.actividades || []).map((a) => actividadVacia({ ...a, area: String(a.area || "").trim() || "General", fotos: (a.fotos || []).map((f) => ({ ...f })) }));
+  b.areas = [...new Set([...(b.areas || []), ...b.actividades.map((a) => a.area)])];
+  ordenar(b);
   state.b = b; state.sucio = false;
   await cargarBase();
   render();
@@ -141,7 +146,7 @@ function vistaPlantilla() {
     : b ? `Base: <b>${esc(b.numero || "sin N°")}</b>${b.periodo ? ` · ${esc(etiquetaPeriodo(b.periodo))}` : ""} · ${plural(b.actividades, "actividad", "actividades")} y ${plural(b.ilustraciones, "ilustración", "ilustraciones")} (se reemplazan)` : "Leyendo la plantilla…";
   return `<div class="inf-plant"><div>${ic("file-text")} <b>${esc(c.plantilla.nombre)}</b><br><span class="muted sm">${info}</span></div>${subir}</div>`;
 }
-function vistaActividad(a, i, n, areas) {
+function vistaActividad(a, i, primero, ultimo) {
   const fotos = a.fotos.map((f, j) => `<figure class="inf-foto" data-foto="${f.id}">
       <img src="${esc(f.url || "")}" alt="" loading="lazy">
       <input data-pie="${i}:${j}" value="${esc(f.pie || "")}" placeholder="Pie de la foto" aria-label="Pie de la foto ${j + 1}">
@@ -150,20 +155,36 @@ function vistaActividad(a, i, n, areas) {
         <button type="button" class="icon-btn" data-fmov="${i}:${j}:1" ${j === a.fotos.length - 1 ? "disabled" : ""} aria-label="Mover después">→</button>
         <button type="button" class="icon-btn" data-fquitar="${i}:${j}" aria-label="Quitar foto">${ic("x")}</button></div></figure>`).join("");
   return `<article class="card inf-act" data-act="${i}">
-    <div class="inf-act-head"><span class="inf-num">${i + 1}</span>
-      <input class="inf-tit" data-k="titulo" data-a="${i}" value="${esc(a.titulo)}" placeholder="Título de la actividad (aparece en el índice)" aria-label="Título">
-      <button type="button" class="icon-btn" data-mov="${i}:-1" ${i === 0 ? "disabled" : ""} aria-label="Subir actividad">${ic("arrow-up")}</button>
-      <button type="button" class="icon-btn" data-mov="${i}:1" ${i === n - 1 ? "disabled" : ""} aria-label="Bajar actividad">${ic("arrow-down")}</button>
-      <button type="button" class="icon-btn" data-quitar="${i}" aria-label="Quitar actividad">${ic("trash")}</button></div>
-    <div class="inf-grid">
-      <label>Área<input data-k="area" data-a="${i}" value="${esc(a.area)}" list="areasList" placeholder="DLC, A220…"></label>
-      <label>Fotos por fila<select data-k="columnas" data-a="${i}">${opciones([["1", "1 (grandes)"], ["2", "2 (lado a lado)"]], String(a.columnas || 1))}</select></label>
-    </div>
-    <label>Texto <span class="muted sm">(breve; un párrafo por línea)</span><textarea data-k="texto" data-a="${i}" rows="3">${esc(a.texto)}</textarea></label>
+    <div class="inf-act-head"><span class="inf-num" title="Queda como ${state.numCap || 2}.${i + 1} en el informe">${i + 1}</span>
+      <input class="inf-tit" data-k="titulo" data-a="${i}" value="${esc(a.titulo)}" placeholder="Título del trabajo realizado (va al índice del informe)" aria-label="Título del trabajo" required>
+      <button type="button" class="icon-btn" data-mov="${i}:-1" ${primero ? "disabled" : ""} aria-label="Subir trabajo">${ic("arrow-up")}</button>
+      <button type="button" class="icon-btn" data-mov="${i}:1" ${ultimo ? "disabled" : ""} aria-label="Bajar trabajo">${ic("arrow-down")}</button>
+      <button type="button" class="icon-btn" data-quitar="${i}" aria-label="Quitar trabajo">${ic("trash")}</button></div>
+    <label>Detalle <span class="muted sm">(opcional y breve; un párrafo por línea)</span><textarea data-k="texto" data-a="${i}" rows="2">${esc(a.texto)}</textarea></label>
+    ${a.fotos.length > 1 ? `<label class="inf-cols-fotos">Fotos por fila<select data-k="columnas" data-a="${i}">${opciones([["1", "1 (grandes)"], ["2", "2 (lado a lado)"]], String(a.columnas || 1))}</select></label>` : ""}
     <div class="inf-fotos ${Number(a.columnas) === 2 ? "dos" : ""}">${fotos}
       <label class="inf-drop" data-drop="${i}">${ic("upload")}<span>Agregar fotos o capturas</span><span class="muted sm">o arrástralas aquí</span>
         <input type="file" accept="image/*" multiple data-fotos="${i}" hidden></label></div>
   </article>`;
+}
+function vistaArea(ar, k) {
+  const acts = state.b.actividades.map((a, i) => [a, i]).filter(([a]) => a.area === ar);
+  return `<section class="inf-area" data-area="${k}">
+    <div class="inf-area-head"><span class="eyebrow">Área</span>
+      <input class="inf-area-nom" data-areanom="${k}" value="${esc(ar)}" aria-label="Nombre del área">
+      <span class="muted sm">${plural(acts.length, "trabajo")}</span>
+      <button type="button" class="icon-btn" data-amov="${k}:-1" ${k === 0 ? "disabled" : ""} aria-label="Subir área">${ic("arrow-up")}</button>
+      <button type="button" class="icon-btn" data-amov="${k}:1" ${k === state.b.areas.length - 1 ? "disabled" : ""} aria-label="Bajar área">${ic("arrow-down")}</button>
+      <button type="button" class="icon-btn" data-aquitar="${k}" aria-label="Quitar área">${ic("trash")}</button></div>
+    ${acts.map(([a, i], j) => vistaActividad(a, i, j === 0, j === acts.length - 1)).join("")}
+    <button type="button" class="btn sm inf-agregar" data-agregar="${k}">${ic("plus")} Agregar trabajo en ${esc(ar)}</button>
+  </section>`;
+}
+function agregarArea(nombre) {
+  const n = String(nombre || "").trim();
+  if (!n) return false;
+  if (!state.b.areas.some((x) => x.toLowerCase() === n.toLowerCase())) state.b.areas.push(n);
+  return true;
 }
 function render() {
   const v = $("view");
@@ -188,11 +209,13 @@ function render() {
       </div>
       ${vistaPlantilla()}
     </section>
-    <div class="bar inf-bar"><h2 class="section-title">Actividades del mes · ${plural(b.actividades.length, "actividad", "actividades")} · ${plural(fotos, "foto")}</h2>
+    <div class="bar inf-bar"><h2 class="section-title">Trabajos del mes por área · ${plural(b.areas.length, "área")} · ${plural(b.actividades.length, "trabajo")} · ${plural(fotos, "foto")}</h2>
       ${regMes?.trabajos?.length ? `<button type="button" class="btn sm" id="btnPrecargar">${ic("file-sheet")} Traer desde la bitácora (${regMes.trabajos.length})</button>` : ""}</div>
-    ${b.actividades.map((a, i) => vistaActividad(a, i, b.actividades.length, areas)).join("") || `<p class="empty">Agrega las actividades del mes. Lo importante son las fotos: cada una lleva su pie y queda numerada como "Ilustración N".</p>`}
-    <button type="button" class="btn" id="btnAgregar">${ic("plus")} Agregar actividad</button>
-    <datalist id="areasList">${areas.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+    ${b.areas.length ? "" : `<p class="empty">Empieza por las áreas donde se trabajó este mes (por ejemplo "Tranque Las Cruces DLC" o "Planta San José Área 220"). Dentro de cada área escribe los títulos de los trabajos realizados; las fotos con su pie se agregan a cada trabajo.</p>`}
+    ${b.areas.map((ar, k) => vistaArea(ar, k)).join("")}
+    <div class="inf-nueva-area"><input id="nuevaArea" list="areasList" placeholder="Nombre del área (como aparecerá en el informe)" aria-label="Nueva área">
+      <button type="button" class="btn" id="btnArea">${ic("plus")} Agregar área</button></div>
+    <datalist id="areasList">${areas.filter((x) => !b.areas.includes(x)).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
    </div>
    <aside class="inf-side">
     <section class="card">
@@ -241,8 +264,8 @@ function validar() {
   const b = state.b, err = [];
   if (!b.numero.trim()) err.push("falta el N° de informe");
   if (!periodoValido(b.periodo)) err.push("falta el mes");
-  if (!b.actividades.length) err.push("no hay actividades");
-  b.actividades.forEach((a, i) => { if (!a.titulo.trim()) err.push(`la actividad ${i + 1} no tiene título`); });
+  if (!b.actividades.length) err.push("no hay trabajos: agrega un área y sus títulos");
+  b.actividades.forEach((a, i) => { if (!a.titulo.trim()) err.push(`el trabajo ${i + 1} (${a.area}) no tiene título`); });
   return err;
 }
 async function generarWord() {
@@ -259,7 +282,7 @@ async function generarWord() {
       const blob = f.local || (f.ref ? await state.store.archivo(f.ref) : null);
       if (blob) fotos.set(f.id, { bytes: new Uint8Array(await blob.arrayBuffer()), tipo: blob.type || f.ref?.tipo || "image/jpeg" });
     }
-    const datos = { numero: b.numero.trim(), periodo: b.periodo, fecha: fechaDMA(b.fecha), prep: b.prep.trim(), rev: b.rev.trim(), apro: b.apro.trim(),
+    const datos = { areas: b.areas, numero: b.numero.trim(), periodo: b.periodo, fecha: fechaDMA(b.fecha), prep: b.prep.trim(), rev: b.rev.trim(), apro: b.apro.trim(),
       actividades: b.actividades.map((a) => ({ ...a, fotos: a.fotos.map((f) => ({ ref: f.id, ancho: f.ancho, alto: f.alto, pie: f.pie, nombre: f.nombre })) })) };
     await armarInforme(zip, datos, fotos);
     const blob = await zip.generateAsync({ type: "blob", mimeType: DOCX, compression: "DEFLATE" });
@@ -313,9 +336,11 @@ function precargar() {
     const [primera, ...resto] = String(t.descripcion || "").split(/(?<=\.)\s+/);
     const titulo = primera.replace(/\.$/, "").slice(0, 140);
     if (ya.has(titulo.toLowerCase())) continue;
-    state.b.actividades.push(actividadVacia({ area: t.area || "", titulo, texto: resto.join(" ") }));
+    const area = String(t.area || "").trim() || "General";
+    agregarArea(area);
+    state.b.actividades.push(actividadVacia({ area: state.b.areas.find((x) => x.toLowerCase() === area.toLowerCase()), titulo, texto: resto.join(" ") }));
   }
-  state.sucio = true; render();
+  ordenar(); state.sucio = true; render();
 }
 
 function wire() {
@@ -324,6 +349,10 @@ function wire() {
     const t = e.target, b = state.b;
     if (t.dataset.b) { b[t.dataset.b] = t.value; state.sucio = true; }
     else if (t.dataset.k) { const a = b.actividades[Number(t.dataset.a)]; a[t.dataset.k] = t.dataset.k === "columnas" ? Number(t.value) : t.value; state.sucio = true; if (t.dataset.k === "columnas") render(); }
+    else if (t.dataset.areanom) {
+      const k = Number(t.dataset.areanom), viejo = b.areas[k], nuevo = t.value;
+      b.areas[k] = nuevo; b.actividades.forEach((a) => { if (a.area === viejo) a.area = nuevo; }); state.sucio = true;
+    }
     else if (t.dataset.pie) { const [i, j] = t.dataset.pie.split(":").map(Number); b.actividades[i].fotos[j].pie = t.value; state.sucio = true; }
   });
   v.addEventListener("change", async (e) => {
@@ -332,22 +361,50 @@ function wire() {
       if (state.sucio && !confirm("Hay cambios sin guardar en este borrador. ¿Cambiar de todos modos?")) { render(); return; }
       await cargarBorrador(t.id === "fContrato" ? t.value : state.b.contrato, t.id === "fPeriodo" ? t.value : "");
     } else if (t.id === "plantillaFile") elegirPlantilla(t.files[0]);
+    else if (t.dataset.areanom) {
+      // Al terminar de escribir: sin nombre vuelve al anterior; con el nombre de otra área, se juntan.
+      const k = Number(t.dataset.areanom), b = state.b, nom = t.value.trim();
+      const otra = b.areas.findIndex((x, i) => i !== k && x.toLowerCase() === nom.toLowerCase());
+      if (!nom) { b.areas[k] = `Área ${k + 1}`; b.actividades.forEach((a) => { if (a.area === t.value) a.area = b.areas[k]; }); }
+      else if (otra >= 0) { b.actividades.forEach((a) => { if (a.area === t.value) a.area = b.areas[otra]; }); b.areas.splice(k, 1); }
+      else { b.actividades.forEach((a) => { if (a.area === t.value) a.area = nom; }); b.areas[k] = nom; }
+      ordenar(); render();
+    }
     else if (t.dataset.fotos) agregarFotos(state.b.actividades[Number(t.dataset.fotos)], t.files);
   });
   v.addEventListener("click", (e) => {
     const t = e.target.closest("button");
     if (!t) return;
     const acts = state.b.actividades;
-    if (t.id === "btnAgregar") { acts.push(actividadVacia({ area: acts.at(-1)?.area || "" })); state.sucio = true; render(); v.querySelector(`[data-act="${acts.length - 1}"] .inf-tit`)?.focus(); }
+    if (t.id === "btnArea") {
+      if (!agregarArea($("nuevaArea").value)) { $("nuevaArea").focus(); return; }
+      const k = state.b.areas.length - 1;
+      state.b.actividades.push(actividadVacia({ area: state.b.areas[k] })); ordenar(); state.sucio = true; render();
+      const ult = state.b.actividades.map((a, i) => [a, i]).filter(([a]) => a.area === state.b.areas[k]).at(-1);
+      if (ult) v.querySelector(`[data-act="${ult[1]}"] .inf-tit`)?.focus();
+    }
+    else if (t.dataset.agregar) {
+      const area = state.b.areas[Number(t.dataset.agregar)];
+      acts.push(actividadVacia({ area })); ordenar(); state.sucio = true; render();
+      const ult = state.b.actividades.map((a, i) => [a, i]).filter(([a]) => a.area === area).at(-1);
+      v.querySelector(`[data-act="${ult[1]}"] .inf-tit`)?.focus();
+    }
+    else if (t.dataset.amov) { const [k, d] = t.dataset.amov.split(":").map(Number), ar = state.b.areas; [ar[k], ar[k + d]] = [ar[k + d], ar[k]]; ordenar(); state.sucio = true; render(); }
+    else if (t.dataset.aquitar) {
+      const k = Number(t.dataset.aquitar), area = state.b.areas[k], n = acts.filter((a) => a.area === area).length;
+      if (n && !confirm(`¿Quitar el área ${area} y sus ${plural(n, "trabajo")} (con sus fotos)?`)) return;
+      state.b.actividades = acts.filter((a) => a.area !== area); state.b.areas.splice(k, 1); state.sucio = true; render();
+    }
     else if (t.id === "btnPrecargar") precargar();
     else if (t.id === "btnGuardar") guardarBorrador().catch((err) => { ocupado(false); toast(err.message); }).finally(render);
     else if (t.id === "btnWord") generarWord();
     else if (t.id === "btnEmitir") emitir();
     else if (t.dataset.quitar) { const i = Number(t.dataset.quitar); if (!acts[i].fotos.length && !acts[i].texto || confirm("¿Quitar esta actividad y sus fotos?")) { acts.splice(i, 1); state.sucio = true; render(); } }
-    else if (t.dataset.mov) { const [i, d] = t.dataset.mov.split(":").map(Number); [acts[i], acts[i + d]] = [acts[i + d], acts[i]]; state.sucio = true; render(); }
+    else if (t.dataset.mov) { const [i, d] = t.dataset.mov.split(":").map(Number); if (acts[i + d]?.area === acts[i].area) { [acts[i], acts[i + d]] = [acts[i + d], acts[i]]; state.sucio = true; render(); } }
     else if (t.dataset.fquitar) { const [i, j] = t.dataset.fquitar.split(":").map(Number); acts[i].fotos.splice(j, 1); state.sucio = true; render(); }
     else if (t.dataset.fmov) { const [i, j, d] = t.dataset.fmov.split(":").map(Number); const f = acts[i].fotos; [f[j], f[j + d]] = [f[j + d], f[j]]; state.sucio = true; render(); }
   });
+  v.addEventListener("keydown", (e) => { if (e.target.id === "nuevaArea" && e.key === "Enter") { e.preventDefault(); $("btnArea").click(); } });
   v.addEventListener("dragover", (e) => { const z = e.target.closest("[data-drop]"); if (z) { e.preventDefault(); z.classList.add("sobre"); } });
   v.addEventListener("dragleave", (e) => { e.target.closest?.("[data-drop]")?.classList.remove("sobre"); });
   v.addEventListener("drop", (e) => {

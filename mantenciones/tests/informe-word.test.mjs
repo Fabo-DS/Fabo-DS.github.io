@@ -1,7 +1,7 @@
 // Generador del informe en Word (informe-word.js), con la plantilla ficticia de la demostración.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reemplazarTexto, fijarFilasRevision, analizarBase, armarDocumento, marcarActualizarCampos, limpiarMarcadores, textoXml, medidaFoto, reemplazosComunes } from "../informe-word.js";
+import { reemplazarListaAreas, ordenarPorArea, reemplazarTexto, fijarFilasRevision, analizarBase, armarDocumento, marcarActualizarCampos, limpiarMarcadores, textoXml, medidaFoto, reemplazosComunes } from "../informe-word.js";
 import { documento, estilos, piePagina } from "../plantilla-demo.js";
 
 const parrafos = (xml) => (xml.match(/<w:p(?:\s[^>]*)?>(?:(?!<w:p[\s>])[\s\S])*?<\/w:p>/g) || []).map(textoXml);
@@ -45,6 +45,8 @@ test("armarDocumento: portada, introducción, actividades nuevas, índices y FIN
   assert.equal((r.xml.match(/<w:tbl>/g) || []).length, (r.xml.match(/<\/w:tbl>/g) || []).length);
   assert.match(r.xml, /<w:tblGrid><w:gridCol w:w="5000"\/><w:gridCol w:w="5000"\/><\/w:tblGrid>/, "dos fotos por fila van en una tabla");
   assert.ok(t.includes("30/06/2025") && t.includes("X.Y") && t.includes("C.D"), "fila de revisión: fecha y preparado por cambian, lo vacío queda");
+  const iA = t.findIndex((x) => /siguientes áreas:$/.test(x));
+  assert.deepEqual(t.slice(iA + 1, iA + 4), ["CHANCADO", "FILTROS", "Anexado también se exponen oportunidades de mejora."], "la introducción lista las áreas del mes");
 });
 
 test("armarDocumento: sin el título de actividades, avisa", () => {
@@ -69,4 +71,14 @@ test("settings, marcadores y medidas de fotos", () => {
   assert.equal(medidaFoto({ ancho: 1600, alto: 900 }, 2)[0], 8 * 360000, "dos por fila: 8 cm");
   const [vx, vy] = medidaFoto({ ancho: 600, alto: 1200 }, 1);
   assert.equal(vy, 11 * 360000); assert.equal(vx, 5.5 * 360000);
+});
+
+test("áreas: orden de las actividades y lista de la introducción", () => {
+  const acts = [{ area: "B", titulo: "1" }, { area: "A", titulo: "2" }, { area: "B", titulo: "3" }, { area: "C", titulo: "4" }];
+  assert.deepEqual(ordenarPorArea(acts, ["A", "B"]).map((a) => a.titulo), ["2", "1", "3", "4"]);
+  const xml = `<w:p><w:r><w:t>Se contemplan las siguientes áreas:</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Vieja 1</w:t></w:r></w:p><w:p><w:r><w:t>Vieja 2</w:t></w:r></w:p><w:p><w:r><w:t>${"Párrafo largo ".repeat(8)}</w:t></w:r></w:p>`;
+  const x = reemplazarListaAreas(xml, ["Tranque & DLC", "A220"]);
+  assert.deepEqual(parrafos(x).slice(0, 3), ["Se contemplan las siguientes áreas:", "Tranque & DLC", "A220"]);
+  assert.ok(!x.includes("Vieja") && x.includes("Párrafo largo") && x.includes(`<w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">A220`));
+  assert.equal(reemplazarListaAreas(xml, []), xml);
 });
