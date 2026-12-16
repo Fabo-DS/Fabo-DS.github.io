@@ -583,6 +583,11 @@ function wire() {
   $("dlgPdf").addEventListener("close", () => { $("pdfBody").innerHTML = ""; });
   $("btnNuevo").addEventListener("click", () => abrirRegistro());
   $("btnSubir").addEventListener("click", abrirSubir);
+  // Crear informe: otra página (muchas fotos); conserva el modo demo y el contrato elegido.
+  $("btnCrearInforme").addEventListener("click", (e) => {
+    const q = new URLSearchParams(location.search); if (state.contrato) q.set("contrato", state.contrato);
+    e.currentTarget.href = `informe.html${q.toString() ? `?${q}` : ""}`;
+  });
   $("btnImportar").addEventListener("click", abrirImportar);
   $("formRegistro").addEventListener("submit", guardarRegistro);
   $("btnQuitarRegistro").addEventListener("click", quitarRegistro);

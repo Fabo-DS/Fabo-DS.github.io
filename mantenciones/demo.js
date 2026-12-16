@@ -2,7 +2,8 @@
 export function datosDemo() {
   const contratos = [
     { id: "c1", sitio: "/sites/Mantenciones", codigo: "CNT-DEMO-001", cliente: "Minera Demo", servicio: "Servicio de mantención mensual sistemas de control Siemens",
-      planta: "Planta Norte · Chancado · Filtros", notas: "" },
+      planta: "Planta Norte · Chancado · Filtros", notas: "",
+      plantilla: { driveId: "demo", itemId: "plantilla-demo", nombre: "100_INFMAN_003 REV.1 (plantilla demo).docx" } },
     { id: "c2", sitio: "/sites/Mantenciones", codigo: "CNT-DEMO-002", cliente: "Cementos del Valle (demo)", servicio: "Asistencia técnica PLC y SCADA",
       planta: "Planta Molienda", notas: "" },
   ];

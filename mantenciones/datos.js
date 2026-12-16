@@ -76,7 +76,7 @@ export const siguientePeriodo = (p) => {
 };
 
 // ---------- contratos ----------
-export const contratoVacio = () => ({ id: "", sitio: "", codigo: "", cliente: "", servicio: "", planta: "", notas: "" });
+export const contratoVacio = () => ({ id: "", sitio: "", codigo: "", cliente: "", servicio: "", planta: "", notas: "", plantilla: null });
 export function validarContrato(c, todos = []) {
   const codigo = String(c.codigo || "").trim().toUpperCase();
   if (!codigo) throw new Error("Falta el código del contrato (ej. CNT-123).");
@@ -186,10 +186,10 @@ export const COLS_CONTRATOS = ["Cliente", "Servicio", "Planta", { name: "Datos",
 export const contratoDeItem = (it, sitio = "") => {
   const f = it.fields || {}, d = parse(f.Datos, {});
   return { id: it.id, sitio, codigo: String(f.Title || "").toUpperCase(), cliente: f.Cliente || "", servicio: f.Servicio || "", planta: f.Planta || "",
-    notas: d.notas || "" };
+    notas: d.notas || "", plantilla: d.plantilla || null };
 };
 export const contratoACampos = (c) => ({ Title: c.codigo, Cliente: c.cliente || "", Servicio: (c.servicio || "").slice(0, 255), Planta: (c.planta || "").slice(0, 255),
-  Datos: JSON.stringify({ notas: c.notas || "" }) });
+  Datos: JSON.stringify({ notas: c.notas || "", plantilla: c.plantilla || null }) });
 
 export const COLS_BITACORA = ["Contrato", "Periodo", "Informe", { name: "PalabrasClave", multi: true }, "Areas", { name: "Datos", multi: true }];
 export const registroDeItem = (it, sitio = "") => {
@@ -261,22 +261,22 @@ export class MantencionesStore {
   }
   quitarRegistro(r) { return this._s(r.sitio).bitacora.remove(r.id); }
   quitarContrato(c) { return this._s(c.sitio).contratos.remove(c.id); }
-  // Sube el PDF a "<carpeta>/<contrato>/<nombre>" de la biblioteca del sitio (reemplaza si ya existe uno con ese nombre).
-  async subirInforme(sitio, contrato, file, nombre = file.name, onProgress = () => {}) {
+  // Sube un archivo a "<carpeta>/<contrato>/<ruta>" de la biblioteca del sitio (reemplaza si ya existe).
+  async subirArchivo(sitio, contrato, ruta, file, onProgress = () => {}) {
     const s = this._s(sitio), siteId = await s.contratos.site();
     const drive = await this.graph(`/sites/${siteId}/drive?$select=id`);
-    const ruta = rutaGraph(`${this.cfg.carpeta}/${nombreArchivo(contrato)}/${nombreArchivo(nombre)}`);
-    const base = `/drives/${drive.id}/root:/${ruta}:`;
+    const rel = rutaGraph([this.cfg.carpeta, nombreArchivo(contrato), ...String(ruta).split("/").map(nombreArchivo)].join("/"));
+    const base = `/drives/${drive.id}/root:/${rel}:`;
     let it;
     if (file.size <= SIMPLE_MAX) {
-      it = await this.graph(`${base}/content?@microsoft.graph.conflictBehavior=replace`, { method: "PUT", headers: { "Content-Type": "application/pdf" }, body: file });
+      it = await this.graph(`${base}/content?@microsoft.graph.conflictBehavior=replace`, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
     } else {
       const ses = await this.graph(`${base}/createUploadSession`, { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
       for (let i = 0; i < file.size; i += TROZO) {
         const fin = Math.min(i + TROZO, file.size);
         const res = await fetch(ses.uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes ${i}-${fin - 1}/${file.size}` }, body: file.slice(i, fin) });
-        if (!res.ok) throw new Error(`No se pudo subir ${file.name} (HTTP ${res.status}).`);
+        if (!res.ok) throw new Error(`No se pudo subir ${file.name || ruta} (HTTP ${res.status}).`);
         if (fin === file.size) it = await res.json();
         onProgress(fin / file.size);
       }
@@ -284,12 +284,26 @@ export class MantencionesStore {
     onProgress(1);
     return { driveId: it.parentReference?.driveId || drive.id, itemId: it.id, nombre: it.name, webUrl: it.webUrl || "", tamano: it.size || file.size };
   }
+  // Sube el PDF a "<carpeta>/<contrato>/<nombre>".
+  subirInforme(sitio, contrato, file, nombre = file.name, onProgress = () => {}) { return this.subirArchivo(sitio, contrato, nombre, file, onProgress); }
+  // Contenido de un archivo por su ruta dentro de la carpeta del contrato, o null si no existe.
+  async leerRuta(sitio, contrato, ruta) {
+    const s = this._s(sitio), siteId = await s.contratos.site();
+    const rel = rutaGraph([this.cfg.carpeta, nombreArchivo(contrato), ...String(ruta).split("/").map(nombreArchivo)].join("/"));
+    try { return await this.blob(`/sites/${siteId}/drive/root:/${rel}:/content`); }
+    catch (e) { if (e.status === 404 || /404/.test(e.message)) return null; throw e; }
+  }
+  // Word guardado en SharePoint → PDF (conversión de Microsoft 365).
+  convertirPdf(archivo) { return this.blob(`/drives/${archivo.driveId}/items/${archivo.itemId}/content?format=pdf`); }
+  archivo(ref) { return this.blob(`/drives/${ref.driveId}/items/${ref.itemId}/content`); }
   pdf(archivo) { return this.blob(`/drives/${archivo.driveId}/items/${archivo.itemId}/content`); }
 }
 
 export class MockMantencionesStore {
-  constructor({ contratos = [], registros = [], pdf = null } = {}, sitios = ["demo"]) {
+  constructor({ contratos = [], registros = [], pdf = null, archivos = {} } = {}, sitios = ["demo"]) {
     this.d = structuredClone({ contratos, registros }); this.sitios = sitios.map((sitio) => ({ sitio })); this._pdf = pdf;
+    this._archivos = new Map(Object.entries(archivos)); // itemId → Blob o () => Promise<Blob>
+    this._rutas = new Map(); // "contrato/ruta" → itemId
     let n = 900; this._id = () => String(++n);
   }
   async estado() { return this.sitios.map((s) => ({ sitio: s.sitio, contratos: "ok", bitacora: "ok", error: "" })); }
@@ -301,6 +315,22 @@ export class MockMantencionesStore {
   async guardarRegistro(r) { return this._put("registros", { ...r, modificado: new Date().toISOString() }); }
   async quitarRegistro(r) { this.d.registros = this.d.registros.filter((x) => x.id !== r.id); }
   async quitarContrato(c) { this.d.contratos = this.d.contratos.filter((x) => x.id !== c.id); }
+  async subirArchivo(sitio, contrato, ruta, file, onProgress = () => {}) {
+    onProgress(1);
+    const itemId = this._id(); this._archivos.set(itemId, file); this._rutas.set(`${contrato}/${ruta}`, itemId);
+    return { driveId: "demo", itemId, nombre: String(ruta).split("/").pop(), webUrl: "", tamano: file.size || 0 };
+  }
+  async leerRuta(sitio, contrato, ruta) { const id = this._rutas.get(`${contrato}/${ruta}`); return id ? this.archivo({ itemId: id }) : null; }
+  async archivo(ref) {
+    const a = this._archivos.get(ref.itemId);
+    if (!a) throw new Error("En la demostración no está ese archivo.");
+    return typeof a === "function" ? a() : a;
+  }
+  // La demostración no convierte Word a PDF: entrega un PDF simple con los títulos (si quien la usa lo pone).
+  async convertirPdf(archivo) {
+    if (this._convertir) return this._convertir(await this.archivo(archivo), archivo);
+    throw new Error("La demostración no convierte Word a PDF.");
+  }
   async subirInforme(sitio, contrato, file, nombre = file.name, onProgress = () => {}) {
     onProgress(1);
     const url = typeof URL !== "undefined" && URL.createObjectURL && typeof Blob !== "undefined" && file instanceof Blob ? URL.createObjectURL(file) : "";

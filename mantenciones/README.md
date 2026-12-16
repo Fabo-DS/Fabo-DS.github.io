@@ -55,3 +55,29 @@ se agrega a `sitios` en `/config/mantenciones.js` (el equipo de Absolute ve todo
 
 Demo: `?demo=1` (administrador), `&como=ana` (ingeniera), `&como=cliente` (invitado, sólo consulta).
 Pruebas: `node --test mantenciones/tests/*.mjs`.
+
+## Crear informe (informe.html)
+
+Arma el informe mensual con fotos y lo emite como PDF en el mes de la bitácora. Sólo para el equipo de Absolute
+(los mismos permisos que para registrar meses). Botón **Crear informe** en la cabecera de Mantenciones.
+
+1. **Plantilla:** una vez por contrato se sube el Word (.docx) de un informe ya emitido (el más completo). Se
+   conservan su portada, logos, encabezado, pie, introducción y "FIN DOCUMENTO"; lo que está bajo
+   "Actividades realizadas" (Título 1) se reemplaza. Queda en `<carpeta>/<contrato>/Plantilla/` y en el contrato.
+   El Word real no va en el repositorio (trae logos y nombres del cliente); la demostración usa
+   `plantilla-demo.js`, con datos inventados.
+2. **Por áreas:** primero las áreas del mes (con el nombre que irá en el informe) y dentro de cada una los títulos
+   de los trabajos realizados (obligatorios; van al índice). Cada trabajo puede llevar un detalle breve y fotos con
+   su pie ("Ilustración N", campo SEQ como lo pone Word), 1 o 2 por fila. Se pueden traer los trabajos del mes desde
+   la bitácora. Las fotos se achican a 1600 px (JPEG) antes de subirlas. En el Word los trabajos quedan agrupados
+   por área ("Se detallan actividades realizadas en área …") y la lista de áreas de la introducción ("Se contemplan
+   las siguientes áreas:") se reemplaza por las del mes.
+3. **Guardar borrador:** `Borradores/<AAAA-MM>.json` y las fotos en `Borradores/<AAAA-MM>/`.
+4. **Generar Word** (`informe-word.js`): cambia N° de informe, documento anterior (N° − 1), período
+   ("ABRIL 2026" → "MAYO 2026", también en la introducción), fecha e iniciales de las filas "Revisión" (portada y
+   pie), escribe las actividades y rehace el índice y la tabla de ilustraciones (marcados para que Word ponga los
+   números de página al abrirlo). Quita las imágenes de la base que ya no se usan. Se descarga y queda en
+   `<contrato>/<N°>.docx`.
+5. **Emitir PDF:** Microsoft 365 convierte el Word guardado (`/content?format=pdf`), se sube `<N°>.pdf` y el mes de
+   la bitácora queda con el PDF, los títulos como temas, las palabras clave sugeridas y (si no tenía) los trabajos.
+   Si alguien ajustó el Word en SharePoint antes, se convierte esa versión.

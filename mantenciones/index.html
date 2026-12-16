@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#0f4c81">
   <title>Mantenciones · Absolute</title>
   <!-- Mismos estilos base que Cotizaciones y las carteras, más los propios de esta app -->
-  <link rel="stylesheet" href="/cotizaciones/styles.css?v=5">
-  <link rel="stylesheet" href="/clientes/styles.css?v=4">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="/cotizaciones/styles.css?v=6">
+  <link rel="stylesheet" href="/clientes/styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=6">
   <script src="/config/tema.js"></script>
   <script src="/compartido/iconos.js"></script>
   <script src="/compartido/app-nativa.js"></script>
@@ -41,6 +41,7 @@
       </div>
       <div class="head-acts" id="headActs" hidden>
         <button id="btnImportar" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-file-sheet"/></svg> Importar bitácora</button>
+        <a id="btnCrearInforme" class="btn" href="informe.html"><svg class="ic" aria-hidden="true"><use href="#ic-camera"/></svg> Crear informe</a>
         <button id="btnSubir" class="btn" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg> Subir informes</button>
         <button id="btnNuevo" class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Registrar mes</button>
       </div>
@@ -118,6 +119,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
-  <script type="module" src="app.js?v=4"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>
