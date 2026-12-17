@@ -144,11 +144,21 @@ function fichaContrato(codigo) {
       <div><dt>Desde</dt><dd>${esc(r.desde ? etiquetaPeriodo(r.desde) : "—")}</dd></div>
     </dl></section>`;
 }
-// Temas plegados por mes (se recuerdan en este navegador).
+// Secciones plegadas por mes (se recuerdan en este navegador).
 const CLAVE_PLEGADOS = "mantenciones.temasPlegados";
 const plegados = new Set((() => { try { return JSON.parse(localStorage.getItem(CLAVE_PLEGADOS) || "[]"); } catch { return []; } })());
 function guardarPlegados() { try { localStorage.setItem(CLAVE_PLEGADOS, JSON.stringify([...plegados])); } catch { /* sin almacenamiento */ } }
 
+// Temas: la clave es el id del mes; trabajos: "t:" + id.
+const claveTrabajos = (id) => `t:${id}`;
+const clavesPlegables = (r) => [r.temas?.length && r.id, r.trabajos?.length && claveTrabajos(r.id)].filter(Boolean);
+// Sección plegable de un mes. Al buscar, si coincide algo dentro se muestra aunque esté plegada.
+function seccionPlegable(clave, titulo, que, n, coincide, cuerpo, clase, icono = "") {
+  const abierto = !plegados.has(clave) || coincide;
+  return `<div class="${clase}${abierto ? "" : " plegado"}"><button type="button" class="temas-t temas-btn" data-plegar-sec="${esc(clave)}" aria-expanded="${abierto}"
+    title="${abierto ? "Plegar" : "Desplegar"} ${que} de este mes">${ic(abierto ? "chevron-down" : "chevron-right")}${icono} ${titulo} <span class="muted">${n}</span></button>
+    ${abierto ? cuerpo : ""}</div>`;
+}
 function tarjetaMes({ registro: r, trabajos: tm, palabras: pm, temas: tem = [] }) {
   const q = state.q, buscando = !!q.trim();
   const pal = (r.palabras || []).map((p, i) => `<span class="chip${buscando && pm.includes(i) ? " hit" : ""}">${resaltar(p, q)}</span>`).join("");
@@ -167,14 +177,8 @@ function tarjetaMes({ registro: r, trabajos: tm, palabras: pm, temas: tem = [] }
       </div>
     </header>
     ${pal ? `<div class="chips pal">${pal}</div>` : ""}
-    ${temas ? (() => {
-      // Al buscar, si coincide algún tema se muestra aunque esté plegado.
-      const abierto = !plegados.has(r.id) || (buscando && tem.length > 0);
-      return `<div class="temas${abierto ? "" : " plegado"}"><button type="button" class="temas-t temas-btn" data-temas="${esc(r.id)}" aria-expanded="${abierto}"
-        title="${abierto ? "Plegar" : "Desplegar"} los temas de este mes">${ic(abierto ? "chevron-down" : "chevron-right")} Temas del informe <span class="muted">${(r.temas || []).length}</span></button>
-        ${abierto ? `<ul>${temas}</ul>` : ""}</div>`;
-    })() : ""}
-    ${trab ? `${temas ? '<p class="temas-t">Trabajos realizados</p>' : ""}<ol class="trabajos">${trab}</ol>` : ""}
+    ${temas ? seccionPlegable(r.id, "Temas del informe", "los temas", r.temas.length, buscando && tem.length > 0, `<ul>${temas}</ul>`, "temas", ic("file-text")) : ""}
+    ${trab ? seccionPlegable(claveTrabajos(r.id), "Trabajos realizados", "los trabajos", r.trabajos.length, buscando && tm.length > 0, `<ol class="trabajos">${trab}</ol>`, "trabajos-sec") : ""}
     ${enl ? `<div class="enlaces">${enl}</div>` : ""}
   </article>`;
 }
@@ -189,13 +193,13 @@ function vistaBitacora() {
     return sep + tarjetaMes(x);
   }).join("");
   const filtrando = state.q.trim() || state.anio || state.area;
-  const conTemas = res.filter((x) => x.registro.temas?.length), todosPlegados = conTemas.length > 0 && conTemas.every((x) => plegados.has(x.registro.id));
+  const claves = res.flatMap((x) => clavesPlegables(x.registro)), todosPlegados = claves.length > 0 && claves.every((k) => plegados.has(k));
   return `${tabs("bitacora")}
     ${uno ? fichaContrato(uno) : ""}
     ${filtros()}
     <p class="conteo muted">${filtrando ? `${plural(res.length, "mes", "meses")} de ${total} coinciden${res.length ? "" : "."}` : `${plural(total, "mes", "meses")} registrados`}
       ${filtrando ? ` · <button type="button" class="linkish" id="btnLimpiar">Limpiar búsqueda</button>` : ""}
-      ${conTemas.length ? ` · <button type="button" class="linkish" id="btnTemasTodos" data-plegar="${todosPlegados ? "" : "1"}">${todosPlegados ? "Desplegar" : "Plegar"} todos los temas</button>` : ""}</p>
+      ${claves.length ? ` · <button type="button" class="linkish" id="btnTemasTodos" data-plegar="${todosPlegados ? "" : "1"}" title="Temas del informe y trabajos realizados de todos los meses">${todosPlegados ? "Desplegar" : "Plegar"} temas y trabajos</button>` : ""}</p>
     <div class="meses">${cards || `<p class="empty">${total ? "Ningún mes coincide con la búsqueda. Prueba con otra palabra o quita los filtros." : state.perm.editar ? "Aún no hay meses registrados: importa la bitácora en Excel o registra el primer mes." : "Aún no hay meses publicados."}</p>`}</div>`;
 }
 
@@ -642,15 +646,15 @@ function wire() {
   });
   $("view").addEventListener("click", (e) => {
     const reg = (id) => state.registros.find((r) => r.id === id);
-    const b = e.target.closest("[data-pdf],[data-bajar],[data-editar],[data-contrato],[data-ir],[data-area],[data-temas],#btnTemasTodos,#btnNuevoContrato,#btnLimpiar");
+    const b = e.target.closest("[data-pdf],[data-bajar],[data-editar],[data-contrato],[data-ir],[data-area],[data-plegar-sec],#btnTemasTodos,#btnNuevoContrato,#btnLimpiar");
     if (!b) return;
-    if (b.dataset.temas) {
-      const id = b.dataset.temas; if (plegados.has(id)) plegados.delete(id); else plegados.add(id);
-      guardarPlegados(); render(); document.querySelector(`[data-temas="${CSS.escape(id)}"]`)?.focus(); return;
+    if (b.dataset.plegarSec) {
+      const k = b.dataset.plegarSec; if (plegados.has(k)) plegados.delete(k); else plegados.add(k);
+      guardarPlegados(); render(); document.querySelector(`[data-plegar-sec="${CSS.escape(k)}"]`)?.focus(); return;
     }
     if (b.id === "btnTemasTodos") {
       const plegar = !!b.dataset.plegar;
-      for (const x of buscarRegistros(state.registros, state, state.contratos)) if (x.registro.temas?.length) { if (plegar) plegados.add(x.registro.id); else plegados.delete(x.registro.id); }
+      for (const x of buscarRegistros(state.registros, state, state.contratos)) for (const k of clavesPlegables(x.registro)) { if (plegar) plegados.add(k); else plegados.delete(k); }
       guardarPlegados(); render(); $("btnTemasTodos")?.focus(); return;
     }
     if (b.dataset.ir) { const r = reg(b.dataset.ir); Object.assign(state, { q: "", anio: r.periodo.slice(0, 4), irA: r.id }); location.hash = "#/"; return; }
