@@ -1,7 +1,7 @@
 // Generador del informe en Word (informe-word.js), con la plantilla ficticia de la demostración.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aplicarRevisiones, revisionDe, siguienteRevision, reemplazarListaAreas, ordenarPorArea, reemplazarTexto, fijarFilasRevision, analizarBase, armarDocumento, marcarActualizarCampos, limpiarMarcadores, textoXml, medidaFoto, reemplazosComunes } from "../informe-word.js";
+import { aplicarRevisiones, revisionDe, siguienteRevision, reemplazarListaAreas, ordenarPorArea, reemplazarTexto, fijarFilasRevision, analizarBase, armarDocumento, marcarActualizarCampos, limpiarMarcadores, textoXml, medidaFoto, reemplazosComunes, formatoBase, estilosBase } from "../informe-word.js";
 import { documento, estilos, piePagina } from "../plantilla-demo.js";
 
 const parrafos = (xml) => (xml.match(/<w:p(?:\s[^>]*)?>(?:(?!<w:p[\s>])[\s\S])*?<\/w:p>/g) || []).map(textoXml);
@@ -97,4 +97,26 @@ test("revisiones: REV.2 en el N°, tabla de la portada con historial y pie con l
   const pie = parrafos(reemplazosComunes(piePagina(), datos, base));
   assert.ok(pie.includes("05/05/2025") && pie.includes("2") && !pie.includes("30/04/2025"));
   assert.equal(aplicarRevisiones("<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Hola</w:t></w:r></w:p></w:tc></w:tr></w:tbl>", [{ fecha: "x" }]).includes("x"), false);
+});
+
+test("formato: las actividades nuevas copian letra, tamaño y color de las de la plantilla", () => {
+  const rT = `<w:rFonts w:ascii="Verdana" w:hAnsi="Verdana"/><w:color w:val="1F3864"/><w:sz w:val="28"/>`;
+  const rX = `<w:rFonts w:ascii="Verdana" w:hAnsi="Verdana"/><w:sz w:val="18"/>`;
+  const rP = `<w:i/><w:color w:val="C00000"/><w:sz w:val="16"/>`;
+  const base = documento().replace(/(<w:p>(?:(?!<w:p[\s>])[\s\S])*?<\/w:p>)/g, (p) => {
+    if (/w:pStyle w:val="Titulo2"/.test(p)) return p.replace(/<w:r>/g, `<w:r><w:rPr>${rT}</w:rPr>`);
+    if (/w:pStyle w:val="Descripcion"/.test(p)) return p.replace(/<w:r>(?=<w:t)/g, `<w:r><w:rPr>${rP}</w:rPr>`);
+    return p;
+  });
+  // Un párrafo de texto con formato puesto a mano y uno dentro de una tabla (no cuenta).
+  const conTexto = base.replace(/(<w:p><w:pPr><w:pStyle w:val="Titulo2"\/>[\s\S]*?<\/w:p>)/,
+    `$1<w:p><w:pPr><w:spacing w:after="80"/></w:pPr><w:r><w:rPr>${rX}</w:rPr><w:t>${"Texto largo de la plantilla con su formato propio. ".repeat(8)}</w:t></w:r></w:p>`
+    + `<w:tbl><w:tr><w:tc><w:p><w:r><w:rPr><w:sz w:val="12"/></w:rPr><w:t>celda</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`);
+  const f = formatoBase(conTexto, estilosBase(estilos()));
+  assert.equal(f.h2.rpr, rT); assert.equal(f.texto.rpr, rX); assert.equal(f.pie.rpr, rP);
+  const { xml } = armarDocumento(conTexto, estilos(), { numero: "100_INFMAN_006 REV.1", periodo: "2025-06",
+    actividades: [{ area: "CHANCADO", titulo: "Título nuevo", texto: "Detalle nuevo", fotos: [{ rid: "r1", ancho: 800, alto: 600, pie: "Pie nuevo" }] }] });
+  assert.ok(xml.includes(`<w:rPr>${rT}</w:rPr><w:t xml:space="preserve">Título nuevo</w:t>`));
+  assert.match(xml, new RegExp(`<w:pPr><w:spacing w:after="80"/><w:jc w:val="both"/></w:pPr><w:r><w:rPr>${rX.replace(/[/]/g, "\\/")}</w:rPr><w:t xml:space="preserve">Detalle nuevo`));
+  assert.ok(xml.includes(`<w:rPr>${rP}</w:rPr><w:t xml:space="preserve"> Pie nuevo</w:t>`));
 });
