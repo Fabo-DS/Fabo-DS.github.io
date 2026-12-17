@@ -4,12 +4,13 @@ export function datosDemo() {
     { id: "c1", sitio: "/sites/Mantenciones", codigo: "CNT-DEMO-001", cliente: "Minera Demo", servicio: "Servicio de mantención mensual sistemas de control Siemens",
       planta: "Planta Norte · Chancado · Filtros", notas: "",
       plantilla: { driveId: "demo", itemId: "plantilla-demo", nombre: "100_INFMAN_003 REV.1 (plantilla demo).docx" } },
-    { id: "c2", sitio: "/sites/Mantenciones", codigo: "CNT-DEMO-002", cliente: "Cementos del Valle (demo)", servicio: "Asistencia técnica PLC y SCADA",
+    // Otro cliente, en su propio sitio (así se prueba la ventana para elegir cliente).
+    { id: "c2", sitio: "/sites/MantencionesDemo2", codigo: "CNT-DEMO-002", cliente: "Cementos del Valle (demo)", servicio: "Asistencia técnica PLC y SCADA",
       planta: "Planta Molienda", notas: "" },
   ];
   const t = (area, descripcion) => ({ area, descripcion });
   const r = (id, contrato, periodo, n, palabras, trabajos, conPdf = true, enlaces = [], temas = []) => ({
-    id, temas, sitio: "/sites/Mantenciones", contrato, periodo, informe: n ? `${contrato === "CNT-DEMO-001" ? "100" : "200"}_INFMAN_${String(n).padStart(3, "0")} REV.1` : "",
+    id, temas, sitio: contrato === "CNT-DEMO-002" ? "/sites/MantencionesDemo2" : "/sites/Mantenciones", contrato, periodo, informe: n ? `${contrato === "CNT-DEMO-001" ? "100" : "200"}_INFMAN_${String(n).padStart(3, "0")} REV.1` : "",
     palabras, trabajos, enlaces, archivo: conPdf && n ? { driveId: "demo", itemId: `pdf-${id}`, nombre: `INFMAN_${n}.pdf`, webUrl: "", tamano: 1800000 } : null,
     modificado: `${periodo}-20T12:00:00Z`, modificadoPor: "Equipo Absolute",
   });

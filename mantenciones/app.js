@@ -30,6 +30,7 @@ const mb = (n) => (n ? `${(n / 1048576).toLocaleString("es-CL", { maximumFractio
 // Página de creación de informes de un mes (conserva el modo demo).
 function urlInforme(r) {
   const q = new URLSearchParams(location.search);
+  if (state.sitio) q.set("sitio", state.sitio);
   if (r?.contrato) q.set("contrato", r.contrato);
   if (r?.periodo) q.set("periodo", r.periodo);
   return `informe.html${q.toString() ? `?${q}` : ""}`;
@@ -37,9 +38,19 @@ function urlInforme(r) {
 const mesActual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
 const state = {
-  store: null, me: null, perm: permisosMantenciones(null), estado: [], contratos: [], registros: [],
+  store: null, me: null, perm: permisosMantenciones(null), estado: [],
   q: "", contrato: "", anio: "", area: "",
+  // Cliente elegido (un sitio de mantención por cliente). Las vistas sólo muestran lo de ese sitio.
+  sitio: "", todos: { contratos: [], registros: [] },
 };
+// state.contratos y state.registros son los del sitio elegido; al asignarlos se actualiza la lista completa.
+const sitioDe = (x) => x.sitio || state.todos.contratos.find((c) => c.codigo === x.contrato)?.sitio || "";
+for (const k of ["contratos", "registros"]) {
+  Object.defineProperty(state, k, {
+    get() { return state.sitio ? state.todos[k].filter((x) => sitioDe(x) === state.sitio) : state.todos[k]; },
+    set(v) { state.todos[k] = state.sitio ? state.todos[k].filter((x) => sitioDe(x) !== state.sitio).concat(v) : v; },
+  });
+}
 
 function toast(msg) {
   const t = $("toast"); t.textContent = msg; t.hidden = false;
@@ -81,6 +92,11 @@ function render() {
   const vista = ruta(), v = $("view");
   $("headActs").hidden = !state.perm.editar || !sitiosOk().length;
   if (!sitiosOk().length) { v.innerHTML = vistaSinContratos(); return; }
+  if (sitiosOk().length > 1 && !state.sitio) {
+    $("headActs").hidden = true;
+    v.innerHTML = `<div class="empty"><p>Elige el cliente cuyas mantenciones quieres ver.</p><p><button class="btn primary" type="button" id="btnElegirSitio">Elegir cliente</button></p></div>`;
+    return;
+  }
   v.innerHTML = vista === "informes" ? vistaInformes() : vista === "historial" ? vistaHistorial() : vista === "contratos" ? vistaContratos() : vistaBitacora();
   // Desde el historial: lleva al mes elegido en la bitácora y lo marca un momento.
   if (state.irA && vista === "bitacora") {
@@ -128,6 +144,11 @@ function fichaContrato(codigo) {
       <div><dt>Desde</dt><dd>${esc(r.desde ? etiquetaPeriodo(r.desde) : "—")}</dd></div>
     </dl></section>`;
 }
+// Temas plegados por mes (se recuerdan en este navegador).
+const CLAVE_PLEGADOS = "mantenciones.temasPlegados";
+const plegados = new Set((() => { try { return JSON.parse(localStorage.getItem(CLAVE_PLEGADOS) || "[]"); } catch { return []; } })());
+function guardarPlegados() { try { localStorage.setItem(CLAVE_PLEGADOS, JSON.stringify([...plegados])); } catch { /* sin almacenamiento */ } }
+
 function tarjetaMes({ registro: r, trabajos: tm, palabras: pm, temas: tem = [] }) {
   const q = state.q, buscando = !!q.trim();
   const pal = (r.palabras || []).map((p, i) => `<span class="chip${buscando && pm.includes(i) ? " hit" : ""}">${resaltar(p, q)}</span>`).join("");
@@ -146,7 +167,13 @@ function tarjetaMes({ registro: r, trabajos: tm, palabras: pm, temas: tem = [] }
       </div>
     </header>
     ${pal ? `<div class="chips pal">${pal}</div>` : ""}
-    ${temas ? `<div class="temas"><p class="temas-t">${ic("file-text")} Temas del informe</p><ul>${temas}</ul></div>` : ""}
+    ${temas ? (() => {
+      // Al buscar, si coincide algún tema se muestra aunque esté plegado.
+      const abierto = !plegados.has(r.id) || (buscando && tem.length > 0);
+      return `<div class="temas${abierto ? "" : " plegado"}"><button type="button" class="temas-t temas-btn" data-temas="${esc(r.id)}" aria-expanded="${abierto}"
+        title="${abierto ? "Plegar" : "Desplegar"} los temas de este mes">${ic(abierto ? "chevron-down" : "chevron-right")} Temas del informe <span class="muted">${(r.temas || []).length}</span></button>
+        ${abierto ? `<ul>${temas}</ul>` : ""}</div>`;
+    })() : ""}
     ${trab ? `${temas ? '<p class="temas-t">Trabajos realizados</p>' : ""}<ol class="trabajos">${trab}</ol>` : ""}
     ${enl ? `<div class="enlaces">${enl}</div>` : ""}
   </article>`;
@@ -162,11 +189,13 @@ function vistaBitacora() {
     return sep + tarjetaMes(x);
   }).join("");
   const filtrando = state.q.trim() || state.anio || state.area;
+  const conTemas = res.filter((x) => x.registro.temas?.length), todosPlegados = conTemas.length > 0 && conTemas.every((x) => plegados.has(x.registro.id));
   return `${tabs("bitacora")}
     ${uno ? fichaContrato(uno) : ""}
     ${filtros()}
     <p class="conteo muted">${filtrando ? `${plural(res.length, "mes", "meses")} de ${total} coinciden${res.length ? "" : "."}` : `${plural(total, "mes", "meses")} registrados`}
-      ${filtrando ? ` · <button type="button" class="linkish" id="btnLimpiar">Limpiar búsqueda</button>` : ""}</p>
+      ${filtrando ? ` · <button type="button" class="linkish" id="btnLimpiar">Limpiar búsqueda</button>` : ""}
+      ${conTemas.length ? ` · <button type="button" class="linkish" id="btnTemasTodos" data-plegar="${todosPlegados ? "" : "1"}">${todosPlegados ? "Desplegar" : "Plegar"} todos los temas</button>` : ""}</p>
     <div class="meses">${cards || `<p class="empty">${total ? "Ningún mes coincide con la búsqueda. Prueba con otra palabra o quita los filtros." : state.perm.editar ? "Aún no hay meses registrados: importa la bitácora en Excel o registra el primer mes." : "Aún no hay meses publicados."}</p>`}</div>`;
 }
 
@@ -391,15 +420,14 @@ function agregarPalabra(p) {
 let editContrato = null, alGuardarContrato = null;
 function abrirContrato(c = null, sugerido = {}, alGuardar = null) {
   alGuardarContrato = alGuardar;
-  editContrato = { ...contratoVacio(), sitio: sitiosOk()[0]?.sitio || cfg.sitios[0], ...sugerido, ...(c || {}) };
+  editContrato = { ...contratoVacio(), sitio: state.sitio || sitiosOk()[0]?.sitio || cfg.sitios[0], ...sugerido, ...(c || {}) };
   $("dlgContratoT").textContent = c ? `Editar ${c.codigo}` : "Nuevo contrato";
   $("contratoBody").innerHTML = `
     <label>Código del contrato<input name="codigo" required value="${esc(editContrato.codigo)}" placeholder="CNT-SPC-0000" ${c ? "readonly" : ""}></label>
     <label>Cliente<input name="cliente" required value="${esc(editContrato.cliente)}"></label>
     <label>Servicio<input name="servicio" value="${esc(editContrato.servicio)}" placeholder="Servicio de mantención mensual sistemas de control"></label>
     <label>Planta o áreas<input name="planta" value="${esc(editContrato.planta)}" placeholder="Planta · área · equipos"></label>
-    ${cfg.sitios.length > 1 && !c ? `<label>Sitio de SharePoint<select name="sitio">${opciones(sitiosOk().map((s) => s.sitio), editContrato.sitio)}</select></label>
-      <p class="note">Cada cliente en su sitio: los invitados de un sitio no ven los contratos de otro.</p>` : ""}
+    ${cfg.sitios.length > 1 && !c ? `<p class="note">Se guarda en el sitio <b>${esc(editContrato.sitio)}</b> (${esc(nombreSitio(editContrato.sitio))}). Cada cliente en su sitio: los invitados de un sitio no ven los contratos de otro. Para otro cliente, usa «Cambiar cliente».</p>` : ""}
     <label>Notas internas<textarea name="notas" rows="2">${esc(editContrato.notas)}</textarea></label>
     <p class="note">Los clientes con acceso al sitio ven el cliente, el servicio y la planta. Las notas también se guardan en ese sitio: no pongas montos.</p>
     <p id="contratoMsg" class="note" role="status"></p>`;
@@ -596,6 +624,7 @@ function wire() {
   // Crear informe: otra página (muchas fotos); conserva el modo demo y el contrato elegido.
   $("btnCrearInforme").addEventListener("click", (e) => {
     const q = new URLSearchParams(location.search); if (state.contrato) q.set("contrato", state.contrato);
+    if (state.sitio) q.set("sitio", state.sitio);
     e.currentTarget.href = `informe.html${q.toString() ? `?${q}` : ""}`;
   });
   $("btnImportar").addEventListener("click", abrirImportar);
@@ -613,8 +642,17 @@ function wire() {
   });
   $("view").addEventListener("click", (e) => {
     const reg = (id) => state.registros.find((r) => r.id === id);
-    const b = e.target.closest("[data-pdf],[data-bajar],[data-editar],[data-contrato],[data-ir],[data-area],#btnNuevoContrato,#btnLimpiar");
+    const b = e.target.closest("[data-pdf],[data-bajar],[data-editar],[data-contrato],[data-ir],[data-area],[data-temas],#btnTemasTodos,#btnNuevoContrato,#btnLimpiar");
     if (!b) return;
+    if (b.dataset.temas) {
+      const id = b.dataset.temas; if (plegados.has(id)) plegados.delete(id); else plegados.add(id);
+      guardarPlegados(); render(); document.querySelector(`[data-temas="${CSS.escape(id)}"]`)?.focus(); return;
+    }
+    if (b.id === "btnTemasTodos") {
+      const plegar = !!b.dataset.plegar;
+      for (const x of buscarRegistros(state.registros, state, state.contratos)) if (x.registro.temas?.length) { if (plegar) plegados.add(x.registro.id); else plegados.delete(x.registro.id); }
+      guardarPlegados(); render(); $("btnTemasTodos")?.focus(); return;
+    }
     if (b.dataset.ir) { const r = reg(b.dataset.ir); Object.assign(state, { q: "", anio: r.periodo.slice(0, 4), irA: r.id }); location.hash = "#/"; return; }
     if (b.dataset.area) { state.area = state.area === b.dataset.area ? "" : b.dataset.area; render(); return; }
     if (b.dataset.pdf) verPdf(reg(b.dataset.pdf));
@@ -679,6 +717,11 @@ function wire() {
     abrirContrato(null, { codigo: enc.contrato, cliente: enc.cliente, servicio: enc.servicio, planta: enc.planta },
       async (c) => { imp.contrato = c.codigo; await planear(); pintarImportar(); });
   });
+  $("btnCambiarSitio").addEventListener("click", abrirSitio);
+  $("view").addEventListener("click", (e) => { if (e.target.closest("#btnElegirSitio")) abrirSitio(); });
+  $("sitiosLista").addEventListener("click", (e) => { const b = e.target.closest("[data-sitio]"); if (b) elegirSitio(b.dataset.sitio); });
+  // Sin cliente elegido no se puede cerrar con Esc: hay que elegir uno.
+  $("dlgSitio").addEventListener("cancel", (e) => { if (!state.sitio) e.preventDefault(); });
   $("setup").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-setup]"); if (!b) return;
     b.disabled = true;
@@ -690,11 +733,49 @@ function wire() {
 async function cargar() {
   state.estado = await state.store.estado();
   renderSetup();
-  try { [state.contratos, state.registros] = await Promise.all([state.store.contratos(), state.store.registros()]); }
+  try { [state.todos.contratos, state.todos.registros] = await Promise.all([state.store.contratos(), state.store.registros()]); }
   catch (e) { banner("No se pudo leer la bitácora: " + e.message, true); }
+  // Cliente: el de la URL o el último elegido en esta sesión; si hay más de uno y ninguno elegido, se pregunta.
+  const ok = sitiosOk().map((s) => s.sitio), guardado = P.get("sitio") || sessionStorage.getItem(CLAVE_SITIO) || "";
+  if (!ok.includes(state.sitio)) state.sitio = ok.length === 1 ? ok[0] : ok.includes(guardado) ? guardado : "";
+  pintarCliente();
   const cods = codigos();
   if (state.contrato && !cods.includes(state.contrato)) state.contrato = "";
   render();
+  if (ok.length > 1 && !state.sitio) abrirSitio();
+}
+
+// ---------- elegir cliente (sitio) ----------
+const CLAVE_SITIO = "mantenciones.sitio";
+// Nombre para mostrar: los clientes de los contratos de ese sitio, o la dirección si aún no tiene contratos.
+function nombreSitio(sitio) {
+  const cl = [...new Set(state.todos.contratos.filter((c) => c.sitio === sitio).map((c) => c.cliente).filter(Boolean))];
+  return cl.length ? cl.join(" · ") : sitio.split("/").pop();
+}
+function pintarCliente() {
+  const varios = sitiosOk().length > 1;
+  $("clienteActual").hidden = !varios || !state.sitio;
+  $("clienteNombre").textContent = state.sitio ? nombreSitio(state.sitio) : "";
+}
+function abrirSitio() {
+  const dl = $("dlgSitio"), elegido = !!state.sitio;
+  $("cerrarSitio").hidden = !elegido;
+  $("sitiosLista").innerHTML = sitiosOk().map((e) => {
+    const cs = state.todos.contratos.filter((c) => c.sitio === e.sitio), rs = state.todos.registros.filter((r) => sitioDe(r) === e.sitio);
+    const ult = rs.map((r) => r.periodo).sort().pop();
+    return `<button type="button" class="sitio-op${e.sitio === state.sitio ? " on" : ""}" data-sitio="${esc(e.sitio)}">
+      <span class="sitio-ic">${ic("users")}</span>
+      <span class="grow"><b>${esc(nombreSitio(e.sitio))}</b>
+        <span class="muted sm">${cs.length ? cs.map((c) => esc(c.codigo)).join(", ") : "Sin contratos aún"} · ${plural(rs.length, "mes", "meses")}${ult ? ` · último ${esc(etiquetaPeriodo(ult))}` : ""}</span>
+        ${state.perm.interno ? `<span class="muted sm">${esc(e.sitio)}</span>` : ""}</span>
+      ${ic("chevron-right")}</button>`;
+  }).join("");
+  if (!dl.open) dl.showModal();
+}
+function elegirSitio(sitio) {
+  state.sitio = sitio; sessionStorage.setItem(CLAVE_SITIO, sitio);
+  Object.assign(state, { contrato: "", q: "", anio: "", area: "" });
+  $("dlgSitio").close(); pintarCliente(); render();
 }
 
 async function main() {
@@ -714,7 +795,7 @@ async function main() {
     roles = new MockRoleRegistry(DEMO_USERS);
     const { datosDemo } = await import("./demo.js");
     const { pdfDemo } = await import("/compartido/pdf-comentarios.js");
-    state.store = new MockMantencionesStore(datosDemo(), ["/sites/Mantenciones"]);
+    state.store = new MockMantencionesStore(datosDemo(), ["/sites/Mantenciones", "/sites/MantencionesDemo2"]);
     state.store._pdf = async (a) => new Blob([await pdfDemo(`Informe mensual de mantención · ${a.nombre}`)], { type: "application/pdf" });
     banner("Modo demostración: datos simulados, nada se guarda en SharePoint.");
   } else {

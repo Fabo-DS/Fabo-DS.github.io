@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#0f4c81">
   <title>Mantenciones · Absolute</title>
   <!-- Mismos estilos base que Cotizaciones y las carteras, más los propios de esta app -->
-  <link rel="stylesheet" href="/cotizaciones/styles.css?v=7">
-  <link rel="stylesheet" href="/clientes/styles.css?v=7">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="/cotizaciones/styles.css?v=9">
+  <link rel="stylesheet" href="/clientes/styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=9">
   <script src="/config/tema.js"></script>
   <script src="/compartido/iconos.js"></script>
   <script src="/compartido/app-nativa.js"></script>
@@ -35,7 +35,8 @@
 
     <header class="page-head" id="head">
       <div>
-        <p class="eyebrow">Servicio de mantención</p>
+        <p class="eyebrow">Servicio de mantención<span id="clienteActual" hidden> · <b id="clienteNombre"></b>
+          <button id="btnCambiarSitio" class="btn sm" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-refresh"/></svg> Cambiar cliente</button></span></p>
         <h1>Bitácora técnica e informes</h1>
         <p class="lead">Busca un tema técnico, mira en qué mes se trabajó y abre el informe mensual.</p>
       </div>
@@ -50,6 +51,16 @@
     <div id="setup" class="setup" hidden></div>
     <section id="view" aria-live="polite"></section>
   </main>
+
+  <!-- Elegir el cliente (sitio de mantención) al entrar, si la persona tiene acceso a más de uno -->
+  <dialog id="dlgSitio" class="dlg" aria-labelledby="dlgSitioT">
+    <div class="dlg-head"><h2 id="dlgSitioT">¿Qué cliente quieres ver?</h2>
+      <button type="button" class="icon-btn" id="cerrarSitio" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+    <div class="dlg-body">
+      <p class="muted sm">Tienes acceso a las mantenciones de estos clientes. Puedes cambiar después con «Cambiar cliente».</p>
+      <div class="sitios" id="sitiosLista"></div>
+    </div>
+  </dialog>
 
   <!-- Mes de la bitácora -->
   <dialog id="dlgRegistro" class="dlg wide" aria-labelledby="dlgRegistroT">
@@ -120,6 +131,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>

@@ -507,7 +507,7 @@ async function main() {
     roles = new MockRoleRegistry(DEMO_USERS);
     const [{ datosDemo }, { plantillaDemo }, { pdfDemo }] = await Promise.all([import("./demo.js"), import("./plantilla-demo.js"), import("/compartido/pdf-comentarios.js")]);
     const JSZip = await cargarJSZip();
-    state.store = new MockMantencionesStore({ ...datosDemo(), archivos: { "plantilla-demo": () => plantillaDemo(JSZip, "blob") } }, ["/sites/Mantenciones"]);
+    state.store = new MockMantencionesStore({ ...datosDemo(), archivos: { "plantilla-demo": () => plantillaDemo(JSZip, "blob") } }, ["/sites/Mantenciones", "/sites/MantencionesDemo2"]);
     state.store._convertir = async (docx, ref) => new Blob([await pdfDemo(`Informe mensual (demostración) · ${ref.nombre}`)], { type: "application/pdf" });
     banner("Modo demostración: datos simulados, nada se guarda en SharePoint. La conversión a PDF es simulada.");
   } else {
@@ -523,6 +523,8 @@ async function main() {
   if (!state.perm.editar) { $("sub").textContent = "Consulta"; render(); return; }
   await state.store.estado();
   [state.contratos, state.registros] = await Promise.all([state.store.contratos(), state.store.registros()]);
+  // Sólo los contratos del cliente elegido en Mantenciones (si viene en la dirección).
+  if (P.get("sitio")) state.contratos = state.contratos.filter((c) => c.sitio === P.get("sitio"));
   $("sub").textContent = `${u.role} · crear informe`;
   if (!state.contratos.length) { render(); return; }
   // Sin contrato en la dirección: el primero que ya tiene plantilla.
