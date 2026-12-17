@@ -133,7 +133,7 @@ const OPCIONALES = [
   "/mantenciones/app.js?v=9",
   "/mantenciones/styles.css?v=10",
   "/mantenciones/informe.html",
-  "/mantenciones/informe.js?v=4",
+  "/mantenciones/informe.js?v=5",
   "/mantenciones/informe-word.js",
   "/mantenciones/plantilla-demo.js",
   "/mantenciones/datos.js",

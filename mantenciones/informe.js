@@ -172,14 +172,23 @@ function vistaArea(ar, k) {
   const acts = state.b.actividades.map((a, i) => [a, i]).filter(([a]) => a.area === ar);
   return `<section class="inf-area" data-area="${k}">
     <div class="inf-area-head"><span class="eyebrow">Área</span>
-      <input class="inf-area-nom" data-areanom="${k}" value="${esc(ar)}" aria-label="Nombre del área">
+      <input class="inf-area-nom" data-areanom="${k}" value="${esc(ar)}" list="areasList" aria-label="Nombre del área">
       <span class="muted sm">${plural(acts.length, "trabajo")}</span>
       <button type="button" class="icon-btn" data-amov="${k}:-1" ${k === 0 ? "disabled" : ""} aria-label="Subir área">${ic("arrow-up")}</button>
       <button type="button" class="icon-btn" data-amov="${k}:1" ${k === state.b.areas.length - 1 ? "disabled" : ""} aria-label="Bajar área">${ic("arrow-down")}</button>
       <button type="button" class="icon-btn" data-aquitar="${k}" aria-label="Quitar área">${ic("trash")}</button></div>
     ${acts.map(([a, i], j) => vistaActividad(a, i, j === 0, j === acts.length - 1)).join("")}
-    <button type="button" class="btn sm inf-agregar" data-agregar="${k}">${ic("plus")} Agregar trabajo en ${esc(ar)}</button>
+    <div class="inf-area-pie"><button type="button" class="btn sm inf-agregar" data-agregar="${k}">${ic("plus")} Agregar trabajo en ${esc(ar)}</button>
+      <button type="button" class="btn sm" data-ains="${k + 1}" title="Crea un área nueva justo debajo de ésta">${ic("plus")} Nueva área debajo</button></div>
   </section>`;
+}
+// Inserta un área nueva en la posición k (con un trabajo vacío) y deja su nombre listo para escribir.
+function insertarArea(k) {
+  const b = state.b; let n = 1, nom = "Nueva área";
+  while (b.areas.some((x) => x.toLowerCase() === nom.toLowerCase())) nom = `Nueva área ${++n}`;
+  b.areas.splice(k, 0, nom); b.actividades.push(actividadVacia({ area: nom })); ordenar(); state.sucio = true; render();
+  const inp = $("view").querySelector(`[data-areanom="${b.areas.indexOf(nom)}"]`);
+  if (inp) { inp.scrollIntoView({ block: "center" }); inp.focus(); inp.select(); }
 }
 function agregarArea(nombre) {
   const n = String(nombre || "").trim();
@@ -192,7 +201,9 @@ function render() {
   if (!state.perm.editar) { v.innerHTML = `<p class="empty">Sólo el equipo de Absolute (ingenieros, jefes y administradores) crea informes.</p>`; return; }
   if (!state.contratos.length) { v.innerHTML = `<p class="empty">Primero registra un contrato en <a href="./#/contratos">Contratos y acceso</a>.</p>`; return; }
   const b = state.b, regMes = state.registros.find((r) => r.contrato === b.contrato && r.periodo === b.periodo);
-  const areas = areasDe(state.registros.filter((r) => r.contrato === b.contrato));
+  // Sugerencias: áreas de la bitácora del contrato y las plantas del contrato ("Planta San José · A220 · DLC").
+  const areas = [...new Map([...areasDe(state.registros.filter((r) => r.contrato === b.contrato)),
+    ...String(contrato()?.planta || "").split(/\s*[·/,;]\s*/).map((x) => x.trim()).filter(Boolean)].map((x) => [x.toLowerCase(), x])).values()];
   const fotos = b.actividades.reduce((s, a) => s + a.fotos.length, 0);
   v.innerHTML = `<div class="inf-cols">
    <div class="inf-main">
@@ -213,6 +224,7 @@ function render() {
       ${vistaPlantilla()}
     </section>
     <div class="bar inf-bar"><h2 class="section-title">Trabajos del mes por área · ${plural(b.areas.length, "área")} · ${plural(b.actividades.length, "trabajo")} · ${plural(fotos, "foto")}</h2>
+      <span class="grow"></span><button type="button" class="btn sm" data-ains="${b.areas.length}">${ic("plus")} Nueva área</button>
       ${regMes?.trabajos?.length ? `<button type="button" class="btn sm" id="btnPrecargar">${ic("file-sheet")} Traer desde la bitácora (${regMes.trabajos.length})</button>` : ""}</div>
     ${b.areas.length ? "" : `<p class="empty">Empieza por las áreas donde se trabajó este mes (por ejemplo "Tranque Las Cruces DLC" o "Planta San José Área 220"). Dentro de cada área escribe los títulos de los trabajos realizados; las fotos con su pie se agregan a cada trabajo.</p>`}
     ${b.areas.map((ar, k) => vistaArea(ar, k)).join("")}
@@ -464,6 +476,7 @@ function wire() {
       const ult = state.b.actividades.map((a, i) => [a, i]).filter(([a]) => a.area === area).at(-1);
       v.querySelector(`[data-act="${ult[1]}"] .inf-tit`)?.focus();
     }
+    else if (t.dataset.ains) insertarArea(Number(t.dataset.ains));
     else if (t.dataset.amov) { const [k, d] = t.dataset.amov.split(":").map(Number), ar = state.b.areas; [ar[k], ar[k + d]] = [ar[k + d], ar[k]]; ordenar(); state.sucio = true; render(); }
     else if (t.dataset.aquitar) {
       const k = Number(t.dataset.aquitar), area = state.b.areas[k], n = acts.filter((a) => a.area === area).length;

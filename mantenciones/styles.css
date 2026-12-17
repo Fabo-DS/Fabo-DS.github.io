@@ -199,6 +199,9 @@ button.hm[data-tip]:hover::after, button.hm[data-tip]:focus-visible::after {
 .inf .inf-area-head .eyebrow { flex: none; }
 .inf .inf-area-nom { flex: 1; font-weight: 600; font-size: 15px; }
 .inf .inf-area-head .muted { flex: none; white-space: nowrap; }
+.inf .inf-area-pie { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.inf .inf-area-pie [data-ains] { margin-left: auto; }
+.inf .inf-bar .grow { flex: 1; }
 .inf .inf-agregar { justify-self: start; }
 .inf .inf-cols-fotos { max-width: 220px; }
 .inf .inf-nueva-area { display: flex; gap: 8px; }
