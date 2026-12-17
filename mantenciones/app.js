@@ -144,6 +144,11 @@ function fichaContrato(codigo) {
       <div><dt>Desde</dt><dd>${esc(r.desde ? etiquetaPeriodo(r.desde) : "—")}</dd></div>
     </dl></section>`;
 }
+// Temas plegados por mes (se recuerdan en este navegador).
+const CLAVE_PLEGADOS = "mantenciones.temasPlegados";
+const plegados = new Set((() => { try { return JSON.parse(localStorage.getItem(CLAVE_PLEGADOS) || "[]"); } catch { return []; } })());
+function guardarPlegados() { try { localStorage.setItem(CLAVE_PLEGADOS, JSON.stringify([...plegados])); } catch { /* sin almacenamiento */ } }
+
 function tarjetaMes({ registro: r, trabajos: tm, palabras: pm, temas: tem = [] }) {
   const q = state.q, buscando = !!q.trim();
   const pal = (r.palabras || []).map((p, i) => `<span class="chip${buscando && pm.includes(i) ? " hit" : ""}">${resaltar(p, q)}</span>`).join("");
@@ -162,7 +167,13 @@ function tarjetaMes({ registro: r, trabajos: tm, palabras: pm, temas: tem = [] }
       </div>
     </header>
     ${pal ? `<div class="chips pal">${pal}</div>` : ""}
-    ${temas ? `<div class="temas"><p class="temas-t">${ic("file-text")} Temas del informe</p><ul>${temas}</ul></div>` : ""}
+    ${temas ? (() => {
+      // Al buscar, si coincide algún tema se muestra aunque esté plegado.
+      const abierto = !plegados.has(r.id) || (buscando && tem.length > 0);
+      return `<div class="temas${abierto ? "" : " plegado"}"><button type="button" class="temas-t temas-btn" data-temas="${esc(r.id)}" aria-expanded="${abierto}"
+        title="${abierto ? "Plegar" : "Desplegar"} los temas de este mes">${ic(abierto ? "chevron-down" : "chevron-right")} Temas del informe <span class="muted">${(r.temas || []).length}</span></button>
+        ${abierto ? `<ul>${temas}</ul>` : ""}</div>`;
+    })() : ""}
     ${trab ? `${temas ? '<p class="temas-t">Trabajos realizados</p>' : ""}<ol class="trabajos">${trab}</ol>` : ""}
     ${enl ? `<div class="enlaces">${enl}</div>` : ""}
   </article>`;
@@ -178,11 +189,13 @@ function vistaBitacora() {
     return sep + tarjetaMes(x);
   }).join("");
   const filtrando = state.q.trim() || state.anio || state.area;
+  const conTemas = res.filter((x) => x.registro.temas?.length), todosPlegados = conTemas.length > 0 && conTemas.every((x) => plegados.has(x.registro.id));
   return `${tabs("bitacora")}
     ${uno ? fichaContrato(uno) : ""}
     ${filtros()}
     <p class="conteo muted">${filtrando ? `${plural(res.length, "mes", "meses")} de ${total} coinciden${res.length ? "" : "."}` : `${plural(total, "mes", "meses")} registrados`}
-      ${filtrando ? ` · <button type="button" class="linkish" id="btnLimpiar">Limpiar búsqueda</button>` : ""}</p>
+      ${filtrando ? ` · <button type="button" class="linkish" id="btnLimpiar">Limpiar búsqueda</button>` : ""}
+      ${conTemas.length ? ` · <button type="button" class="linkish" id="btnTemasTodos" data-plegar="${todosPlegados ? "" : "1"}">${todosPlegados ? "Desplegar" : "Plegar"} todos los temas</button>` : ""}</p>
     <div class="meses">${cards || `<p class="empty">${total ? "Ningún mes coincide con la búsqueda. Prueba con otra palabra o quita los filtros." : state.perm.editar ? "Aún no hay meses registrados: importa la bitácora en Excel o registra el primer mes." : "Aún no hay meses publicados."}</p>`}</div>`;
 }
 
@@ -629,8 +642,17 @@ function wire() {
   });
   $("view").addEventListener("click", (e) => {
     const reg = (id) => state.registros.find((r) => r.id === id);
-    const b = e.target.closest("[data-pdf],[data-bajar],[data-editar],[data-contrato],[data-ir],[data-area],#btnNuevoContrato,#btnLimpiar");
+    const b = e.target.closest("[data-pdf],[data-bajar],[data-editar],[data-contrato],[data-ir],[data-area],[data-temas],#btnTemasTodos,#btnNuevoContrato,#btnLimpiar");
     if (!b) return;
+    if (b.dataset.temas) {
+      const id = b.dataset.temas; if (plegados.has(id)) plegados.delete(id); else plegados.add(id);
+      guardarPlegados(); render(); document.querySelector(`[data-temas="${CSS.escape(id)}"]`)?.focus(); return;
+    }
+    if (b.id === "btnTemasTodos") {
+      const plegar = !!b.dataset.plegar;
+      for (const x of buscarRegistros(state.registros, state, state.contratos)) if (x.registro.temas?.length) { if (plegar) plegados.add(x.registro.id); else plegados.delete(x.registro.id); }
+      guardarPlegados(); render(); $("btnTemasTodos")?.focus(); return;
+    }
     if (b.dataset.ir) { const r = reg(b.dataset.ir); Object.assign(state, { q: "", anio: r.periodo.slice(0, 4), irA: r.id }); location.hash = "#/"; return; }
     if (b.dataset.area) { state.area = state.area === b.dataset.area ? "" : b.dataset.area; render(); return; }
     if (b.dataset.pdf) verPdf(reg(b.dataset.pdf));
