@@ -27,6 +27,13 @@ const opciones = (list, sel, vacio) => (vacio !== undefined ? `<option value="">
   return `<option value="${esc(v)}"${String(v) === String(sel ?? "") ? " selected" : ""}>${esc(t)}</option>`;
 }).join("");
 const mb = (n) => (n ? `${(n / 1048576).toLocaleString("es-CL", { maximumFractionDigits: 1 })} MB` : "");
+// Página de creación de informes de un mes (conserva el modo demo).
+function urlInforme(r) {
+  const q = new URLSearchParams(location.search);
+  if (r?.contrato) q.set("contrato", r.contrato);
+  if (r?.periodo) q.set("periodo", r.periodo);
+  return `informe.html${q.toString() ? `?${q}` : ""}`;
+}
 const mesActual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
 const state = {
@@ -134,7 +141,8 @@ function tarjetaMes({ registro: r, trabajos: tm, palabras: pm, temas: tem = [] }
         <span class="muted">${[r.informe && `Informe ${resaltar(r.informe, q)}`, codigos().length > 1 && !state.contrato && esc(nombreContrato(r.contrato))].filter(Boolean).join(" · ")}</span></div>
       <div class="mes-acts">
         ${r.archivo ? `<button type="button" class="btn sm primary" data-pdf="${esc(r.id)}">${ic("file-text")} Ver informe</button>` : `<span class="muted sm">${r.informe ? "Informe aún no publicado" : ""}</span>`}
-        ${state.perm.editar ? `<button type="button" class="icon-btn" data-editar="${esc(r.id)}" aria-label="Editar ${esc(etiquetaPeriodo(r.periodo))}" title="Editar">${ic("pencil")}</button>` : ""}
+        ${state.perm.editar ? `<a class="btn sm" href="${esc(urlInforme(r))}" title="Abrir la creación del informe de este mes">${ic("camera")} Editar informe</a>
+          <button type="button" class="icon-btn" data-editar="${esc(r.id)}" aria-label="Editar datos de ${esc(etiquetaPeriodo(r.periodo))} en la bitácora" title="Editar datos del mes (palabras clave, trabajos, PDF)">${ic("pencil")}</button>` : ""}
       </div>
     </header>
     ${pal ? `<div class="chips pal">${pal}</div>` : ""}
@@ -212,7 +220,8 @@ function vistaInformes() {
       <td data-label="Archivo" class="c-acc">${r.archivo
         ? `<button type="button" class="btn sm" data-pdf="${esc(r.id)}">${ic("eye")} Ver</button>
            <button type="button" class="btn sm ghost" data-bajar="${esc(r.id)}" title="Descargar ${esc(r.archivo.nombre)}">${ic("download")} ${esc(mb(r.archivo.tamano))}</button>`
-        : `<span class="muted sm">Falta el PDF</span> <button type="button" class="linkish" data-editar="${esc(r.id)}">Subir</button>`}</td>
+        : `<span class="muted sm">Falta el PDF</span> <button type="button" class="linkish" data-editar="${esc(r.id)}">Subir</button>`}
+        ${state.perm.editar ? `<a class="btn sm ghost" href="${esc(urlInforme(r))}">${ic("camera")} Editar informe</a>` : ""}</td>
     </tr>`).join("");
   return `${tabs("informes")}
     ${filtros({ buscar: false })}
@@ -298,6 +307,7 @@ function abrirRegistro(r = null) {
   editando = r ? structuredClone(r) : { contrato, periodo: ultimo ? siguientePeriodo(ultimo.periodo) : mesActual(), informe: siguienteInforme(state.registros, contrato),
     palabras: [], trabajos: [{}, {}], enlaces: [], archivo: null };
   $("dlgRegistroT").textContent = r ? `Editar ${etiquetaPeriodo(r.periodo)}` : "Registrar mes";
+  const li = $("lnkInforme"); li.hidden = !r; if (r) li.href = urlInforme(r);
   $("registroBody").innerHTML = `
     <div class="g3">
       <label>Contrato<select name="contrato" ${r ? "disabled" : ""}>${opciones(cs.map((c) => [c.codigo, `${c.cliente} · ${c.codigo}`]), editando.contrato)}</select></label>
