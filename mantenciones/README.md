@@ -34,6 +34,12 @@ El cliente **no** se registra en Gestión de usuarios: así no necesita leer la 
 administración. Para que un cliente no vea los contratos de otro, cada cliente va en su propio sitio: se crea el sitio y
 se agrega a `sitios` en `/config/mantenciones.js` (el equipo de Absolute ve todos los que puede leer).
 
+**Elegir cliente.** Si la persona puede leer más de un sitio (con sus dos listas creadas), al entrar se abre una
+ventana para elegir el cliente; después la app muestra sólo los contratos, meses e informes de ese sitio, y
+«Cambiar cliente» (junto al título) vuelve a abrirla. La elección se recuerda en la pestaña (`sessionStorage`) y se
+puede fijar con `?sitio=/sites/...`. Con un solo sitio se entra directo. Un contrato nuevo se guarda en el sitio
+elegido. Un sitio que no existe, sin permisos o sin las listas no aparece en la ventana.
+
 ## Carga
 
 - **Importar bitácora**: lee la planilla (.xlsx) en el navegador. Usa las hojas con la fila de títulos *Fecha*,
