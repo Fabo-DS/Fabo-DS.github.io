@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v91";
+const VERSION = "v92";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones

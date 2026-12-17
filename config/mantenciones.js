@@ -19,8 +19,9 @@
  */
 window.ABSOLUTE_MANTENCIONES = {
   hostname: "abscontrolcl.sharepoint.com",
-  // Sitios con contratos de mantención (uno por cliente). El primero es donde se crean los contratos nuevos.
-  sitios: ["/sites/Mantenciones"],
+  // Sitios con contratos de mantención (uno por cliente). El primero es donde se crean los contratos nuevos;
+  // al crear un contrato se elige el sitio. /sites/Mantenciones es el de PUCOBRE (2026-12-17).
+  sitios: ["/sites/Mantenciones", "/sites/MantencionesOxiquim"],
   listas: { contratos: "ContratosMantencion", bitacora: "BitacoraMantencion" },
   carpeta: "Informes de mantención",
 };
