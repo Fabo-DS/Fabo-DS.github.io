@@ -67,6 +67,10 @@ Pruebas: `node --test mantenciones/tests/*.mjs`.
 Arma el informe mensual con fotos y lo emite como PDF en el mes de la bitácora. Sólo para el equipo de Absolute
 (los mismos permisos que para registrar meses). Botón **Crear informe** en la cabecera de Mantenciones.
 
+**Formato.** Las actividades nuevas usan la letra, el tamaño y el color de las actividades del Word que se subió como
+plantilla: para la frase del área, el título del trabajo, el texto y el pie de foto se copia el formato más usado
+en la plantilla (de su estilo y también el puesto a mano), sin contar el texto de las tablas.
+
 1. **Plantilla:** una vez por contrato se sube el Word (.docx) de un informe ya emitido (el más completo). Se
    conservan su portada, logos, encabezado, pie, introducción y "FIN DOCUMENTO"; lo que está bajo
    "Actividades realizadas" (Título 1) se reemplaza. Queda en `<carpeta>/<contrato>/Plantilla/` y en el contrato.

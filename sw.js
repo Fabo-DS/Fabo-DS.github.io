@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v95";
+const VERSION = "v96";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -133,7 +133,7 @@ const OPCIONALES = [
   "/mantenciones/app.js?v=9",
   "/mantenciones/styles.css?v=10",
   "/mantenciones/informe.html",
-  "/mantenciones/informe.js?v=5",
+  "/mantenciones/informe.js?v=6",
   "/mantenciones/informe-word.js",
   "/mantenciones/plantilla-demo.js",
   "/mantenciones/datos.js",

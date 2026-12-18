@@ -167,35 +167,91 @@ const imagen = (rid, cx, cy, id, nombre) => `<w:r><w:drawing><wp:inline distT="0
   + `<pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
   + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>`
   + `</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
-const run = (t) => `<w:r><w:t xml:space="preserve">${escXml(t)}</w:t></w:r>`;
-const parrafo = (t, ppr = `<w:jc w:val="both"/>`) => `<w:p><w:pPr>${ppr}</w:pPr>${run(t)}</w:p>`;
+const run = (t, rpr = "") => `<w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ""}<w:t xml:space="preserve">${escXml(t)}</w:t></w:r>`;
+const parrafo = (t, ppr = `<w:jc w:val="both"/>`, rpr = "") => `<w:p><w:pPr>${ppr}</w:pPr>${run(t, rpr)}</w:p>`;
+
+// ---------- formato de la plantilla ----------
+// Las actividades nuevas copian la letra, el tamaño y el color de las de la plantilla: para cada tipo de párrafo
+// (frase del área, título del trabajo, texto y pie de foto) se toma el formato más usado en la plantilla, también el
+// que está puesto a mano en el párrafo y no en el estilo.
+const sinCambios = (x) => x.replace(/<w:(?:pPrChange|rPrChange)\b[\s\S]*?<\/w:(?:pPrChange|rPrChange)>/g, "").replace(/<w:(?:rsid\w*|proofErr|lastRenderedPageBreak)\b[^>]*\/>/g, "");
+function pprDe(p) {
+  const m = /<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(p);
+  // Sin saltos de sección ni numeración de listas sueltas.
+  return m ? sinCambios(m[1]).replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g, "").replace(/<w:framePr\b[^>]*\/>/g, "") : "";
+}
+// Formato del primer texto del párrafo (sin las corridas de campos).
+function rprDe(p) {
+  const sinPpr = p.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, "");
+  for (const r of sinPpr.match(/<w:r(?:\s[^>]*)?>[\s\S]*?<\/w:r>/g) || []) {
+    if (!/<w:t(?:\s[^>]*)?>[^<]*\S/.test(r)) continue;
+    const m = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(r);
+    return m ? sinCambios(m[1]).replace(/<w:(?:noProof|webHidden)\/>/g, "") : "";
+  }
+  return null;
+}
+// El más usado, contando cada párrafo por su largo (los párrafos largos son el texto de verdad).
+// <w:jc> va en su lugar dentro de <w:pPr> (antes de outlineLvl y del formato de la marca de párrafo).
+function conJustificado(ppr) {
+  if (/<w:jc /.test(ppr)) return ppr;
+  const m = /<w:(?:textDirection|textAlignment|textboxTightWrap|outlineLvl|divId|cnfStyle|rPr)\b/.exec(ppr);
+  return m ? `${ppr.slice(0, m.index)}<w:jc w:val="both"/>${ppr.slice(m.index)}` : `${ppr}<w:jc w:val="both"/>`;
+}
+const masUsado = (lista) => {
+  const n = new Map(); for (const [x, peso] of lista) n.set(x, (n.get(x) || 0) + peso);
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+};
+export function formatoBase(seccionXml, est) {
+  // Sin tablas (su texto suele ir más chico) ni párrafos de imágenes.
+  let sx = seccionXml, antes;
+  do { antes = sx; sx = sx.replace(/<w:tbl>(?:(?!<w:tbl>)[\s\S])*?<\/w:tbl>/g, ""); } while (sx !== antes);
+  const ps = (sx.match(RE_P_HOJA) || []).filter((p) => !/<w:drawing|<w:pict/.test(p));
+  const muestra = (filtro) => {
+    const xs = ps.filter(filtro).map((p) => [pprDe(p), rprDe(p), Math.max(1, textoXml(p).trim().length)]).filter(([, r]) => r !== null);
+    if (!xs.length) return null;
+    return { ppr: masUsado(xs.map(([p, , w]) => [p, w])), rpr: masUsado(xs.map(([, r, w]) => [r, w])) };
+  };
+  const conTexto = (p) => textoXml(p).trim().length > 0;
+  const intro = (p) => /^\s*Se\s+detalla/i.test(textoXml(p));
+  return {
+    intro: muestra((p) => intro(p)),
+    h2: muestra((p) => estiloDe(p) === est.h2 && conTexto(p)),
+    pie: muestra((p) => estiloDe(p) === est.pie && conTexto(p)),
+    texto: muestra((p) => ![est.h1, est.h2, est.pie].includes(estiloDe(p)) && conTexto(p) && !intro(p) && !/<w:fldChar|<w:numPr>/.test(p)),
+  };
+}
 export const lineasTexto = (t) => String(t || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
-function pieFigura(est, etiqueta, n, texto) {
-  return `<w:p><w:pPr><w:pStyle w:val="${est.pie}"/><w:jc w:val="center"/></w:pPr>${run(`${etiqueta} `)}`
-    + `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> SEQ ${etiqueta} \\* ARABIC </w:instrText></w:r>`
-    + `<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:noProof/></w:rPr><w:t>${n}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`
-    + (String(texto || "").trim() ? run(` ${String(texto).trim()}`) : "") + `</w:p>`;
+function pieFigura(est, etiqueta, n, texto, f = null) {
+  const ppr = f ? (/<w:pStyle /.test(f.ppr) ? f.ppr : `<w:pStyle w:val="${est.pie}"/>${f.ppr}`) : `<w:pStyle w:val="${est.pie}"/><w:jc w:val="center"/>`;
+  const rpr = f?.rpr || "", rprCampo = `<w:rPr>${rpr}${/<w:noProof\/>/.test(rpr) ? "" : "<w:noProof/>"}</w:rPr>`;
+  return `<w:p><w:pPr>${ppr}</w:pPr>${run(`${etiqueta} `, rpr)}`
+    + `<w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ""}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ""}<w:instrText xml:space="preserve"> SEQ ${etiqueta} \\* ARABIC </w:instrText></w:r>`
+    + `<w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ""}<w:fldChar w:fldCharType="separate"/></w:r><w:r>${rprCampo}<w:t>${n}</w:t></w:r><w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ""}<w:fldChar w:fldCharType="end"/></w:r>`
+    + (String(texto || "").trim() ? run(` ${String(texto).trim()}`, rpr) : "") + `</w:p>`;
 }
 const pImagen = (x) => `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="0"/><w:jc w:val="center"/></w:pPr>${x}</w:p>`;
 
 // actividades: [{ area, titulo, texto, columnas: 1|2, fotos: [{ rid, ancho, alto, pie }] }] (rid ya puesto).
 // Devuelve { xml, titulos: [{ nivel, texto }], figuras: ["Ilustración 1 …"] }.
-export function xmlActividades(actividades, { est, etiqueta = "Ilustración", numCapitulo = 2, idBase = 7000 } = {}) {
+export function xmlActividades(actividades, { est, etiqueta = "Ilustración", numCapitulo = 2, idBase = 7000, fmt = {} } = {}) {
   let xml = "", n = 0, id = idBase, areaAnt = null, k = 0;
   const titulos = [], figuras = [];
   for (const a of actividades) {
     const area = String(a.area || "").trim();
-    if (area && area !== areaAnt) xml += parrafo(`Se detallan actividades realizadas en área ${area}`, "");
+    if (area && area !== areaAnt) xml += parrafo(`Se detallan actividades realizadas en área ${area}`, fmt.intro ? fmt.intro.ppr : "", fmt.intro?.rpr || "");
     areaAnt = area || areaAnt;
     k++;
     const titulo = String(a.titulo || "").trim() || `Actividad ${k}`;
-    xml += `<w:p><w:pPr><w:pStyle w:val="${est.h2}"/></w:pPr>${run(titulo)}</w:p>`;
+    const h2ppr = fmt.h2 && /<w:pStyle /.test(fmt.h2.ppr) ? fmt.h2.ppr : `<w:pStyle w:val="${est.h2}"/>`;
+    xml += `<w:p><w:pPr>${h2ppr}</w:pPr>${run(titulo, fmt.h2?.rpr || "")}</w:p>`;
     titulos.push({ nivel: 2, texto: `${numCapitulo}.${k} ${titulo}` });
-    for (const l of lineasTexto(a.texto)) xml += parrafo(l);
+    // El texto va justificado salvo que la plantilla diga otra alineación.
+    const tppr = fmt.texto ? conJustificado(fmt.texto.ppr) : undefined;
+    for (const l of lineasTexto(a.texto)) xml += parrafo(l, tppr, fmt.texto?.rpr || "");
     const fotos = (a.fotos || []).filter((f) => f.rid);
     const cols = Number(a.columnas) === 2 && fotos.length > 1 ? 2 : 1;
-    const pieDe = (f) => { n++; figuras.push(`${etiqueta} ${n}${f.pie ? ` ${String(f.pie).trim()}` : ""}`); return pieFigura(est, etiqueta, n, f.pie); };
+    const pieDe = (f) => { n++; figuras.push(`${etiqueta} ${n}${f.pie ? ` ${String(f.pie).trim()}` : ""}`); return pieFigura(est, etiqueta, n, f.pie, fmt.pie); };
     const dib = (f) => { const [cx, cy] = medidaFoto(f, cols); id++; return imagen(f.rid, cx, cy, id, f.nombre || `Foto ${id}`); };
     if (cols === 1) {
       for (const f of fotos) xml += pImagen(dib(f)) + pieDe(f);
@@ -304,7 +360,8 @@ export function armarDocumento(documentXml, styles, datos, base = analizarBase(d
   while (hasta > desde && nivel(hasta) > 0) hasta = x.lastIndexOf("<w:tbl>", hasta - 1);
   const numCapitulo = hojas.filter((h) => h.index <= hAct.index && estiloDe(h[0]) === est.h1).length || 2;
   const actividades = ordenarPorArea(datos.actividades || [], datos.areas || []);
-  const act = xmlActividades(actividades, { est, etiqueta: base.etiquetaFigura, numCapitulo });
+  const fmt = formatoBase(x.slice(desde, hasta), est);
+  const act = xmlActividades(actividades, { est, etiqueta: base.etiquetaFigura, numCapitulo, fmt });
   x = x.slice(0, desde) + act.xml + x.slice(hasta);
 
   // 2. Índice y tabla de ilustraciones.
