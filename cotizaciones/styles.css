@@ -488,3 +488,9 @@ body:has(.ed-bar) .cf-fab { bottom: 78px; }
   .cf-in input, .cf-f select, .cf-f > input { font-size: 16px; } /* evita el zoom de iOS al escribir */
 }
 @media print { .cf-fab, .cf-win { display: none !important; } }
+
+/* Cotización antigua ya ganada */
+.head-acc { display: flex; gap: 10px; flex-wrap: wrap; }
+.tag-ant { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--rev-bg); color: var(--rev); vertical-align: middle; }
+.archivo-ant input[type=file] { padding: 8px; border: 1px dashed var(--line, #ccd); border-radius: 8px; background: transparent; }
+@media (max-width: 640px) { .head-acc { width: 100%; } .head-acc .btn { flex: 1 1 100%; } }
