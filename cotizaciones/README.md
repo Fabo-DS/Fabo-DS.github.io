@@ -40,6 +40,18 @@ categoría (desde los ítems) y, si se marca, el proyecto en Control documental:
 `Proyectos/<CC-N° - Proyecto>` en la biblioteca del sitio Cotizaciones (`proyectos.carpeta`), registrada en la lista
 Proyectos de la plataforma con el código `<N°>` (ej. `7026VP`) y las iniciales del cliente.
 
+### Cotizaciones antiguas ya ganadas
+
+Botón **Cargar antigua ganada** (arriba, junto a *Nueva cotización*): para ofertas enviadas y ganadas antes de usar la app.
+Se ingresa el N° tal como se envió (6925, 7026VP…; no se renumera), revisión, cliente, proyecto, tipo, fecha de emisión y
+en que se ganó, responsable, el monto adjudicado neto por categoría (Servicios, Materiales, Equipos: es el presupuesto
+inicial del centro) y la OC del cliente. El archivo original (PDF o Word, opcional) se sube a la misma carpeta
+`Ofertas/<Cliente>/<N° RevX - Proyecto>/` y queda enlazado; del nombre del archivo se completan N°, revisión y proyecto
+(`N°6926 Rev.1 - Proyecto.pdf`). La cotización queda **Ganada** con la etiqueta *Antigua* en el registro y enseguida
+se abre **Crear centro de costo** (con la OC y la fecha de inicio ya puestas). Con el centro creado, las facturas del
+histórico en Finanzas se asocian con **Asignar centros** (por OC o n° de cotización).
+Si el N° sigue la regla del año (ej. 7526VP), cuenta para el correlativo siguiente. Avisa si ese N° y revisión ya existen.
+
 Los gastos y la utilidad de cada centro se llevan en la app **Centros de costo** (`/centros-costo/`, ver su README);
 el código del centro en el registro y en la cotización lleva a su ficha.
 

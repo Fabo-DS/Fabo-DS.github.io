@@ -14,7 +14,7 @@
 //
 // Las funciones sobre XML son puras (se prueban con node --test); generarWord usa JSZip en el navegador.
 
-import { calcular, fmtMonto, totalItem, itemCuenta, porCategoria, plazoHitos, textoSeccion, monedaDe, tipoSeccion, filasConTexto, IMG_ANCHO } from "./datos.js?v=14";
+import { calcular, fmtMonto, totalItem, itemCuenta, porCategoria, plazoHitos, textoSeccion, monedaDe, tipoSeccion, filasConTexto, IMG_ANCHO } from "./datos.js?v=15";
 
 const JSZIP_CDN = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
 

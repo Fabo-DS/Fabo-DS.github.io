@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f4c81">
   <title>Cotizaciones · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos -->
@@ -43,7 +43,10 @@
         <h1>Cotizaciones</h1>
         <p class="lead">Ofertas técnico-económicas: clientes, bases, precios, plazos y seguimiento hasta ganarlas.</p>
       </div>
+      <div class="head-acc">
+      <button id="btnAntiguaHead" class="btn" type="button" hidden title="Ofertas enviadas y ganadas antes de usar la app"><svg class="ic" aria-hidden="true"><use href="#ic-upload"/></svg> Cargar antigua ganada</button>
       <button id="btnNueva" class="btn primary" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#ic-plus"/></svg> Nueva cotización</button>
+      </div>
     </header>
 
     <nav class="tabs" id="tabs" aria-label="Secciones" hidden>
@@ -81,6 +84,19 @@
   </dialog>
 
   <!-- Centro de costo (al ganar una oferta) -->
+  <!-- Cotización antigua ya ganada -->
+  <dialog id="dlgAntigua" class="dlg wide" aria-labelledby="dlgAntiguaT">
+    <form id="formAntigua" method="dialog" autocomplete="off">
+      <div class="dlg-head"><h2 id="dlgAntiguaT">Cargar cotización antigua ganada</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
+      <div class="dlg-body" id="antiguaBody"></div>
+      <div class="dlg-foot"><span class="grow"></span>
+        <button type="button" class="btn" data-close>Cancelar</button>
+        <button type="submit" class="btn primary">Guardar como ganada</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlgCentro" class="dlg wide" aria-labelledby="dlgCentroT">
     <form id="formCentro" method="dialog" autocomplete="off">
       <div class="dlg-head"><h2 id="dlgCentroT">Crear centro de costo</h2>
@@ -107,6 +123,6 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
-  <script type="module" src="app.js?v=17"></script>
+  <script type="module" src="app.js?v=18"></script>
 </body>
 </html>

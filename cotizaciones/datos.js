@@ -138,6 +138,8 @@ export function asignarNumero(c, cots = [], cfg = CFG_DEFAULTS) {
   const p = partesNumero(c);
   // Una ya guardada con un número que no sigue la regla (de antes) lo conserva: no se renumera sola.
   if (!p && c.id && c.numero) { c.tipos = ordenarTipos(c.tipos); return c; }
+  // Una antigua cargada a mano conserva el N° tal como se envió (los tipos no le cambian las letras).
+  if (c.antigua && c.numero) { c.tipos = ordenarTipos(c.tipos); return c; }
   const anio = p?.anio || anioDe(c.fechaEmision);
   const correlativo = p?.correlativo || siguienteCorrelativo(cots.filter((x) => x.id !== c.id), anio, cfg);
   const tipos = ordenarTipos(c.tipos ?? p?.tipos);
@@ -349,6 +351,62 @@ export function validarCentro(cc, centros = []) {
 // documentos separa sus partes con guiones: ABS-7026VP-ELE-PL-0001).
 export const codigoProyecto = (cc) => String(cc.numero || cc.codigo.replace(/^CC-/, "")).replace(/[^A-Za-z0-9_]/g, "");
 export const carpetaProyecto = (cc, cfg = CFG_DEFAULTS) => [cfg.proyectos?.carpeta || "Proyectos", `${cc.codigo} - ${cc.nombre}`].map(limpiarRuta).filter(Boolean).join("/");
+
+// ---------- cotizaciones antiguas ya ganadas ----------
+// Ofertas enviadas y ganadas antes de usar la app (Word o PDF hecho a mano): se registran con su N° de siempre,
+// el monto adjudicado por categoría y el archivo original, para crearles el centro de costo y ordenar sus facturas.
+
+// N°, revisión y proyecto que se pueden leer del nombre del archivo: "N°6926 Rev.1 - Proyecto.pdf",
+// "Oferta_7026VP_Rev2_Proyecto.docx", "6925 REV 0 Tablero.pdf". Lo que no se reconoce queda vacío.
+export function leerNombreOferta(nombre) {
+  let s = String(nombre || "").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/_/g, " ").trim();
+  const out = { numero: "", revision: null, titulo: "" };
+  const r = /\brev\.?\s*(\d{1,2})\b/i.exec(s);
+  if (r) { out.revision = Number(r[1]); s = s.replace(r[0], " "); }
+  const n = /(?:^|[\s(\-])(?:N[°º.]?\s*)?(\d{3,5}[A-Z]{0,4})(?=$|[\s)\-])/i.exec(s);
+  if (n) { out.numero = n[1].toUpperCase(); s = s.replace(n[0], " "); }
+  out.titulo = s.replace(/^\s*(oferta|cotizaci[oó]n)\b/i, " ").replace(/^[\s\-–—·.,]+|[\s\-–—·.,]+$/g, "").replace(/\s+/g, " ").trim();
+  return out;
+}
+
+// Datos del formulario → cotización Ganada lista para guardar. Lanza un Error con lo que falta.
+//   a: { numero, revision, tipos, clienteId, clienteNombre, titulo, fechaEmision, fechaCierre, moneda,
+//        montos: { Servicios, Materiales, Equipos }, responsable, responsableNombre, oc, nota, archivo }
+//   cots: todas las cotizaciones (para no repetir un N° y Rev. que ya existe).
+export function cotizacionAntigua(a, { cots = [], cfg = CFG_DEFAULTS, usuario = "", ahora = new Date().toISOString() } = {}) {
+  const numero = String(a.numero || "").trim().toUpperCase().replace(/^N[°º.]?\s*/, "");
+  const revision = Number(a.revision) || 0;
+  const montos = CATEGORIAS.map((k) => [k, Math.round((Number(a.montos?.[k]) || 0) * 100) / 100]).filter(([, v]) => v > 0);
+  const falta = [];
+  if (!numero) falta.push("el N° de la oferta");
+  else if (!/^[0-9A-Z][0-9A-Z-]*$/.test(numero)) falta.push("un N° de oferta con sólo números y letras (ej. 6925 o 7026VP)");
+  if (!a.clienteId && !String(a.clienteNombre || "").trim()) falta.push("el cliente");
+  if (!String(a.titulo || "").trim()) falta.push("el nombre del proyecto");
+  if (!a.fechaEmision) falta.push("la fecha de emisión");
+  if (!montos.length) falta.push("el monto adjudicado neto");
+  if (falta.length) throw new Error(`Falta ${falta.join(", ")}.`);
+  if (a.fechaCierre && a.fechaCierre < a.fechaEmision) throw new Error("La fecha en que se ganó no puede ser anterior a la emisión.");
+  const c = {
+    numero, revision, tipos: ordenarTipos(a.tipos ?? numero.replace(/^\d+/, "")), titulo: String(a.titulo).trim(),
+    estado: ESTADOS.GANADA, privada: false, antigua: true, plantillaId: "", plantillaNombre: "",
+    clienteId: a.clienteId || "", clienteNombre: String(a.clienteNombre || "").trim(), contacto: { nombre: "", cargo: "", correo: "", telefono: "" },
+    moneda: a.moneda || cfg.monedaPorDefecto, ivaPct: cfg.iva, descuentoPct: 0, validezDias: cfg.validezDias,
+    fechaEmision: a.fechaEmision, fechaEnvio: a.fechaEmision, fechaSeguimiento: "", fechaCierre: a.fechaCierre || a.fechaEmision, motivoCierre: "",
+    responsable: a.responsable || "", responsableNombre: a.responsableNombre || "", aprobador: "", aprobadorNombre: "",
+    secciones: [], hitos: [], condiciones: "", condicionesPago: "", duracionTexto: "", alertas: [],
+    items: montos.map(([categoria, precio]) => ({ id: uid("i"), descripcion: `${categoria} (monto adjudicado, oferta antigua)`, detalle: "", categoria, unidad: "gl", cantidad: 1, precio, opcional: false, incluido: true })),
+    observaciones: String(a.nota || "").trim(), ocCliente: String(a.oc || "").trim(),
+    archivoWord: a.archivo || null,
+    historial: [{ fecha: ahora, usuario, texto: `Cotización antigua cargada como Ganada${a.archivo?.ruta ? ` (archivo: ${a.archivo.ruta})` : ""}` }],
+  };
+  // Si el N° sigue la regla (correlativo + año + tipos) cuenta para la numeración de su año; si no, se guarda tal cual.
+  const p = partesNumero(c);
+  if (p) Object.assign(c, { correlativo: p.correlativo, anio: p.anio });
+  else Object.assign(c, { correlativo: 0, anio: "" });
+  const dup = cots.find((x) => (p ? mismaOferta(x, c) : String(x.numero || "").toUpperCase() === numero) && Number(x.revision ?? 0) === revision);
+  if (dup) throw new Error(`Ya existe la oferta N°${dup.numero} Rev.${dup.revision ?? 0} (${dup.titulo || "sin título"}) con estado ${dup.estado}.`);
+  return c;
+}
 
 export function plantillaVacia(cfg = CFG_DEFAULTS) {
   return {

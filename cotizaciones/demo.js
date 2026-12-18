@@ -1,6 +1,6 @@
 // Datos simulados para /cotizaciones/?demo=1 (y para las pruebas). Fechas relativas a hoy,
 // para que el resumen siempre muestre alertas. Personas y montos son ficticios.
-import { ESTADOS, plantillaVacia, nuevaDesdePlantilla, sumarDias, hoyISO, uid, TEXTOS_BASE, asignarNumero, centroDesdeCot } from "./datos.js?v=14";
+import { ESTADOS, plantillaVacia, nuevaDesdePlantilla, sumarDias, hoyISO, uid, TEXTOS_BASE, asignarNumero, centroDesdeCot } from "./datos.js?v=15";
 
 // Logo de ejemplo (monograma) en SVG; los logos reales se suben desde la ficha del cliente.
 const logo = (txt, color) => "data:image/svg+xml;base64," + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120"><rect width="240" height="120" rx="14" fill="${color}"/><text x="120" y="76" font-family="Arial" font-size="46" font-weight="700" fill="#fff" text-anchor="middle">${txt}</text></svg>`);
