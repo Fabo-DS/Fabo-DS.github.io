@@ -120,3 +120,13 @@ test("asignacionesPendientes: filas de jefes a las que falta el proyecto que cre
   assert.deepEqual(r[0].proyectos, ["PRY01", "NUEVO"]);
   assert.deepEqual(asignacionesPendientes(projs, [{ ...users[1], proyectos: ["PRY01", "NUEVO"] }]), []);
 });
+
+test("código de proyecto cambiado: huérfanos y reemplazo en las filas de usuario", async () => {
+  const { codigosHuerfanos, reemplazarCodigos } = await import("../roles.js");
+  const users = [
+    { id: "1", rol: "Ingeniero", proyectos: ["viejo", "B"] }, { id: "2", rol: "Jefe de proyecto", proyectos: ["B"] },
+    { id: "3", rol: "Administrador", proyectos: ["VIEJO"] }, { id: "4", rol: "Visita", proyectos: "VIEJO; NUEVO" },
+  ];
+  assert.deepEqual(codigosHuerfanos(users, [{ codigo: "NUEVO" }, { codigo: "B" }]), ["VIEJO"]);
+  assert.deepEqual(reemplazarCodigos(users, [{ antes: "VIEJO", ahora: "NUEVO" }]).map((x) => [x.user.id, x.proyectos]), [["1", ["NUEVO", "B"]], ["4", ["NUEVO"]]]);
+});

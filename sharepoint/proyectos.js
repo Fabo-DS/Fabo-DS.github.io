@@ -74,6 +74,22 @@ export function clientList(base = [], projects = []) {
   return [...out.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 }
 
+// Nombre visible de un proyecto. Si otro proyecto se llama igual, agrega el código para distinguirlos.
+export function nombreProyecto(p, all = []) {
+  const n = (x) => String(x?.nombre || x?.codigo || "").trim();
+  return all.some((x) => x.codigo !== p.codigo && n(x).toLowerCase() === n(p).toLowerCase()) ? `${n(p)} (${p.codigo})` : n(p);
+}
+
+// Empareja códigos que ya no existen con el proyecto que los usó antes.
+// historial = [{ codigo, anteriores: [códigos] }]. Sólo si un único proyecto lo tuvo. Devuelve [{ antes, ahora }].
+export function emparejarCodigos(huerfanos, historial) {
+  const igual = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+  return huerfanos.flatMap((antes) => {
+    const m = historial.filter((h) => h.anteriores.some((c) => igual(c, antes)));
+    return m.length === 1 ? [{ antes, ahora: m[0].codigo }] : [];
+  });
+}
+
 // Normaliza un proyecto de cualquier origen al formato que usan las páginas.
 function fromListItem(it) {
   const f = it.fields || {};
@@ -140,7 +156,7 @@ export class ProjectRegistry {
           fromList.push(...(page.value || []).map(fromListItem));
           url = page["@odata.nextLink"] || null;
         }
-        this.status = "ok";
+        this.status = "ok"; this.error = null;
       }
     } catch (e) {
       this.status = "error"; this.error = e.message;
@@ -240,6 +256,20 @@ export class ProjectRegistry {
     });
   }
 
+  // Códigos que tuvo antes cada proyecto, según el historial de versiones de la lista de SharePoint.
+  // Devuelve [{ codigo, anteriores }]. Un proyecto cuyo historial no se puede leer va sin anteriores.
+  async codigosAnteriores(projects) {
+    const site = await this._site(), list = await this._list();
+    if (!list) return [];
+    return Promise.all(projects.filter((p) => p.id).map(async (p) => {
+      try {
+        const r = await this.graph(`/sites/${site}/lists/${list}/items/${p.id}/versions?$expand=fields`);
+        const cods = (r.value || []).map((v) => String(v.fields?.Codigo || "").trim()).filter((c) => c && c.toLowerCase() !== p.codigo.toLowerCase());
+        return { codigo: p.codigo, anteriores: [...new Set(cods)] };
+      } catch (e) { console.warn(`Sin historial del proyecto ${p.codigo}`, e); return { codigo: p.codigo, anteriores: [] }; }
+    }));
+  }
+
   // Quita el proyecto de la lista. La carpeta y sus documentos no se tocan.
   async remove(id) {
     const site = await this._site(), list = await this._list();
@@ -256,7 +286,7 @@ export class MockProjectRegistry {
     // Un proyecto con archivo: true simula uno de /config/proyectos.js (sólo lectura).
     this.items = initial.filter((p) => !p.archivo).map((p) => ({ id: this._id(), origen: "lista", codigo: p.codigo, nombre: p.nombre,
       url: `https://demo.sharepoint.com/sites/Demo/Documentos/${p.carpeta}`, carpeta: p.carpeta, cliente: p.cliente || "", iniciales: p.iniciales || "",
-      plantilla: p.plantilla || "", opcionales: p.opcionales || "", creadoPor: p.creadoPor || "" }));
+      plantilla: p.plantilla || "", opcionales: p.opcionales || "", creadoPor: p.creadoPor || "", anteriores: p.anteriores || [] }));
     this.fileItems = initial.filter((p) => p.archivo).map((p) => ({ origen: "archivo", codigo: p.codigo, nombre: p.nombre, carpeta: p.carpeta,
       cliente: p.cliente || "", iniciales: p.iniciales || "" }));
   }
@@ -290,5 +320,6 @@ export class MockProjectRegistry {
     const p = this.items.find((x) => x.id === id);
     if (p) Object.assign(p, { plantilla: String(plantilla || "").toUpperCase(), opcionales: opcionales || "" });
   }
+  async codigosAnteriores(projects) { return projects.map((p) => ({ codigo: p.codigo, anteriores: p.anteriores || [] })); }
   async remove(id) { this.items = this.items.filter((p) => p.id !== id); }
 }

@@ -142,6 +142,29 @@ export function asignacionesPendientes(projects, users) {
   return out;
 }
 
+// Los usuarios guardan el CÓDIGO de sus proyectos. Si a un proyecto se le cambia el código, sus filas quedan con el antiguo.
+// Códigos asignados a alguien que ya no son de ningún proyecto (los administradores no cuentan: ven todos).
+export function codigosHuerfanos(users, projects) {
+  const out = new Map();
+  for (const u of users || []) {
+    if (normalizeRole(u.rol) === ROLES.ADMIN) continue;
+    for (const c of parseCodes(u.proyectos)) if (!(projects || []).some((p) => sameCode(p.codigo, c))) out.set(c.toUpperCase(), c.toUpperCase());
+  }
+  return [...out.values()];
+}
+
+// Filas de usuario que cambian al reemplazar códigos. cambios = [{ antes, ahora }]. Devuelve [{ user, proyectos }].
+export function reemplazarCodigos(users, cambios) {
+  const out = [];
+  for (const u of users || []) {
+    if (normalizeRole(u.rol) === ROLES.ADMIN) continue;
+    const tiene = parseCodes(u.proyectos);
+    if (!tiene.some((c) => cambios.some((x) => sameCode(x.antes, c)))) continue;
+    out.push({ user: u, proyectos: [...new Set(tiene.map((c) => (cambios.find((x) => sameCode(x.antes, c))?.ahora || c).toUpperCase()))] });
+  }
+  return out;
+}
+
 // Qué puede hacer el usuario en un proyecto (project = {codigo} o null = toda la biblioteca).
 export function permissions(user, project) {
   const role = user?.role;
