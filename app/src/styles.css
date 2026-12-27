@@ -140,8 +140,14 @@ body { margin: 0; background: var(--fondo); }
   font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--gris); border: 1px solid var(--borde-fuerte); border-radius: 4px; padding: 1px 6px;
 }
+/* Espacios de carga mientras se leen los accesos (sólo la primera vez en el equipo) */
+.app-carga { pointer-events: none; animation: pulso-carga 1.4s ease-in-out infinite; }
+.linea-carga { height: 12px; border-radius: 4px; background: var(--borde); margin-top: 4px; }
+.linea-carga.corta { width: 45%; }
+@keyframes pulso-carga { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) {
   .app, .app-flecha { transition: none; }
+  .app-carga { animation: none; }
 }
 @media (max-width: 520px) {
   .marca small { display: none; }

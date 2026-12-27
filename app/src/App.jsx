@@ -541,8 +541,10 @@ function saludo(hora = new Date().getHours()) {
 // Cotizaciones (lista CotizacionesEquipo) y a Finanzas (lista ConfigFinanzas).
 //   centros   Centros de costo: sólo jefes de proyecto y administradores (pedido de Fabian, 2026-12-03).
 //   clientes  Carteras de clientes y de proveedores: jefes de proyecto y administradores (pedido de Fabian, 2026-12-06).
-// Si no se puede leer (sin señal, sesión caducada) se usa lo último que se supo en este equipo para esa
-// cuenta; si nunca se supo, sólo se muestra Gestión documental. Cada aplicación vuelve a revisar al abrirse.
+// La consulta tarda unos segundos: al abrir se muestra de inmediato lo último que se supo en este equipo para esa
+// cuenta y se corrige cuando responde SharePoint. La primera vez (nada guardado) se ve Gestión documental con
+// espacios de carga. Si no se puede leer (sin señal, sesión caducada) queda lo guardado; si nunca se supo, sólo
+// Gestión documental. Cada aplicación vuelve a revisar al abrirse.
 const CLAVE_ACCESO = "portal.acceso";
 //   mantenciones  todos: la app muestra sólo los contratos que SharePoint deja leer a cada uno.
 //   externo   quien entra y no está en Gestión de usuarios (cliente invitado): ve sólo las apps con "clientes: true".
@@ -557,14 +559,22 @@ function accesoGuardado(correo) {
   }
 }
 
+// Falla pasajera (red, límite de Graph, servidor): no dice nada sobre los permisos de la persona.
+const esPasajero = (e) => e instanceof TypeError || e?.status === 429 || e?.status >= 500;
+
+// Devuelve null mientras no se sabe nada de la cuenta (primera vez en este equipo).
 function useAcceso() {
   const { instance } = useMsal();
-  const [acceso, setAcceso] = useState({ admin: null, centros: null, clientes: null, proveedores: null, cotizaciones: null, finanzas: null, mantenciones: null, externo: null });
+  const [acceso, setAcceso] = useState(() => {
+    const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
+    return accesoGuardado((account?.username || "").toLowerCase());
+  });
   useEffect(() => {
     let vigente = true;
     const account = instance.getActiveAccount() || instance.getAllAccounts()[0];
     if (!account) return undefined;
     const correo = (account.username || "").toLowerCase();
+    const previo = accesoGuardado(correo);
     (async () => {
       try {
         const { RoleRegistry, ROLES, puedeCentrosCosto, puedeCartera } = await import(/* @vite-ignore */ "/sharepoint/roles.js");
@@ -586,6 +596,8 @@ function useAcceso() {
         // no cuenta: ahí se sigue mostrando lo de siempre.
         const registrado = !!(user && (user.registered || user.provisional || user.source === "config"));
         const externo = !registrado && (registro.users.status === "ok" || /\b40[134]\b/.test(registro.users.error || ""));
+        // Falla de red al leer la lista: no es "sin permisos", así que no se guarda ni reemplaza lo que ya se sabía.
+        if (!registrado && !externo && registro.users.status === "error") throw new Error(registro.users.error);
         const admin = user?.role === ROLES.ADMIN;
         const centros = puedeCentrosCosto(user);
         // Mismo criterio que Centros de costo (jefes y administradores); el respaldo cubre un roles.js antiguo en caché.
@@ -596,8 +608,9 @@ function useAcceso() {
             const { CotStore, permisosCot } = await import(/* @vite-ignore */ "/cotizaciones/datos.js");
             const equipo = await new CotStore(graph).equipo();
             cotizaciones = permisosCot(user, equipo).acceso;
-          } catch {
-            cotizaciones = false; // sin lista o sin permiso en el sitio: no puede cotizar
+          } catch (e) {
+            // sin lista o sin permiso en el sitio: no puede cotizar
+            cotizaciones = esPasajero(e) && !!previo?.cotizaciones;
           }
         }
         // Cartera de clientes: jefes y administradores, y también los ingenieros con acceso a Cotizaciones
@@ -610,8 +623,9 @@ function useAcceso() {
             const { FinanzasStore, puedeFinanzas } = await import(/* @vite-ignore */ "/finanzas/datos.js");
             const fin = new FinanzasStore(graph);
             finanzas = puedeFinanzas({ email: account.username, role: user?.role }, await fin.config());
-          } catch {
-            finanzas = false; // sin lista o sin permiso en el sitio de administración
+          } catch (e) {
+            // sin lista o sin permiso en el sitio de administración
+            finanzas = esPasajero(e) && !!previo?.finanzas;
           }
         }
         const nuevo = { admin, centros, clientes, proveedores, cotizaciones, finanzas, mantenciones: true, externo };
@@ -620,7 +634,7 @@ function useAcceso() {
         } catch {}
         if (vigente) setAcceso(nuevo);
       } catch {
-        if (vigente) setAcceso(accesoGuardado(correo) || SIN_ACCESO);
+        if (vigente) setAcceso(previo || SIN_ACCESO);
       }
     })();
     return () => {
@@ -642,7 +656,9 @@ function Inicio() {
   const { instance, accounts } = useMsal();
   const account = instance.getActiveAccount() || accounts[0];
   const nombre = (account?.name || "").split(" ")[0];
-  const acceso = useAcceso();
+  const accesoSabido = useAcceso();
+  const cargando = !accesoSabido;
+  const acceso = accesoSabido || { ...SIN_ACCESO, mantenciones: false };
   const apps = acceso.externo
     ? APLICACIONES.filter((a) => a.clientes)
     : APLICACIONES.filter((a) => (!a.soloAdmin || acceso.admin) && (!a.requiere || acceso[a.requiere]));
@@ -667,7 +683,7 @@ function Inicio() {
         <h2 id="titulo-apps" className="encabezado-seccion">
           Aplicaciones
         </h2>
-        <ul className="apps">
+        <ul className="apps" aria-busy={cargando}>
           {apps.map((a) => (
             <li key={a.id}>
               <a className="app" href={a.href}>
@@ -687,7 +703,24 @@ function Inicio() {
               </a>
             </li>
           ))}
+          {cargando &&
+            [1, 2, 3].map((n) => (
+              <li key={`carga-${n}`} aria-hidden="true">
+                <div className="app app-carga">
+                  <span className="app-icono" />
+                  <span className="app-texto">
+                    <span className="linea-carga corta" />
+                    <span className="linea-carga" />
+                  </span>
+                </div>
+              </li>
+            ))}
         </ul>
+        {cargando && (
+          <p className="nota" role="status">
+            Cargando tus aplicaciones…
+          </p>
+        )}
       </section>
 
       <TarjetaInstalar compacta />
