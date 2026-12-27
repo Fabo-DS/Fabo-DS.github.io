@@ -9,8 +9,9 @@
 //  - Sin conexión: el service worker del sitio funciona igual que en Edge/Chrome.
 //  - PDF: el instalador registra la app para .pdf ("Abrir con" → Absolute). El archivo se
 //    abre en el visor con /visor-pdf/?compartido=ID y la página lo pide por preload.js.
+//  - Recorte de pantalla (Gestión documental): elegir-pantalla.html muestra las pantallas y ventanas.
 //  - Descargas: las maneja Electron con el cuadro "Guardar como" de Windows.
-const { app, BrowserWindow, ipcMain, shell, Menu, session } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Menu, session, desktopCapturer } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
@@ -132,6 +133,46 @@ ipcMain.handle("leer-compartido", async (e, id) => {
   return { nombre: c.nombre, datos: new Uint8Array(datos) };
 });
 
+// Recorte de pantalla: Electron no trae el cuadro "Elige qué compartir" de Chrome, así que se muestra
+// uno propio con miniaturas. Devuelve la fuente elegida o null si se cierra.
+async function elegirPantalla(padre) {
+  // Por separado: si falla una (pantallas o ventanas), igual se ofrecen las otras.
+  const lista = [];
+  for (const tipo of ["screen", "window"]) {
+    try { lista.push(...await desktopCapturer.getSources({ types: [tipo], thumbnailSize: { width: 400, height: 250 } })); }
+    catch (e) { console.error("Captura de pantalla:", tipo, e); }
+  }
+  return new Promise((listo) => {
+    const w = new BrowserWindow({
+      parent: padre || undefined, modal: !!padre, width: 900, height: 620, minWidth: 480, minHeight: 360,
+      minimizable: false, maximizable: false, show: false, autoHideMenuBar: true, title: "Recorte de pantalla",
+      icon: path.join(__dirname, "build", "icon.png"),
+      webPreferences: { preload: path.join(__dirname, "elegir-preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    });
+    let elegida = null;
+    let pantallas = 0;
+    const total = lista.filter((f) => f.id.startsWith("screen:")).length;
+    w.webContents.ipc.handle("fuentes", () => lista.map((f) => {
+      const pantalla = f.id.startsWith("screen:");
+      return { id: f.id, pantalla, nombre: pantalla ? (total > 1 ? `Pantalla ${++pantallas}` : "Pantalla completa") : f.name, miniatura: f.thumbnail.isEmpty() ? "" : f.thumbnail.toDataURL() };
+    }));
+    w.webContents.ipc.handle("elegir", (_e, id) => { elegida = lista.find((f) => f.id === id) || null; w.close(); });
+    w.once("ready-to-show", () => w.show());
+    w.once("closed", () => listo(elegida));
+    w.loadFile(path.join(__dirname, "elegir-pantalla.html"));
+  });
+}
+
+async function atenderCaptura(pedido, responder) {
+  let fuente = null;
+  try {
+    // Sólo imagen y sólo para la plataforma. (Capturar el audio del equipo no está en esta app.)
+    if (new URL(pedido.securityOrigin).origin === ORIGEN && pedido.videoRequested && !pedido.audioRequested) fuente = await elegirPantalla(ventana);
+  } catch (e) { console.error("Captura de pantalla:", e); }
+  // Sin fuente, Electron rechaza el pedido (y avisa con una excepción aquí): la página lo toma como cancelado.
+  try { responder(fuente ? { video: fuente } : null); } catch { /* cancelado */ }
+}
+
 // Una sola ventana: abrir otro PDF con la app lo manda a la ventana abierta.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -146,6 +187,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
+    session.defaultSession.setDisplayMediaRequestHandler(atenderCaptura);
     // Las descargas van a la carpeta Descargas con el cuadro "Guardar como".
     session.defaultSession.on("will-download", (_e, item) => {
       item.setSaveDialogOptions({ defaultPath: path.join(app.getPath("downloads"), item.getFilename()) });

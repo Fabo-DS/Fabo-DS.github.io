@@ -3,6 +3,7 @@
 //   blankDocx() / blankXlsx()        File de Word / Excel vacío y válido (ZIP sin comprimir, sin librerías).
 //   initialsOf("Fabián Díaz")         "FD" (sin tildes, para el nombre del archivo).
 //   photoName(fecha, "FD")            "FOTO_2026-11-30_20-49-05_FD.jpg"
+//   snipName(fecha, "FD", "TO")       "RECORTE_2026-12-26_23-40-05_FD_TO.png" (recorte de pantalla: persona y proyecto)
 //   stampPhoto(file, { fecha, iniciales, proyecto })  File JPEG con la marca de agua "Absolute Control" y la fecha.
 //
 // Todo es lógica del navegador; blankDocx/blankXlsx/initialsOf/photoName también corren en Node (pruebas).
@@ -97,8 +98,12 @@ export function initialsOf(name, email = "") {
 }
 const pad = (n) => String(n).padStart(2, "0");
 export const stampDate = (d) => `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-export const photoName = (d, ini) =>
-  `FOTO_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}_${ini}.jpg`;
+const nameDate = (d) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+export const photoName = (d, ini) => `FOTO_${nameDate(d)}_${ini}.jpg`;
+// proyecto: iniciales del proyecto; vacío en "Toda la biblioteca" (no hay proyecto).
+export const snipName = (d, ini, proyecto = "") =>
+  `RECORTE_${[nameDate(d), ini, strip(proyecto).toUpperCase().replace(/[^A-Z0-9-]/g, "")].filter(Boolean).join("_")}.png`;
 
 const MAX_SIDE = 4096;
 async function loadImage(file) {

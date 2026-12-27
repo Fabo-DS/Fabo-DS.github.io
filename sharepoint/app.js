@@ -15,7 +15,8 @@ import {
 } from "./iso.js";
 import { TemplateStore, MockTemplateStore } from "./plantillas.js";
 import { openUploadWizard, segmentControl } from "./carga.js";
-import { blankDocx, blankXlsx, initialsOf, stampPhoto } from "./agregar.js";
+import { blankDocx, blankXlsx, initialsOf, stampPhoto, snipName } from "./agregar.js";
+import { recorteDisponible, appSinRecorte, capturarPantalla, elegirZona } from "./recorte.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import { ActivityLog, MockActivity, ACCIONES } from "./actividad.js";
 import { notaVacia, docVacio, desempaquetar, tituloNota } from "./notas.js";
@@ -1441,9 +1442,9 @@ function openAddMenu() {
   $("addWhere").textContent = "En " + [rootLabel(), ...state.path.map((p) => p.name)].join(" / ");
   const sinSenal = !navigator.onLine;
   for (const b of dlg.querySelectorAll("[data-add]")) {
-    b.closest("li").hidden = b.dataset.add === "folder" ? !perm.createFolder : !perm.upload;
+    b.closest("li").hidden = b.dataset.add === "folder" ? !perm.createFolder : !perm.upload || (b.dataset.add === "snip" && !recorteDisponible());
     // Sin señal sólo se puede crear carpetas, sacar o elegir fotos y escribir notas (quedan en el equipo).
-    const offOk = ["folder", "photo", "camera", "nota"].includes(b.dataset.add);
+    const offOk = ["folder", "photo", "camera", "snip", "nota"].includes(b.dataset.add);
     b.disabled = sinSenal && !offOk;
     b.closest("li").classList.toggle("needs-net", sinSenal && !offOk);
   }
@@ -1458,6 +1459,7 @@ async function addAction(act) {
   if (act === "upload") return $("fileInput").click();
   if (act === "photo") return $("photoInput").click();
   if (act === "camera") return takePhoto();
+  if (act === "snip") return takeSnip();
   if (act === "word") return uploadFiles([blankDocx()], { open: true });
   if (act === "nota") return openNote(null);
   if (act === "excel") {
@@ -1465,6 +1467,26 @@ async function addAction(act) {
     if (!name?.trim()) return;
     return uploadFiles([blankXlsx(/\.xlsx$/i.test(name.trim()) ? name.trim() : name.trim() + ".xlsx")], { open: true });
   }
+}
+
+// Recorte de pantalla (computador): se elige pantalla, ventana o pestaña, se marca la zona y queda como PNG
+// en la carpeta actual: RECORTE_fecha_hora_PERSONA_PROYECTO.png. Como las fotos, no pasa por la revisión ISO.
+async function takeSnip() {
+  if (appSinRecorte()) { banner("Para sacar recortes, actualiza la app de Windows: descárgala de nuevo en documentos.abscontrol.cl/descargar-app y ábrela otra vez.", true); return; }
+  try {
+    for (;;) {
+      const captura = await capturarPantalla();
+      if (!captura) return;
+      const fecha = new Date();
+      const p = state.project, name = snipName(fecha, initialsOf(state.me?.name, state.me?.email), p ? p.iniciales || projectSegmentValue(iso, p.codigo) || p.codigo : "");
+      const zona = await elegirZona(captura, { donde: `${name} · en ${[rootLabel(), ...state.path.map((x) => x.name)].join(" / ")}` });
+      if (zona === "repetir") continue;
+      if (!zona) return;
+      const blob = await new Promise((r) => zona.toBlob(r, "image/png"));
+      if (!blob) throw new Error("no se pudo crear la imagen");
+      return await uploadFiles([new File([blob], name, { type: "image/png", lastModified: fecha.getTime() })], { skipIso: true, photo: true });
+    }
+  } catch (e) { banner("No se pudo sacar el recorte: " + e.message, true); }
 }
 
 // Sacar foto: en celular y tablet abre la cámara del sistema; en el computador, la cámara web en la página.

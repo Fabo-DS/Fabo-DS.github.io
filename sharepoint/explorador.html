@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gestión documental · Absolute</title>
-  <link rel="stylesheet" href="styles.css?v=39">
+  <link rel="stylesheet" href="styles.css?v=40">
   <!-- Tema claro/oscuro compartido (sin defer para evitar parpadeo) -->
   <script src="/config/tema.js"></script>
   <!-- Iconos de línea monocromáticos (heredan el color del texto) -->
@@ -173,6 +173,7 @@
       <li><button type="button" data-add="nota"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-note"/></svg></span><span class="al"><b>Nota</b><small>Escribe, dibuja o transcribe; se guarda en Word</small></span></button></li>
       <li><button type="button" data-add="photo"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-image"/></svg></span><span class="al"><b>Subir foto</b></span></button></li>
       <li><button type="button" data-add="camera"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-camera"/></svg></span><span class="al"><b>Sacar foto</b><small>Con fecha, iniciales y marca Absolute Control</small></span></button></li>
+      <li><button type="button" data-add="snip"><span class="si" aria-hidden="true"><svg class="ic" aria-hidden="true"><use href="#ic-crop"/></svg></span><span class="al"><b>Recorte de pantalla</b><small>Elige una ventana o pantalla y marca la zona</small></span></button></li>
     </ul>
     <form method="dialog"><button class="sheet-cancel" type="submit">Cancelar</button></form>
   </dialog>
@@ -184,6 +185,26 @@
       <video id="camVideo" playsinline muted></video>
       <p id="camMsg" class="muted"></p>
       <div class="row-actions"><button id="camShot" class="btn primary" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-camera"/></svg> Tomar foto</button></div>
+    </div>
+  </dialog>
+
+  <!-- Recorte de pantalla (recorte.js): se marca la zona sobre la captura. -->
+  <dialog id="cropDlg" class="crop" aria-labelledby="cropTitle">
+    <div class="crop-head">
+      <div class="crop-info"><div id="cropTitle" class="preview-title">Recorte de pantalla</div><div id="cropWhere" class="muted"></div></div>
+      <button id="cropClose" class="btn" type="button" aria-label="Cerrar sin guardar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
+    </div>
+    <div class="crop-body">
+      <div id="cropStage" class="crop-stage" tabindex="-1">
+        <canvas id="cropImg"></canvas>
+        <div id="cropBox" class="crop-box" hidden><i data-esq="nw"></i><i data-esq="ne"></i><i data-esq="sw"></i><i data-esq="se"></i></div>
+      </div>
+    </div>
+    <div class="crop-foot">
+      <span id="cropMsg" class="muted" role="status"></span>
+      <button id="cropRetry" class="btn ghost" type="button"><svg class="ic" aria-hidden="true"><use href="#ic-refresh"/></svg> Volver a capturar</button>
+      <button id="cropAll" class="btn ghost" type="button">Toda la imagen</button>
+      <button id="cropSave" class="btn primary" type="button" title="Guardar en la carpeta (Enter)" disabled><svg class="ic" aria-hidden="true"><use href="#ic-check"/></svg> Guardar recorte</button>
     </div>
   </dialog>
 
@@ -468,6 +489,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=40"></script>
+  <script type="module" src="app.js?v=41"></script>
 </body>
 </html>
