@@ -118,7 +118,8 @@ table.users { width: 100%; border-collapse: collapse; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 320px; }
 .chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--accent-soft); color: var(--text); white-space: nowrap; }
 .chip.all { background: transparent; border: 1px dashed var(--line-2); color: var(--muted); }
-.chip-name { color: var(--muted); }
+.chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.chip.viejo { background: transparent; border: 1px dashed var(--line-2); color: var(--muted); }
 .c-last { white-space: nowrap; color: var(--muted); }
 .c-act { text-align: right; width: 1%; }
 .empty { padding: 32px; text-align: center; color: var(--muted); }
@@ -146,7 +147,6 @@ legend { padding: 0 4px; font-weight: 500; }
 
 @media (max-width: 1000px) {
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .chip-name { display: none; }
 }
 /* Celular: cada usuario es una tarjeta con sus cifras debajo. */
 @media (max-width: 720px) {
@@ -199,8 +199,8 @@ legend { padding: 0 4px; font-weight: 500; }
 .matriz .m-user { position: sticky; left: 0; z-index: 1; text-align: left; min-width: 180px; max-width: 240px; border-right: 1px solid var(--line); }
 .matriz thead .m-user { z-index: 3; }
 .matriz .m-user b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.matriz .m-proy { min-width: 56px; }
-.matriz .m-proy .m-cod { display: block; color: var(--text); }
+.matriz .m-proy { min-width: 96px; max-width: 150px; }
+.matriz .m-proy .m-nom { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--text); overflow-wrap: break-word; line-height: 1.25; }
 .matriz .m-proy .m-sp { display: block; font-size: 11px; font-weight: 400; }
 .matriz .m-sep { border-left: 2px solid var(--line); }
 .matriz tbody tr:hover td { background: var(--hover, rgba(127,127,127,.06)); }
@@ -213,7 +213,7 @@ button.mat-c:hover { border-color: var(--accent, #2563eb); }
 button.mat-c:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; }
 button.mat-c[aria-busy="true"] { opacity: .5; cursor: progress; }
 .mat-ley .mat-c { width: 14px; height: 14px; border-radius: 4px; }
-@media (max-width: 720px) { .matriz .m-user { min-width: 120px; max-width: 150px; } .matriz .m-proy { min-width: 48px; } }
+@media (max-width: 720px) { .matriz .m-user { min-width: 120px; max-width: 150px; } .matriz .m-proy { min-width: 104px; max-width: 130px; } }
 
 /* Acceso en SharePoint en el celular: cada fila como tarjeta, para que el botón Proteger quede dentro de la pantalla
    (antes la tabla se salía del recuadro y el toque no llegaba al botón). Hasta 1000 px: algunos celulares muestran

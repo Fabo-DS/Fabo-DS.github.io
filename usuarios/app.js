@@ -15,8 +15,8 @@
 // Modo demo: ?demo=1 (datos simulados).
 import { getAuth, demoAuth } from "/sharepoint/auth.js";
 import { GraphLibrary, MockLibrary } from "/sharepoint/graph.js";
-import { ProjectRegistry, MockProjectRegistry } from "/sharepoint/proyectos.js";
-import { ROLES, ROLE_LIST, ROLE_INFO, RoleRegistry, MockRoleRegistry, DEMO_USERS, permissions, sameCode, asignacionesPendientes } from "/sharepoint/roles.js";
+import { ProjectRegistry, MockProjectRegistry, nombreProyecto, emparejarCodigos } from "/sharepoint/proyectos.js";
+import { ROLES, ROLE_LIST, ROLE_INFO, RoleRegistry, MockRoleRegistry, DEMO_USERS, permissions, sameCode, asignacionesPendientes, codigosHuerfanos, reemplazarCodigos } from "/sharepoint/roles.js";
 import { ActivityLog, MockActivity, PERIODOS, desdePeriodo, resumirActividad, totales } from "/sharepoint/actividad.js";
 import { CotStore, MockCotStore, cotConfig, ROLES_COTIZAN, ACCESO_INFO } from "/cotizaciones/datos.js";
 import { datosDemo } from "/cotizaciones/demo.js";
@@ -32,12 +32,13 @@ const num = new Intl.NumberFormat("es-CL");
 const fechaCorta = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short" });
 const DEMO_PROJECTS = [
   { codigo: "PRY01", nombre: "Planta de bombeo Norte", carpeta: "Proyectos/PRY01" },
-  { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02" },
+  { codigo: "PRY02", nombre: "Ampliación subestación", carpeta: "Proyectos/PRY02", anteriores: ["SUBEST"] },
   { codigo: "GEN", nombre: "General / corporativo", carpeta: "General", archivo: true },
 ];
 
 const state = {
   auth: null, roles: null, registry: null, activity: null, admin: null, sitio: null,
+  recod: [], // códigos antiguos con su proyecto actual: [{ antes, ahora }]
   me: null, users: [], projects: [], events: [], actStatus: "unknown",
   periodo: "semana", sort: { key: "nombre", desc: false },
   // Cotizaciones: status "cargando" | "ok" | "missing" | "error"
@@ -52,7 +53,11 @@ function toast(msg) {
 }
 function banner(msg, error = false) { const b = $("banner"); b.hidden = !msg; b.className = "banner" + (error ? " error" : ""); b.textContent = msg || ""; }
 const iniciales = (n) => { const p = String(n || "").trim().split(/\s+/); return ((p[0]?.[0] || "") + (p.length > 1 ? p.at(-1)[0] : "")).toUpperCase() || "?"; };
-const projName = (c) => state.projects.find((p) => sameCode(p.codigo, c))?.nombre || c;
+const proyDe = (c) => state.projects.find((p) => sameCode(p.codigo, c));
+// La página siempre muestra el nombre actual del proyecto; el código sólo sirve para guardar la asignación.
+const projName = (c) => { const p = proyDe(c); return p ? nombreProyecto(p, state.projects) : c; };
+const chipProy = (c) => proyDe(c) ? `<span class="chip" title="${esc(projName(c))} · código ${esc(c)}">${esc(projName(c))}</span>`
+  : `<span class="chip viejo" title="El código ${esc(c)} ya no es de ningún proyecto: cambió o el proyecto se quitó">${esc(c)} · sin proyecto</span>`;
 const hace = (iso) => {
   if (!iso) return "—";
   const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
@@ -113,7 +118,7 @@ function render() {
   const m = (n) => sinRegistro ? '<span class="muted">—</span>' : n ? num.format(n) : '<span class="muted">0</span>';
   $("rows").innerHTML = list.map((u) => {
     const proys = u.rol === ROLES.ADMIN ? '<span class="chip all">Todos los proyectos</span>'
-      : u.proyectos.length ? u.proyectos.map((c) => `<span class="chip" title="${esc(projName(c))}">${esc(c)}<span class="chip-name"> · ${esc(projName(c))}</span></span>`).join("")
+      : u.proyectos.length ? u.proyectos.map(chipProy).join("")
       : '<span class="muted">Sin proyectos</span>';
     return `<tr>
       <td class="c-user"><div class="c-user-in"><span class="avatar" aria-hidden="true">${esc(iniciales(u.nombre))}</span>
@@ -142,15 +147,15 @@ function renderMatriz(list = filas().list) {
   const mCot = cot ? new Set(miembrosApp(cot, d).usuarios) : new Set(), mFin = fin ? new Set(miembrosApp(fin, d).usuarios) : new Set();
   const sp = (c) => a.proys[c] === true ? '<span class="m-sp ok" title="Protegido en SharePoint: sólo sus asignados">✓ SP</span>'
     : a.proys[c] === false ? '<span class="m-sp pend" title="Sin permisos propios en SharePoint">sin SP</span>' : '<span class="m-sp">&nbsp;</span>';
-  const head = `<thead><tr><th class="m-user">Usuario</th>${state.projects.map((p, i) => `<th class="m-proy${i === 0 ? "" : ""}" title="${esc(p.nombre)}"><span class="m-cod">${esc(p.codigo)}</span>${sp(p.codigo)}</th>`).join("")}
+  const head = `<thead><tr><th class="m-user">Usuario</th>${state.projects.map((p) => `<th class="m-proy" title="${esc(projName(p.codigo))} · código ${esc(p.codigo)}"><span class="m-nom">${esc(projName(p.codigo))}</span>${sp(p.codigo)}</th>`).join("")}
     <th class="m-proy m-sep" title="Acceso a la aplicación Cotizaciones">Cotiza&shy;ciones</th><th class="m-proy" title="Acceso a la aplicación Finanzas">Finanzas</th></tr></thead>`;
   const celdaApp = (on, admin, txt) => `<td class="${txt === "Cotizaciones" ? "m-sep" : ""}"><span class="mat-c ro${on || admin ? " on" : ""}${admin ? " todos" : ""}" role="img" aria-label="${on || admin ? "Con" : "Sin"} acceso a ${txt}" title="${admin ? "Administrador: siempre" : on ? "Con acceso" : "Sin acceso"} · se edita en Editar"></span></td>`;
   const body = list.map((u) => {
     const admin = u.rol === ROLES.ADMIN, mail = String(u.correo).toLowerCase();
     return `<tr><td class="m-user"><b>${esc(u.nombre)}</b><span class="muted">${esc(u.rol)}</span></td>${state.projects.map((p) => {
       const on = admin || u.proyectos.some((c) => sameCode(c, p.codigo));
-      return admin ? `<td><span class="mat-c on todos ro" role="img" aria-label="${esc(u.nombre)} ve ${esc(p.codigo)} por ser administrador" title="Administrador: ve todos los proyectos"></span></td>`
-        : `<td><button type="button" class="mat-c${on ? " on" : ""}" data-mat="${esc(u.id)}" data-proy="${esc(p.codigo)}" aria-pressed="${on}" aria-label="${esc(u.nombre)} en ${esc(p.codigo)}" title="${on ? "Quitar" : "Dar"} acceso a ${esc(p.codigo)} · ${esc(p.nombre)}"></button></td>`;
+      return admin ? `<td><span class="mat-c on todos ro" role="img" aria-label="${esc(u.nombre)} ve ${esc(projName(p.codigo))} por ser administrador" title="Administrador: ve todos los proyectos"></span></td>`
+        : `<td><button type="button" class="mat-c${on ? " on" : ""}" data-mat="${esc(u.id)}" data-proy="${esc(p.codigo)}" aria-pressed="${on}" aria-label="${esc(u.nombre)} en ${esc(projName(p.codigo))}" title="${on ? "Quitar" : "Dar"} acceso a ${esc(projName(p.codigo))}"></button></td>`;
     }).join("")}${celdaApp(mCot.has(mail), admin, "Cotizaciones")}${celdaApp(mFin.has(mail), admin, "Finanzas")}</tr>`;
   }).join("");
   t.innerHTML = head + `<tbody>${body || `<tr><td class="m-user muted" colspan="${state.projects.length + 3}">No hay usuarios que coincidan con el filtro.</td></tr>`}</tbody>`;
@@ -170,7 +175,7 @@ async function matrizClick(e) {
     await reloadUsers();
     state.admin.sincronizarSiProtegido(state.users);
     sincronizarAcceso(u, { ...u, proyectos });
-    toast(`${u.nombre}: ${on ? "sin acceso a" : "con acceso a"} ${cod}.`);
+    toast(`${u.nombre}: ${on ? "sin acceso a" : "con acceso a"} ${projName(cod)}.`);
   } catch (err) {
     b.classList.toggle("on", on); b.removeAttribute("aria-busy");
     toast("No se pudo guardar: " + err.message);
@@ -186,6 +191,8 @@ function renderSetup() {
   else if (reg.users.status === "error") partes.push(`<div class="setup-row err">No se pudo leer la lista de usuarios: ${esc(reg.users.error || "error desconocido")}</div>`);
   if (state.me.provisional && reg.ready) partes.push(`<div class="setup-row"><div>Todavía no hay administradores registrados; entras como administrador provisional.</div>
     <button class="btn primary" type="button" data-setup="yo">Registrarme como administrador</button></div>`);
+  if (state.recod.length) partes.push(`<div class="setup-row"><div><b>Hay usuarios con el código antiguo de un proyecto.</b> ${state.recod.map((x) => `${esc(x.antes)} ahora es <b>${esc(projName(x.ahora))}</b>`).join("; ")}. Al actualizar, ${esc(plural(reemplazarCodigos(state.users, state.recod).length, "usuario recupera", "usuarios recuperan"))} su acceso.</div>
+    <button class="btn primary" type="button" data-setup="codigos">Actualizar proyectos</button></div>`);
   if (state.actStatus === "missing" && !hayDatosViejos()) partes.push(`<div class="setup-row"><div><b>Las métricas de actividad aún no están activas.</b> Desde que actives el registro, Gestión documental anotará cada documento subido, modificado o abierto en la lista <b>${esc(state.activity.name)}</b>.</div>
     <button class="btn primary" type="button" data-setup="actividad">Activar registro</button></div>`);
   else if (state.actStatus === "error") partes.push(`<div class="setup-row err">No se pudo leer el registro de actividad.</div>`);
@@ -321,7 +328,7 @@ function renderAcceso() {
       : e === null ? '<span class="err">No se pudo revisar</span>'
       : e ? '<span class="ok">✓ Sólo sus asignados</span>'
       : `<span class="pend">Sin permisos propios.</span> <a href="/sharepoint/explorador.html?proyecto=${encodeURIComponent(p.codigo)}">Aplicar en Gestión documental</a> <span class="muted">(botón ✓ ISO › Permisos reales)</span>`;
-    return `<tr><td><b>${esc(p.codigo)}</b> <span class="muted">${esc(p.nombre)}</span></td><td>${esc(plural(n, "persona"))} + administradores</td><td>${est}</td></tr>`;
+    return `<tr><td><b>${esc(p.nombre)}</b> <span class="muted">${esc(p.codigo)}</span></td><td>${esc(plural(n, "persona"))} + administradores</td><td>${est}</td></tr>`;
   }).join("") : '<tr><td colspan="3" class="muted">No hay proyectos.</td></tr>';
   // Personas que siguen siendo miembros de un sitio completo: ven todo lo que no está protegido.
   const admins = new Set(miembrosApp(a.sp.apps[0], d).administradores);
@@ -388,7 +395,7 @@ async function sincronizarAcceso(antes, despues) {
     const nombre = (x) => sp.apps.find((a) => a.id === x.id)?.nombre || x.id;
     const fallos = apps.filter((x) => x.error), ok = apps.filter((x) => !x.error);
     if (fallos.length) toast(`No se pudo dar el acceso en SharePoint a ${fallos.map(nombre).join(", ")} (${fallos[0].error}). Pulsa "Volver a aplicar" en Acceso en SharePoint.`);
-    else if (ok.length + proys.length) toast(`Acceso en SharePoint actualizado (${[...ok.map(nombre), ...proys.map((x) => x.codigo)].join(", ")}).`);
+    else if (ok.length + proys.length) toast(`Acceso en SharePoint actualizado (${[...ok.map(nombre), ...proys.map((x) => projName(x.codigo))].join(", ")}).`);
     renderAcceso();
   } catch (e) { toast("No se pudo actualizar el acceso en SharePoint: " + e.message); }
 }
@@ -401,7 +408,7 @@ function renderProjChecks(sel = []) {
   $("rolInfo").textContent = ROLE_INFO[rol] || "";
   $("projList").innerHTML = state.projects.length ? state.projects.map((p) => `<label class="check">
       <input type="checkbox" name="proyectos" value="${esc(p.codigo)}"${sel.some((c) => sameCode(c, p.codigo)) ? " checked" : ""}>
-      <span><b>${esc(p.codigo)}</b> ${esc(p.nombre)}</span></label>`).join("")
+      <span><b>${esc(p.nombre)}</b> <span class="muted">${esc(p.codigo)}</span></span></label>`).join("")
     : '<span class="muted">No hay proyectos. Créalos en Gestión documental › Proyectos.</span>';
 }
 
@@ -541,9 +548,69 @@ async function asignarCreadores() {
 }
 
 async function reloadUsers() {
+  cambiosUsuarios++;
   const { user, users } = await state.roles.whoAmI(state.account);
   state.me = user; state.users = users;
   renderSetup(); render();
+}
+
+// Filtro por proyecto con los nombres actuales, sin perder lo elegido.
+function renderFiltroProy() {
+  const s = $("fProy"), v = s.value;
+  s.innerHTML = '<option value="">Todos los proyectos</option>' + state.projects.map((p) => `<option value="${esc(p.codigo)}">${esc(projName(p.codigo))}</option>`).join("");
+  s.value = proyDe(v)?.codigo || "";
+}
+
+// ---------- siempre al día ----------
+// Relee proyectos y usuarios al volver a la página y cada minuto mientras está a la vista. Se descarta si mientras
+// tanto se guardó algo o hay algo a medio editar, y si SharePoint falla se conserva lo que ya se veía.
+const CADA_MS = 60000, MIN_MS = 5000;
+let cambiosUsuarios = 0, ultimaLectura = 0, leyendo = false;
+const enEdicion = () => $("userDlg").open || !!state.acc.confirmar || !!state.acc.ocupado || !!document.querySelector('#matriz [aria-busy="true"], #setup button:disabled');
+async function refrescar() {
+  if (document.hidden || leyendo || enEdicion() || Date.now() - ultimaLectura < MIN_MS) return;
+  leyendo = true;
+  const antes = cambiosUsuarios;
+  try {
+    const [projects, who] = await Promise.all([state.registry.load(), state.roles.whoAmI(state.account)]);
+    if (state.registry.status === "error" || state.roles.users.status === "error") return;
+    if (antes !== cambiosUsuarios || enEdicion()) return;
+    if (JSON.stringify([projects, who.users]) === JSON.stringify([state.projects, state.users])) return;
+    const nuevos = projects.filter((p) => !proyDe(p.codigo));
+    state.projects = projects; state.me = who.user; state.users = who.users;
+    renderFiltroProy(); renderSetup(); render(); renderAcceso();
+    buscarCodigosViejos();
+    await Promise.all(nuevos.map(async (p) => { state.acc.proys[p.codigo] = await state.acc.sp.proyectoProtegido(p); }));
+    if (nuevos.length) renderAcceso();
+  } catch (e) { console.warn("No se pudo actualizar la tabla", e); }
+  finally { leyendo = false; ultimaLectura = Date.now(); }
+}
+function mantenerAlDia() {
+  ultimaLectura = Date.now();
+  document.addEventListener("visibilitychange", refrescar);
+  window.addEventListener("focus", refrescar);
+  setInterval(refrescar, CADA_MS);
+}
+
+// Usuarios con el código antiguo de un proyecto que cambió de código: se busca a qué proyecto corresponde.
+async function buscarCodigosViejos() {
+  const viejos = state.registry.status === "ok" ? codigosHuerfanos(state.users, state.projects) : [];
+  try { state.recod = viejos.length ? emparejarCodigos(viejos, await state.registry.codigosAnteriores(state.projects)) : []; }
+  catch (e) { state.recod = []; console.warn(e); }
+  renderSetup();
+}
+async function actualizarCodigos() {
+  const filas = reemplazarCodigos(state.users, state.recod);
+  try {
+    for (const { user: u, proyectos } of filas) await state.roles.saveUser({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol, proyectos }, state.users);
+  } finally {
+    marcarCambio();
+    await reloadUsers();
+    await buscarCodigosViejos();
+  }
+  state.admin.sincronizarSiProtegido(state.users);
+  for (const { user: u, proyectos } of filas) await sincronizarAcceso(u, { ...u, proyectos });
+  toast(`Proyectos actualizados en ${plural(filas.length, "usuario")}.`);
 }
 
 async function loadActivity() {
@@ -562,6 +629,7 @@ async function setupClick(e) {
   try {
     if (b.dataset.setup === "listas") { await state.roles.createLists(); await reloadUsers(); }
     if (b.dataset.setup === "yo") { await state.roles.saveUser({ nombre: state.me.name, correo: state.me.email, rol: ROLES.ADMIN }, state.users); await reloadUsers(); toast("Quedaste registrado como administrador."); }
+    if (b.dataset.setup === "codigos") await actualizarCodigos();
     if (b.dataset.setup === "actividad") { await state.activity.crear(); await loadActivity(); toast("Registro de actividad activado."); }
   } catch (err) { b.disabled = false; banner(err.message, true); }
 }
@@ -639,12 +707,14 @@ async function main() {
   }
   $("sub").textContent = "Usuarios, roles y actividad";
   $("fRol").insertAdjacentHTML("beforeend", ROLE_LIST.map((r) => `<option>${esc(r)}</option>`).join(""));
-  $("fProy").insertAdjacentHTML("beforeend", state.projects.map((p) => `<option value="${esc(p.codigo)}">${esc(p.codigo)} · ${esc(p.nombre)}</option>`).join(""));
+  renderFiltroProy();
   $("userForm").elements.rol.innerHTML = ROLE_LIST.map((r) => `<option>${esc(r)}</option>`).join("");
   $("rolesHelp").innerHTML = ROLE_LIST.map((r) => `<li><b>${esc(r)}</b>: ${esc(ROLE_INFO[r])}</li>`).join("");
   $("btnAdd").hidden = false; $("panel").hidden = false;
   renderSetup(); render();
   asignarCreadores();
+  buscarCodigosViejos();
+  mantenerAlDia();
   loadActivity();
   cargarSitio();
   cargarCot().then(() => { render(); if ($("userDlg").open) renderCot(); renderAcceso(); });

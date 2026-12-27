@@ -5,7 +5,7 @@ import { ProjectRegistry, MockProjectRegistry, clientList } from "./proyectos.js
 import { FolderTree } from "./tree.js";
 import {
   ROLES, ROLE_LIST, ROLE_INFO, REQUEST, RoleRegistry, MockRoleRegistry, DEMO_USERS,
-  permissions, visibleProjects, canResolveRequest, sameCode, conProyectosCreados, creadoPor, asignacionesPendientes,
+  permissions, visibleProjects, canResolveRequest, sameCode, conProyectosCreados, creadoPor, asignacionesPendientes, reemplazarCodigos,
 } from "./roles.js";
 import {
   isoConfig, parseNameCode, checkFile, folderRules, templatePaths, missingFolders, nextNumber, buildCode,
@@ -327,6 +327,22 @@ function resetProjectForm(p = null, focusFolder = false) {
   $("projMsg").textContent = ""; $("projMsg").className = "muted";
 }
 
+// Al cambiar el código de un proyecto, sus usuarios pasan al código nuevo (cada fila guarda códigos). Devuelve el aviso.
+async function recodificarUsuarios(antes, ahora) {
+  try {
+    const { users } = await state.roles.whoAmI(state.account);
+    if (state.roles.users?.status === "error") throw new Error(state.roles.users.error);
+    const filas = reemplazarCodigos(users, [{ antes, ahora }]);
+    for (const { user: u, proyectos } of filas) await state.roles.saveUser({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol, proyectos }, users);
+    state.users = (await state.roles.whoAmI(state.account)).users;
+    try { localStorage.setItem("absolute.usuariosCambiados", String(Date.now())); } catch {}
+    return `. Código ${ahora} actualizado en ${filas.length} usuario${filas.length === 1 ? "" : "s"}. Si el proyecto tenía permisos propios en SharePoint, vuelve a aplicarlos en ✓ ISO.`;
+  } catch (e) {
+    console.warn(e);
+    return `. ⚠ No se pudo pasar a los usuarios al código ${ahora} (${e.message}): hazlo en Gestión de usuarios.`;
+  }
+}
+
 async function saveProjectForm(e) {
   e.preventDefault();
   const f = e.target, msg = $("projMsg");
@@ -343,9 +359,10 @@ async function saveProjectForm(e) {
     const nuevo = f.elements.cliente.value === NEW_CLIENT;
     const saved = await state.registry.save(data, state.allProjects.filter((p) => p.origen === "lista"), knownClients());
     if (nuevo) await agregarACartera(data);
+    const recod = admin && previo && previo.codigo.toLowerCase() !== saved.codigo.toLowerCase() ? await recodificarUsuarios(previo.codigo, saved.codigo) : "";
     await reloadProjects(saved.codigo);
     renderProjectsDlg(); resetProjectForm();
-    msg.textContent = `✓ Guardado: ${saved.nombre}` + (!admin && !data.id ? ". Quedaste asignado como jefe de proyecto." : "");
+    msg.textContent = `✓ Guardado: ${saved.nombre}` + (!admin && !data.id ? ". Quedaste asignado como jefe de proyecto." : "") + recod;
   } catch (err) {
     msg.className = "err"; msg.textContent = "✗ " + err.message;
   }
