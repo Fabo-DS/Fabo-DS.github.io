@@ -9,7 +9,7 @@ const ORIGEN = arg ? arg.slice("--absolute-origen=".length) : "https://documento
 if (location.origin === ORIGEN) {
   contextBridge.exposeInMainWorld("AbsoluteEscritorio", {
     plataforma: "windows",
-    recortes: true, // main.js sabe elegir pantalla (sharepoint/recorte.js)
+    recortar: () => ipcRenderer.invoke("recortar"), // PNG de la zona marcada en cualquier pantalla, o null
     leerCompartido: (id) => ipcRenderer.invoke("leer-compartido", String(id)),
   });
 }

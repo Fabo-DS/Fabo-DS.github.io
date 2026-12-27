@@ -16,7 +16,7 @@ import {
 import { TemplateStore, MockTemplateStore } from "./plantillas.js";
 import { openUploadWizard, segmentControl } from "./carga.js";
 import { blankDocx, blankXlsx, initialsOf, stampPhoto, snipName } from "./agregar.js";
-import { recorteDisponible, appSinRecorte, capturarPantalla, elegirZona } from "./recorte.js";
+import { recorteDisponible, appSinRecorte, appRecorta, enWindows, capturarPantalla, elegirZona, archivoPegado, imagenPegada } from "./recorte.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
 import { ActivityLog, MockActivity, ACCIONES } from "./actividad.js";
 import { notaVacia, docVacio, desempaquetar, tituloNota } from "./notas.js";
@@ -1449,6 +1449,8 @@ function openAddMenu() {
     b.closest("li").classList.toggle("needs-net", sinSenal && !offOk);
   }
   $("addOffline").hidden = !sinSenal;
+  $("addSnipHint").textContent = appRecorta() ? "Marca la zona en cualquier pantalla"
+    : enWindows() ? "Más rápido: Win + Shift + S y aquí Ctrl + V" : "Elige una ventana o pantalla y marca la zona";
   dlg.showModal();
   placeMenu(dlg, PHONE() ? null : $("btnAdd"));
 }
@@ -1469,24 +1471,50 @@ async function addAction(act) {
   }
 }
 
-// Recorte de pantalla (computador): se elige pantalla, ventana o pestaña, se marca la zona y queda como PNG
-// en la carpeta actual: RECORTE_fecha_hora_PERSONA_PROYECTO.png. Como las fotos, no pasa por la revisión ISO.
+// Recorte de pantalla (computador). Queda como PNG en la carpeta actual: RECORTE_fecha_hora_PERSONA_PROYECTO.png.
+// Como las fotos, no pasa por la revisión ISO.
+//  - App de Windows: se marca la zona directo sobre cualquier pantalla y se guarda al soltar.
+//  - Navegador: obliga a elegir qué compartir y luego se marca la zona. Para saltarse eso, Win+Shift+S y Ctrl+V.
+function snipFileName(fecha) {
+  const p = state.project;
+  return snipName(fecha, initialsOf(state.me?.name, state.me?.email), p ? p.iniciales || projectSegmentValue(iso, p.codigo) || p.codigo : "");
+}
+const saveSnip = (blob, fecha) =>
+  uploadFiles([new File([blob], snipFileName(fecha), { type: "image/png", lastModified: fecha.getTime() })], { skipIso: true, photo: true });
+async function cropAndSave(captura, opts = {}) {
+  const fecha = new Date();
+  const zona = await elegirZona(captura, { ...opts, donde: `${snipFileName(fecha)} · en ${[rootLabel(), ...state.path.map((x) => x.name)].join(" / ")}` });
+  if (!zona || zona === "repetir") return zona;
+  const blob = await new Promise((r) => zona.toBlob(r, "image/png"));
+  if (!blob) throw new Error("no se pudo crear la imagen");
+  await saveSnip(blob, fecha);
+}
 async function takeSnip() {
   if (appSinRecorte()) { banner("Para sacar recortes, actualiza la app de Windows: descárgala de nuevo en documentos.abscontrol.cl/descargar-app y ábrela otra vez.", true); return; }
   try {
-    for (;;) {
+    if (appRecorta()) {
+      await new Promise((r) => setTimeout(r, 200)); // que el menú Agregar no salga en la imagen
+      const png = await window.AbsoluteEscritorio.recortar();
+      if (png) await saveSnip(new Blob([png], { type: "image/png" }), new Date());
+      return;
+    }
+    let r;
+    do {
       const captura = await capturarPantalla();
       if (!captura) return;
-      const fecha = new Date();
-      const p = state.project, name = snipName(fecha, initialsOf(state.me?.name, state.me?.email), p ? p.iniciales || projectSegmentValue(iso, p.codigo) || p.codigo : "");
-      const zona = await elegirZona(captura, { donde: `${name} · en ${[rootLabel(), ...state.path.map((x) => x.name)].join(" / ")}` });
-      if (zona === "repetir") continue;
-      if (!zona) return;
-      const blob = await new Promise((r) => zona.toBlob(r, "image/png"));
-      if (!blob) throw new Error("no se pudo crear la imagen");
-      return await uploadFiles([new File([blob], name, { type: "image/png", lastModified: fecha.getTime() })], { skipIso: true, photo: true });
-    }
+      r = await cropAndSave(captura);
+    } while (r === "repetir");
   } catch (e) { banner("No se pudo sacar el recorte: " + e.message, true); }
+}
+// Ctrl+V sobre la carpeta con una imagen copiada (Win+Shift+S): se confirma y se guarda como recorte.
+async function pasteSnip(e) {
+  if (state.query || document.querySelector("dialog[open]") || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  const f = archivoPegado(e);
+  if (!f) return;
+  e.preventDefault();
+  if (!can().upload) { banner("Tu rol no permite subir archivos en este proyecto.", true); return; }
+  try { await cropAndSave(await imagenPegada(f), { pegada: true }); }
+  catch (err) { banner("No se pudo guardar la imagen pegada: " + err.message, true); }
 }
 
 // Sacar foto: en celular y tablet abre la cámara del sistema; en el computador, la cámara web en la página.
@@ -2732,6 +2760,7 @@ function wire() {
   $("photoInput").addEventListener("change", (e) => { uploadPhotos([...e.target.files], false); e.target.value = ""; });
   $("cameraInput").addEventListener("change", (e) => { uploadPhotos([...e.target.files], true); e.target.value = ""; });
   $("btnAdd").addEventListener("click", openAddMenu);
+  document.addEventListener("paste", pasteSnip);
   $("addMenu").addEventListener("click", (e) => {
     const b = e.target.closest("[data-add]");
     if (b) addAction(b.dataset.add);

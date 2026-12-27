@@ -267,10 +267,14 @@ Pruebas: `node --test sharepoint/tests/notas.test.mjs`.
 
 ## Recorte de pantalla
 
-En computador, **Agregar → Recorte de pantalla** (`recorte.js`): se elige una ventana, pestaña o pantalla, se marca la
-zona sobre la imagen y se guarda en la carpeta abierta como `RECORTE_AAAA-MM-DD_HH-MM-SS_PERSONA_PROYECTO.png`. Las
-iniciales del proyecto son las de su cliente (las mismas del código de documentos; si no tiene, su código). Como las
-fotos, no pasa por la revisión del código ISO y sin señal queda en cola. En celular y tablet la opción no aparece. La app
-de Windows necesita la versión que trae `elegir-pantalla.html`; una anterior avisa que hay que actualizarla.
+En computador, **Agregar → Recorte de pantalla** (`recorte.js`) guarda en la carpeta abierta
+`RECORTE_AAAA-MM-DD_HH-MM-SS_PERSONA_PROYECTO.png`. Las iniciales del proyecto son las de su cliente (las del código de
+documentos; si no tiene, su código). Como las fotos, no pasa por la revisión ISO y sin señal queda en cola.
+
+- **App de Windows:** se marca la zona directo sobre cualquier pantalla y se guarda al soltar.
+- **Navegador:** por seguridad obliga a elegir qué ventana o pantalla compartir, y después se marca la zona.
+- **Sin ese cuadro, en el navegador:** Win+Shift+S (recorte de Windows) y Ctrl+V sobre la carpeta.
+
+En celular y tablet la opción no aparece.
 
 Pruebas: `node --test sharepoint/tests/recorte.test.mjs`.

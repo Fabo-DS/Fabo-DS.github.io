@@ -18,8 +18,8 @@
       "main.js",
       "preload.js",
       "sin-conexion.html",
-      "elegir-pantalla.html",
-      "elegir-preload.js",
+      "recorte.html",
+      "recorte-preload.js",
       "build/icon.png"
     ],
     "directories": {
