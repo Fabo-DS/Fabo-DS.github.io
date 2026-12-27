@@ -3,7 +3,8 @@
 //   recorteDisponible()                 true si el equipo permite capturar la pantalla.
 //   capturarPantalla()                  pide pantalla, ventana o pestaña y devuelve un canvas con UNA imagen.
 //                                       null si la persona cancela. Debe llamarse directo desde un clic.
-//   elegirZona(canvas, { donde })  abre #cropDlg para marcar la zona; devuelve el canvas recortado,
+//   archivoPegado(evento) / imagenPegada(archivo)   imagen de un Ctrl+V (p. ej. tras Win+Shift+S) y su canvas.
+//   elegirZona(canvas, { donde, pegada })  abre #cropDlg para marcar la zona; devuelve el canvas recortado,
 //                                       "repetir" (volver a capturar) o null si se cierra sin guardar.
 //   rectDe(a, b, w, h) / moverRect / estirarRect   geometría en píxeles de la imagen (pruebas en Node).
 //
@@ -27,9 +28,13 @@ export function estirarRect(r, esquina, p, w, h) {
 }
 
 // ---------- captura ----------
-// La app de Windows instalada antes de esta función no sabe elegir pantalla (app-windows/main.js).
-export const appSinRecorte = () => !!window.AbsoluteEscritorio && !window.AbsoluteEscritorio.recortes;
-export const recorteDisponible = () => !!navigator.mediaDevices?.getDisplayMedia && !matchMedia("(pointer: coarse)").matches;
+// App de Windows: marca la zona directo sobre todas las pantallas (app-windows/main.js). La 1.0.6 (recortes)
+// mostraba un cuadro para elegir y usa el camino del navegador; las anteriores no saben capturar.
+export const appRecorta = () => typeof window.AbsoluteEscritorio?.recortar === "function";
+export const appSinRecorte = () => !!window.AbsoluteEscritorio && !appRecorta() && !window.AbsoluteEscritorio.recortes;
+export const enWindows = () => /Windows/.test(navigator.userAgent);
+
+export const recorteDisponible = () => (appRecorta() || !!navigator.mediaDevices?.getDisplayMedia) && !matchMedia("(pointer: coarse)").matches;
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function capturarPantalla() {
@@ -63,15 +68,32 @@ export async function capturarPantalla() {
   }
 }
 
+// ---------- imagen pegada ----------
+export function archivoPegado(e) {
+  const cd = e.clipboardData;
+  // Word y Excel copian texto y además una imagen: eso no es un recorte.
+  if (!cd || cd.types.includes("text/plain")) return null;
+  return [...cd.files].find((f) => /^image\/(png|jpe?g|bmp|webp)$/.test(f.type)) || null;
+}
+export async function imagenPegada(archivo) {
+  const bmp = await createImageBitmap(archivo), cv = document.createElement("canvas");
+  cv.width = bmp.width; cv.height = bmp.height;
+  cv.getContext("2d").drawImage(bmp, 0, 0);
+  bmp.close();
+  return cv;
+}
+
 // ---------- elección de la zona ----------
 const MIN = 5; // menos que esto (px de la imagen) es un clic, no una zona
-export function elegirZona(captura, { donde = "" } = {}) {
+export function elegirZona(captura, { donde = "", pegada = false } = {}) {
   const dlg = $("cropDlg"), marco = $("cropStage"), caja = $("cropBox"), guardar = $("cropSave");
   const W = captura.width, H = captura.height;
-  let sel = null, gesto = null, salida = null;
+  // Una imagen pegada ya viene recortada: parte elegida entera, lista para guardar.
+  let sel = pegada ? { x: 0, y: 0, w: W, h: H } : null, gesto = null, salida = null;
   captura.id = "cropImg";
   $("cropImg").replaceWith(captura);
   $("cropWhere").textContent = donde;
+  $("cropRetry").hidden = pegada;
 
   const pintar = () => {
     const hay = !!sel && sel.w >= MIN && sel.h >= MIN;
@@ -90,7 +112,8 @@ export function elegirZona(captura, { donde = "" } = {}) {
     if (e.button !== 0) return;
     e.preventDefault();
     const p = punto(e), esquina = e.target.dataset?.esq;
-    gesto = esquina ? { tipo: "estirar", esquina, base: sel } : e.target === caja ? { tipo: "mover", p, base: sel } : { tipo: "nueva", p };
+    const entera = sel && sel.w === W && sel.h === H; // no hay hacia dónde moverla: se marca otra
+    gesto = esquina ? { tipo: "estirar", esquina, base: sel } : e.target === caja && !entera ? { tipo: "mover", p, base: sel } : { tipo: "nueva", p };
     if (gesto.tipo === "nueva") sel = null;
     marco.setPointerCapture(e.pointerId);
     pintar();

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Recorte de pantalla</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; cursor: crosshair; user-select: none; background: #000; font: 14px system-ui, "Segoe UI", sans-serif; }
+  img { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+  #velo { position: fixed; inset: 0; background: rgba(0,0,0,.35); pointer-events: none; }
+  #zona { position: fixed; box-shadow: 0 0 0 99999px rgba(0,0,0,.45); outline: 2px solid #fff; pointer-events: none; }
+  #barra { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 16px;
+    background: #151c24; color: #e7ebf0; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.5); white-space: nowrap; cursor: default; }
+  button { font: inherit; color: inherit; padding: 6px 12px; border: 1px solid #48556a; border-radius: 7px; background: transparent; cursor: pointer; }
+  button:hover { background: #27313c; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<img id="img" alt="">
+<div id="velo"></div>
+<div id="zona" hidden></div>
+<div id="barra"><span>Arrastra para marcar la zona. Esc cancela.</span><button id="ocultar" type="button">Ocultar Absolute</button><button id="cancelar" type="button">Cancelar</button></div>
+<script>
+  const $ = (id) => document.getElementById(id), r = window.recorte;
+  let a = null, z = null;
+  const lim = (v, max) => Math.min(max, Math.max(0, v));
+  function pintar() {
+    $("zona").hidden = !z; $("velo").hidden = !!z; $("barra").hidden = !!a;
+    if (z) Object.assign($("zona").style, { left: z.x + "px", top: z.y + "px", width: z.w + "px", height: z.h + "px" });
+  }
+  addEventListener("pointerdown", (e) => {
+    if (e.button === 2) return r.cancelar();
+    if (e.button !== 0 || e.target.closest("#barra")) return;
+    a = { x: e.clientX, y: e.clientY }; z = null;
+    document.documentElement.setPointerCapture(e.pointerId);
+    pintar();
+  });
+  addEventListener("pointermove", (e) => {
+    if (!a) return;
+    const x = lim(e.clientX, innerWidth), y = lim(e.clientY, innerHeight);
+    z = { x: Math.min(a.x, x), y: Math.min(a.y, y), w: Math.abs(a.x - x), h: Math.abs(a.y - y) };
+    pintar();
+  });
+  addEventListener("pointerup", () => {
+    if (!a) return;
+    a = null;
+    if (z && z.w >= 5 && z.h >= 5) return r.zona({ x: z.x / innerWidth, y: z.y / innerHeight, w: z.w / innerWidth, h: z.h / innerHeight });
+    z = null; pintar(); // fue un clic, no una zona
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") r.cancelar(); });
+  addEventListener("contextmenu", (e) => e.preventDefault());
+  $("ocultar").onclick = () => r.ocultar();
+  $("cancelar").onclick = () => r.cancelar();
+  r.imagen().then(async (b) => {
+    $("img").src = URL.createObjectURL(new Blob([b], { type: "image/jpeg" }));
+    await $("img").decode();
+    r.lista();
+  }).catch(() => r.cancelar());
+</script>
+</body>
+</html>

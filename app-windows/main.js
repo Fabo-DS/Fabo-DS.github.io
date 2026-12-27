@@ -9,9 +9,9 @@
 //  - Sin conexión: el service worker del sitio funciona igual que en Edge/Chrome.
 //  - PDF: el instalador registra la app para .pdf ("Abrir con" → Absolute). El archivo se
 //    abre en el visor con /visor-pdf/?compartido=ID y la página lo pide por preload.js.
-//  - Recorte de pantalla (Gestión documental): elegir-pantalla.html muestra las pantallas y ventanas.
+//  - Recorte de pantalla (Gestión documental): recorte.html se pone sobre cada pantalla para marcar la zona.
 //  - Descargas: las maneja Electron con el cuadro "Guardar como" de Windows.
-const { app, BrowserWindow, ipcMain, shell, Menu, session, desktopCapturer } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Menu, session, desktopCapturer, screen } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
@@ -133,45 +133,76 @@ ipcMain.handle("leer-compartido", async (e, id) => {
   return { nombre: c.nombre, datos: new Uint8Array(datos) };
 });
 
-// Recorte de pantalla: Electron no trae el cuadro "Elige qué compartir" de Chrome, así que se muestra
-// uno propio con miniaturas. Devuelve la fuente elegida o null si se cierra.
-async function elegirPantalla(padre) {
-  // Por separado: si falla una (pantallas o ventanas), igual se ofrecen las otras.
-  const lista = [];
-  for (const tipo of ["screen", "window"]) {
-    try { lista.push(...await desktopCapturer.getSources({ types: [tipo], thumbnailSize: { width: 400, height: 250 } })); }
-    catch (e) { console.error("Captura de pantalla:", tipo, e); }
+// Recorte de pantalla: congela todas las pantallas y pone encima de cada una su propia imagen
+// (recorte.html), donde se arrastra para marcar la zona; al soltar queda recortada. Devuelve los
+// bytes PNG, "ocultar" (repetir con Absolute minimizada) o null si se cancela con Esc.
+let recortando = false;
+async function capturarPantallas() {
+  const pantallas = [];
+  // De a una: cada imagen se pide con los píxeles reales de su pantalla.
+  for (const [i, d] of screen.getAllDisplays().entries()) {
+    const thumbnailSize = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
+    const fuentes = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize });
+    const f = fuentes.find((x) => x.display_id === String(d.id)) || fuentes[i];
+    if (f && !f.thumbnail.isEmpty()) pantallas.push({ d, img: f.thumbnail });
   }
+  if (!pantallas.length) throw new Error("no se pudo ver la pantalla");
+  return pantallas;
+}
+function marcarZona(pantallas) {
   return new Promise((listo) => {
-    const w = new BrowserWindow({
-      parent: padre || undefined, modal: !!padre, width: 900, height: 620, minWidth: 480, minHeight: 360,
-      minimizable: false, maximizable: false, show: false, autoHideMenuBar: true, title: "Recorte de pantalla",
-      icon: path.join(__dirname, "build", "icon.png"),
-      webPreferences: { preload: path.join(__dirname, "elegir-preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
-    });
-    let elegida = null;
-    let pantallas = 0;
-    const total = lista.filter((f) => f.id.startsWith("screen:")).length;
-    w.webContents.ipc.handle("fuentes", () => lista.map((f) => {
-      const pantalla = f.id.startsWith("screen:");
-      return { id: f.id, pantalla, nombre: pantalla ? (total > 1 ? `Pantalla ${++pantallas}` : "Pantalla completa") : f.name, miniatura: f.thumbnail.isEmpty() ? "" : f.thumbnail.toDataURL() };
-    }));
-    w.webContents.ipc.handle("elegir", (_e, id) => { elegida = lista.find((f) => f.id === id) || null; w.close(); });
-    w.once("ready-to-show", () => w.show());
-    w.once("closed", () => listo(elegida));
-    w.loadFile(path.join(__dirname, "elegir-pantalla.html"));
+    const ventanas = [];
+    let fin = false;
+    const terminar = (r) => {
+      if (fin) return;
+      fin = true;
+      for (const w of ventanas) if (!w.isDestroyed()) w.destroy();
+      listo(r);
+    };
+    for (const { d, img } of pantallas) {
+      const w = new BrowserWindow({
+        ...d.bounds, frame: false, show: false, resizable: false, movable: false, minimizable: false, maximizable: false,
+        skipTaskbar: true, alwaysOnTop: true, enableLargerThanScreen: true, hasShadow: false, roundedCorners: false, thickFrame: false,
+        backgroundColor: "#000", title: "Recorte de pantalla",
+        webPreferences: { preload: path.join(__dirname, "recorte-preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+      });
+      ventanas.push(w);
+      w.setAlwaysOnTop(true, "screen-saver");
+      const ipc = w.webContents.ipc;
+      ipc.handle("imagen", () => new Uint8Array(img.toJPEG(92))); // sólo para mostrar; el recorte sale de la original
+      ipc.on("lista", () => { if (fin) return; w.setBounds(d.bounds); w.show(); if (w === ventanas[0]) w.focus(); });
+      ipc.on("cancelar", () => terminar(null));
+      ipc.on("ocultar", () => terminar("ocultar"));
+      ipc.on("zona", (_e, z) => { // fracciones 0..1 de la pantalla
+        const { width: W, height: H } = img.getSize(), x = Math.round(z.x * W), y = Math.round(z.y * H);
+        const width = Math.min(W - x, Math.round(z.w * W)), height = Math.min(H - y, Math.round(z.h * H));
+        if (width > 0 && height > 0) terminar(new Uint8Array(img.crop({ x, y, width, height }).toPNG()));
+      });
+      w.on("closed", () => terminar(null));
+      w.webContents.on("render-process-gone", () => terminar(null));
+      w.loadFile(path.join(__dirname, "recorte.html"));
+    }
   });
 }
-
-async function atenderCaptura(pedido, responder) {
-  let fuente = null;
+ipcMain.handle("recortar", async (e) => {
+  if (!e.senderFrame || e.senderFrame.origin !== ORIGEN) throw new Error("Origen no permitido");
+  if (recortando) return null;
+  recortando = true;
+  const propia = BrowserWindow.fromWebContents(e.sender);
+  let oculta = false;
   try {
-    // Sólo imagen y sólo para la plataforma. (Capturar el audio del equipo no está en esta app.)
-    if (new URL(pedido.securityOrigin).origin === ORIGEN && pedido.videoRequested && !pedido.audioRequested) fuente = await elegirPantalla(ventana);
-  } catch (e) { console.error("Captura de pantalla:", e); }
-  // Sin fuente, Electron rechaza el pedido (y avisa con una excepción aquí): la página lo toma como cancelado.
-  try { responder(fuente ? { video: fuente } : null); } catch { /* cancelado */ }
-}
+    for (;;) {
+      const r = await marcarZona(await capturarPantallas());
+      if (r !== "ocultar") return r;
+      propia.minimize(); oculta = true;
+      await new Promise((ok) => setTimeout(ok, 450)); // animación de minimizar
+    }
+  } finally {
+    recortando = false;
+    if (oculta) propia.restore();
+    propia.focus();
+  }
+});
 
 // Una sola ventana: abrir otro PDF con la app lo manda a la ventana abierta.
 if (!app.requestSingleInstanceLock()) {
@@ -187,7 +218,6 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    session.defaultSession.setDisplayMediaRequestHandler(atenderCaptura);
     // Las descargas van a la carpeta Descargas con el cuadro "Guardar como".
     session.defaultSession.on("will-download", (_e, item) => {
       item.setSaveDialogOptions({ defaultPath: path.join(app.getPath("downloads"), item.getFilename()) });

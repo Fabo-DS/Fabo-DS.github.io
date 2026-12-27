@@ -21,8 +21,9 @@ cada cambio de esta carpeta en `main` (o con Actions → App Windows → Run wor
   predeterminada). El archivo se abre en el visor (`/visor-pdf/?compartido=ID`), que lo lee por
   `preload.js` (`window.AbsoluteEscritorio`, sólo en páginas de la plataforma) a través de
   `/compartido/app-nativa.js`. Si la app ya está abierta, el PDF se abre en esa misma ventana.
-- **Recorte de pantalla:** en Gestión documental, Agregar → Recorte de pantalla. Como Electron no trae el
-  cuadro de Chrome para elegir qué capturar, `elegir-pantalla.html` muestra las pantallas y ventanas abiertas.
+- **Recorte de pantalla:** en Gestión documental, Agregar → Recorte de pantalla. Congela
+  todas las pantallas (`recorte.html`) y se marca la zona directo encima; al soltar se guarda. Esc cancela y
+  «Ocultar Absolute» repite con la app minimizada.
 - **Descargas:** cuadro "Guardar como" de Windows, en Descargas.
 - **Atajos:** F5 o Ctrl+R recargar, Alt+← / Alt+→ (y botones laterales del mouse) atrás/adelante,
   Ctrl + / Ctrl − / Ctrl 0 zoom, F11 pantalla completa, F12 herramientas de desarrollo.
