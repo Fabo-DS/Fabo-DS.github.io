@@ -264,3 +264,13 @@ del mismo archivo. Si se cambia el Word en Office y después se guarda desde la 
 Mientras se escribe queda un borrador en el equipo (`localStorage`, por si se corta la señal); sin señal se puede
 escribir y se sube al tocar Guardar con señal. No es para datos de dinero (el pie de la nota lo recuerda).
 Pruebas: `node --test sharepoint/tests/notas.test.mjs`.
+
+## Recorte de pantalla
+
+En computador, **Agregar → Recorte de pantalla** (`recorte.js`): se elige una ventana, pestaña o pantalla, se marca la
+zona sobre la imagen y se guarda en la carpeta abierta como `RECORTE_AAAA-MM-DD_HH-MM-SS_PERSONA_PROYECTO.png`. Las
+iniciales del proyecto son las de su cliente (las mismas del código de documentos; si no tiene, su código). Como las
+fotos, no pasa por la revisión del código ISO y sin señal queda en cola. En celular y tablet la opción no aparece. La app
+de Windows necesita la versión que trae `elegir-pantalla.html`; una anterior avisa que hay que actualizarla.
+
+Pruebas: `node --test sharepoint/tests/recorte.test.mjs`.
