@@ -24,7 +24,7 @@ import { NotaLienzo, curva as curvaNota } from "./nota-lienzo.js";
 import { notaADocx, leerNotaDocx, esNota, nombreNota, rasterizarCanvas, DOCX_MIME } from "./nota-word.js";
 import * as off from "/compartido/sin-conexion.js";
 import * as cola from "./cola-subidas.js";
-import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios } from "/compartido/pdf-comentarios.js";
+import { preguntarDescarga, pdfConComentarios, nombreConComentarios } from "/compartido/pdf-comentarios.js";
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -665,18 +665,14 @@ const STANDALONE = () => matchMedia("(display-mode: standalone)").matches || nav
 // En la app nativa (app-nativa.js) los enlaces de SharePoint saldrían al navegador: siempre por blob.
 const MOBILE_DL = () => PHONE() || STANDALONE() || matchMedia("(pointer: coarse)").matches || !!window.AbsoluteNativo?.enApp;
 
-// PDF con comentarios del visor en esa versión: pregunta "Original" o "Con comentarios".
+// PDF con comentarios del visor (todos, de cualquier versión del documento): pregunta "Original" o "Con comentarios".
 // Devuelve "cancel", null (descargar el original como siempre) o el File ya aplanado.
 async function withCommentsChoice(it, versionId) {
   if (!it || !/\.pdf$/i.test(it.name) || !navigator.onLine) return null;
-  const known = state.comments.get(it.id);
-  if (known && !known.total) return null;            // el contador ya dice que no tiene
   let marks;
   try {
-    const all = await state.lib.commentsFor(it.id);
-    if (!all.length) return null;
-    const ver = versionId || (await state.lib.versions(it.id).catch(() => []))[0]?.id || null;
-    marks = deVersion(all, ver);
+    // Sin mirar el contador de la lista: queda viejo si se acaba de comentar en la vista previa.
+    marks = await state.lib.commentsFor(it.id);
   } catch (e) { console.warn("Comentarios para descargar:", e.message); return null; }
   if (!marks.length) return null;
   const choice = await preguntarDescarga(it.name);
