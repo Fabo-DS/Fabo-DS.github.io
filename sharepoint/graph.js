@@ -230,21 +230,6 @@ export class GraphLibrary {
     return this.updateFields({ listItemId: li.id }, patch);
   }
 
-  // Lecturas que no aceptan la copia guardada en el equipo (compartir con clientes: ./compartir.js).
-  async fresco(url) {
-    const res = await fetch(GRAPH + url, { headers: { Authorization: `Bearer ${await this._token()}` } });
-    if (res.headers.has("X-Absolute-Sin-Conexion")) throw sinConexion();
-    const body = await res.json().catch(() => null);
-    if (!res.ok) throw new GraphError(res.status, body);
-    return body;
-  }
-  async blobFresco(driveId, itemId) {
-    const res = await fetch(`${GRAPH}/drives/${driveId}/items/${itemId}/content`, { headers: { Authorization: `Bearer ${await this._token()}` } });
-    if (res.headers.has("X-Absolute-Sin-Conexion")) throw sinConexion();
-    if (!res.ok) throw new GraphError(res.status, await res.json().catch(() => null));
-    return res.blob();
-  }
-
   // Carpeta raíz del proyecto (o de la biblioteca), con su URL para la API de permisos de SharePoint.
   async rootItem() {
     return this._fetch(`${this._folderBase(null)}?$select=id,name,webUrl`);
@@ -337,10 +322,7 @@ export class GraphLibrary {
   // Sube un archivo encima de uno existente (mismo driveItem): SharePoint guarda
   // la versión anterior en el historial y crea la siguiente. Conserva nombre y columnas.
   async uploadVersion(itemId, file, onProgress = () => {}) {
-    return this.replaceIn(this.drive.id, itemId, file, onProgress);
-  }
-  async replaceIn(driveId, itemId, file, onProgress = () => {}) {
-    const base = `/drives/${driveId}/items/${itemId}`;
+    const base = `/drives/${this.drive.id}/items/${itemId}`;
     if (file.size <= CONFIG.simpleUploadMaxBytes) {
       const r = await this._fetch(`${base}/content`, {
         method: "PUT",

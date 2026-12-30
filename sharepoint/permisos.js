@@ -210,9 +210,6 @@ export class SharePointPermissions {
     return { added, removed };
   }
 
-  // Borra las versiones anteriores de un archivo; la actual queda.
-  borrarVersiones(uniqueId) { return this._fetch(`web/GetFileById('${uniqueId}')/versions/deleteall`, { method: "POST" }); }
-
   // ---- carpetas ----
   _item(serverRelUrl) {
     return `web/GetFolderByServerRelativePath(decodedurl='${encodeURIComponent(serverRelUrl.replace(/'/g, "''"))}')/ListItemAllFields`;

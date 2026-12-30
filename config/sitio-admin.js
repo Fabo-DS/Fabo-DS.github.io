@@ -11,7 +11,6 @@
  *   SolicitudesBorrado    solicitudes de borrado de los ingenieros
  *   ActividadDocumentos   registro de documentos subidos, modificados y vistos (métricas)
  *   Proyectos             registro de proyectos (carpeta raíz de cada uno)
- *   DocumentosCompartidos registro de lo compartido con clientes (las copias van en /config/compartidos.js)
  *
  * REGLA DEL PROYECTO (Fabian, 2026-12-01): toda lista o dato NUEVO sobre presupuesto, dinero, costos, precios,
  * gastos, utilidad, facturas o finanzas va en ESTE sitio, nunca en /sites/Tovaku. Ver CLAUDE.md y CONTRIBUTING.md.
