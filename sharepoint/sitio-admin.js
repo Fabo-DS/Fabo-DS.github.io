@@ -15,6 +15,7 @@ import { COLS as PROJ_COLS } from "./proyectos.js";
 import { COLS as ACT_COLS, LISTA_ACTIVIDAD } from "./actividad.js";
 import { SharePointPermissions, CUSTOM_LEVEL } from "./permisos.js";
 import { LISTA_PLANTILLAS, COLS as PLANT_COLS, MULTILINEA as PLANT_MULTI } from "./plantillas.js";
+import { COLS as COMP_COLS, MULTILINEA as COMP_MULTI, compartidosConfig } from "./compartir.js";
 
 // Las listas que viven en el sitio de administración.
 export function listasAdmin(roles = sharedRolesConfig(), proyectosLista = (typeof window !== "undefined" && window.ABSOLUTE_PROYECTOS_LISTA) || {}) {
@@ -24,6 +25,7 @@ export function listasAdmin(roles = sharedRolesConfig(), proyectosLista = (typeo
     { clave: "solicitudes", nombre: roles.listaSolicitudes, cols: REQ_COLS, texto: "Solicitudes de borrado" },
     { clave: "actividad", nombre: roles.listaActividad || LISTA_ACTIVIDAD, cols: ACT_COLS, texto: "Actividad de documentos (métricas)" },
     { clave: "plantillas", nombre: LISTA_PLANTILLAS, cols: PLANT_COLS, multilinea: PLANT_MULTI, texto: "Plantillas de carpetas ISO por proyecto" },
+    { clave: "compartidos", nombre: compartidosConfig().lista, cols: COMP_COLS, multilinea: COMP_MULTI, texto: "Documentos compartidos con clientes" },
   ];
 }
 
@@ -32,6 +34,8 @@ export function listasAdmin(roles = sharedRolesConfig(), proyectosLista = (typeo
 //   proyectos              todos leen; los jefes de proyecto (grupo "jefes") agregan y editan sin eliminar
 //                          (pedido de Fabian, 2026-12-11); los administradores editan.
 //   solicitudes            todos crean y editan (el jefe aprueba), sin eliminar.
+//   compartidos            todos leen (para poner al día la copia al subir una versión); los jefes agregan y editan
+//                          sin eliminar, así el registro de lo compartido no se pierde.
 //   actividad              todos agregan filas, pero cada uno sólo ve las suyas; los administradores ven todo.
 export function planPermisos(grupos) {
   const u = grupos.usuarios, a = grupos.administradores, j = grupos.jefes;
@@ -40,6 +44,7 @@ export function planPermisos(grupos) {
     proyectos: { asignaciones: { [u]: "Leer", ...(j ? { [j]: CUSTOM_LEVEL } : {}), [a]: "Editar" } },
     plantillas: { asignaciones: { [u]: "Leer", [a]: "Editar" } },
     solicitudes: { asignaciones: { [u]: CUSTOM_LEVEL, [a]: "Editar" } },
+    compartidos: { asignaciones: { [u]: "Leer", ...(j ? { [j]: CUSTOM_LEVEL } : {}), [a]: "Editar" } },
     actividad: { asignaciones: { [u]: CUSTOM_LEVEL, [a]: "Editar" }, soloPropios: true },
   };
 }

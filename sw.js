@@ -29,7 +29,7 @@
  *  - { tipo: "activar" }            → activa ya una versión nueva en espera.
  */
 
-const VERSION = "v102";
+const VERSION = "v103";
 const CACHE_SHELL = `absolute-shell-${VERSION}`;
 const CACHE_ESTATICOS = `absolute-estaticos-${VERSION}`;
 const CACHE_GRAPH = "absolute-graph"; // sin versión: sobrevive a actualizaciones
@@ -65,7 +65,7 @@ const SHELL = [
 ];
 const OPCIONALES = [
   "/sharepoint/explorador.html",
-  "/sharepoint/app.js?v=44",
+  "/sharepoint/app.js?v=45",
   "/compartido/visor-dxf.js?v=2",
   "/compartido/visor-dwg.js?v=1",
   "/sharepoint/auth.js",
@@ -80,6 +80,7 @@ const OPCIONALES = [
   "/sharepoint/recorte.js",
   "/sharepoint/cola-subidas.js",
   "/sharepoint/permisos.js",
+  "/sharepoint/compartir.js",
   "/sharepoint/actividad.js",
   "/sharepoint/sitio-admin.js",
   "/sharepoint/permisos-apps.js",
@@ -124,6 +125,7 @@ const OPCIONALES = [
   "/clientes/styles.css?v=1",
   "/clientes/datos.js",
   "/config/clientes.js",
+  "/config/compartidos.js",
   "/proveedores/",
   "/proveedores/app.js?v=1",
   "/proveedores/styles.css?v=1",
@@ -353,7 +355,8 @@ function esContenidoDocumento(url) {
 }
 
 function esGraphCacheable(url) {
-  return /^\/v1\.0\/(drives|sites)\//.test(url.pathname);
+  // Los permisos traen los enlaces compartidos con clientes: no se guardan en el equipo.
+  return /^\/v1\.0\/(drives|sites)\//.test(url.pathname) && !/\/permissions$/.test(url.pathname);
 }
 
 // La clave no lleva la cabecera Authorization: es solo la URL.

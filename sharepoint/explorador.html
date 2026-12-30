@@ -21,6 +21,7 @@
   <!-- Reglas ISO 9001: código de documento, carpetas estándar y matriz de acceso: define window.ABSOLUTE_ISO -->
   <script src="/config/iso.js" onerror="console.info('Sin /config/iso.js')"></script>
   <!-- Cartera de clientes (selector de cliente de los proyectos) -->
+  <script src="/config/compartidos.js" onerror="console.info('Sin /config/compartidos.js')"></script>
   <script src="/config/clientes.js" onerror="console.info('Sin /config/clientes.js')"></script>
   <!-- Logo de la empresa y botón Inicio (página principal), compartido por todos los módulos -->
   <script src="/config/marca.js" defer></script>
@@ -40,6 +41,7 @@
       <button id="btnProjects" class="btn ghost" title="Agregar o editar proyectos" hidden><svg class="ic" aria-hidden="true"><use href="#ic-settings"/></svg><span class="lbl"> Proyectos</span></button>
       <button id="btnUsers" class="btn ghost" title="Usuarios, roles y proyectos asignados" hidden><svg class="ic" aria-hidden="true"><use href="#ic-users"/></svg><span class="lbl"> Usuarios</span></button>
       <button id="btnRequests" class="btn ghost" title="Solicitudes de borrado" hidden><svg class="ic" aria-hidden="true"><use href="#ic-trash"/></svg><span class="lbl"> Solicitudes</span><span id="reqCount" class="count" hidden></span></button>
+      <button id="btnShared" class="btn ghost" title="Documentos compartidos con clientes" hidden><svg class="ic" aria-hidden="true"><use href="#ic-link"/></svg><span class="lbl"> Compartidos</span></button>
     </div>
     <div class="user">
       <label id="actAsWrap" class="act-as" hidden title="Actuar como (demo)">Demo:
@@ -370,6 +372,48 @@
     </div>
   </dialog>
 
+  <!-- Compartir con cliente: copia de sólo lectura, con vencimiento (./compartir.js). -->
+  <dialog id="shareDlg" class="projects dup desc" aria-labelledby="shareTitle">
+    <div class="preview-head"><div class="preview-title" id="shareTitle">Compartir con cliente</div></div>
+    <form id="shareForm" class="proj-body props-form" autocomplete="off" novalidate>
+      <p id="shareFile" class="desc-file"></p>
+      <label>Correo del cliente<textarea id="shareMails" rows="2" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="nombre@empresa.cl"></textarea></label>
+      <label>Disponible durante<select id="shareDays"></select></label>
+      <p class="muted">El cliente puede ver y descargar la última versión, sin modificarla. El enlace sólo abre con los correos que escribas y deja de funcionar solo en la fecha indicada.</p>
+      <p id="shareWarn" class="banner" hidden></p>
+      <p id="shareMsg" class="banner error" role="alert" hidden></p>
+      <div class="row-actions">
+        <button id="shareGo" class="btn primary" type="submit">Compartir</button>
+        <button id="shareCancel" class="btn ghost" type="button">Cancelar</button>
+      </div>
+    </form>
+    <div id="shareDone" class="proj-body props-form" hidden>
+      <p id="shareDoneText" role="status"></p>
+      <label>Enlace para el cliente<input id="shareUrl" readonly></label>
+      <div class="row-actions">
+        <a id="shareMail" class="btn primary" href="#">Escribir correo</a>
+        <button id="shareCopy" class="btn ghost" type="button">Copiar enlace</button>
+        <button id="shareClose" class="btn ghost" type="button">Listo</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="sharedDlg" class="projects" aria-labelledby="sharedTitle">
+    <div class="preview-head">
+      <div class="preview-title" id="sharedTitle">Compartidos con clientes</div>
+      <button id="sharedClose" class="btn" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#ic-x"/></svg></button>
+    </div>
+    <div class="proj-body">
+      <div id="sharedNote" class="banner" hidden></div>
+      <div class="versions-head">Con acceso ahora</div>
+      <ul id="sharedActive" class="proj-list"></ul>
+      <details>
+        <summary class="muted">Terminados</summary>
+        <ul id="sharedDone" class="proj-list"></ul>
+      </details>
+    </div>
+  </dialog>
+
   <dialog id="requestsDlg" class="projects" aria-labelledby="reqTitle">
     <div class="preview-head">
       <div class="preview-title" id="reqTitle">Solicitudes de borrado</div>
@@ -489,6 +533,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=44"></script>
+  <script type="module" src="app.js?v=45"></script>
 </body>
 </html>
