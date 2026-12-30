@@ -4,7 +4,7 @@
 // v2: respuestas en hilo, resaltado de áreas, comentarios por versión del
 // documento y copia en caché para abrir sin conexión (app móvil).
 import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
-import { preguntarDescarga, deVersion, pdfConComentarios, nombreConComentarios, trazoSuave } from "../compartido/pdf-comentarios.js";
+import { preguntarDescarga, pdfConComentarios, nombreConComentarios, trazoSuave } from "../compartido/pdf-comentarios.js";
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
 
@@ -1939,13 +1939,13 @@ $("moreBtn").onclick = () => {
 };
 
 // Descargar desde el visor a pantalla completa (dentro del explorador lo hace el explorador).
-// Si la versión abierta tiene comentarios, pregunta "Original" o "Con comentarios".
+// Si el documento tiene comentarios (de cualquier versión), pregunta "Original" o "Con comentarios".
 async function descargar() {
   const d = state.doc; if (!d || !state.bytes) return;
   let name = d.version && d.latest && d.version !== d.latest
     ? d.name.replace(/(\.[^.]+)?$/, (ext) => ` (v${d.version})${ext}`) : d.name;
   let bytes = state.bytes;
-  const marks = deVersion(state.comments, d.version || null);
+  const marks = state.comments;
   if (marks.length) {
     const ch = await preguntarDescarga(d.name);
     if (!ch) return;

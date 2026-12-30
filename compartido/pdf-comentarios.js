@@ -4,7 +4,6 @@
 //
 //   preguntarDescarga()            → "original" | "comentarios" | null (cancelado)
 //   deLista(itemDeGraph)            → comentario con el mismo formato que usa el visor
-//   deVersion(comentarios, version) → los que se ven en esa versión del documento
 //   pdfConComentarios(bytes, coms)  → Uint8Array del PDF nuevo
 //   nombreConComentarios(nombre)    → "Plano (con comentarios).pdf"
 
@@ -38,12 +37,9 @@ export function deLista(it) {
   };
 }
 
-/** Comentarios que el visor muestra en esa versión (los antiguos sin versión salen en todas). */
-export function deVersion(comentarios, version) {
-  const top = comentarios.filter((c) => !c.parentId && (!version || !c.version || c.version === version));
-  const ids = new Set(top.map((c) => c.id));
-  return [...top, ...comentarios.filter((c) => c.parentId && ids.has(c.parentId))];
-}
+// Ya no se filtra por versión: la descarga lleva todos los comentarios del documento. Se
+// mantiene el export porque una copia en caché de los app.js anteriores todavía lo importa.
+export const deVersion = (comentarios) => comentarios;
 
 export function nombreConComentarios(nombre) {
   const dot = nombre.lastIndexOf(".");
@@ -294,7 +290,7 @@ export async function pdfConComentarios(bytes, comentarios) {
       const r = 8;
       pg.drawCircle({ x: M + r, y: y - r, size: r, color });
       pg.drawText(n, { x: M + r - bold.widthOfTextAtSize(n, 8) / 2, y: y - r - 3, size: 8, font: bold, color: rgb(1, 1, 1) });
-      const head = [c.author || "Sin autor", `pág. ${c.page || 1}`, fecha(c.created), c.status === "Resuelto" ? "Resuelto" : ""].filter(Boolean).join(" · ");
+      const head = [c.author || "Sin autor", `pág. ${c.page || 1}`, c.version ? `v${c.version}` : "", fecha(c.created), c.status === "Resuelto" ? "Resuelto" : ""].filter(Boolean).join(" · ");
       y -= 2;
       write(head, { f: bold, size: 9.5, x: M + 24, color: rgb(0.25, 0.28, 0.33) });
       write(c.text || "", { size: 10.5, x: M + 24 });
