@@ -56,7 +56,7 @@ Cuatro roles, configurados en `/config/roles.js` (`window.ABSOLUTE_ROLES`) y en 
 
 - El botón **👥 Usuarios** (sólo administradores; también `explorador.html?usuarios=1` y la tarjeta del portal) agrega, edita y quita usuarios: nombre, correo de Microsoft 365, rol y proyectos asignados.
 - Quien inicia sesión y no está en la lista entra como `rolPorDefecto` (Visita) **sin proyectos**, así que no ve nada hasta que el administrador lo registre.
-- **Arranque:** mientras no haya ningún administrador registrado, quien entra es *administrador provisional*: en 👥 Usuarios pulsa **Crear listas vacías** y luego **Registrarme como administrador**. Los correos de `administradores` en `/config/roles.js` son administradores siempre.
+- **Arranque:** mientras no haya ningún administrador registrado, quien entra es *administrador provisional*: en 👥 Usuarios pulsa **Crear listas** y luego **Registrarme como administrador**. Los correos de `administradores` en `/config/roles.js` son administradores siempre.
 - No se puede quitar ni degradar al último administrador.
 - Al aprobar una solicitud, el archivo se borra **con la sesión del jefe de proyecto** y va a la papelera de reciclaje del sitio (se puede restaurar).
 - Demo: `explorador.html?demo=1` trae el selector *Actuar como* con un usuario de cada rol (`&como=<correo>` elige uno al abrir).
@@ -211,34 +211,6 @@ Lee la lista del sitio `ComentariosPDF` (configurable en `config.comments`), con
 - La búsqueda devuelve como máximo 50 resultados.
 - Descargar una versión anterior usa `versions/{id}/content`, que redirige a SharePoint. [SUPUESTO] que esa redirección acepta CORS desde el navegador; si no, habrá que abrirla en SharePoint.
 - La vista previa de Graph caduca a los pocos minutos; se vuelve a pedir en cada apertura.
-
-## Compartir con cliente
-
-Menú ⋮ de un documento › **Compartir con cliente** (jefe del proyecto y administradores). El cliente ve y descarga la
-última versión, sin modificarla, por 21 días como máximo. **Compartidos** (barra superior) muestra lo que está
-compartido, con quién y hasta cuándo, y permite cortarlo al instante. Código: `compartir.js`.
-
-- **No se comparte el original.** Se copia a un sitio sólo para esto (`/config/compartidos.js`), así los sitios de los
-  proyectos siguen cerrados hacia afuera. Compartir el original además mostraría sus versiones anteriores, porque en
-  SharePoint quien puede leer un archivo puede ver su historial.
-- **Enlace de personas específicas**: pide iniciar sesión, o un código que llega a ese correo. Reenviado no abre.
-- **Vencimiento** aplicado por SharePoint en el enlace, no por la plataforma. El tope de 21 días está en `MAX_DIAS`.
-- Tras crear el enlace se leen los permisos reales de la copia; si no son exactamente los pedidos, se borra todo.
-- No se comparten carpetas, documentos de carpetas restringidas ni obsoletos, anulados o rechazados.
-- **Última versión**: la copia se actualiza al subir una versión desde la plataforma y al abrir Gestión documental (por
-  si el cambio se hizo en Word o SharePoint). No hay servidor: un cambio hecho fuera de la plataforma llega al cliente
-  cuando alguien del proyecto con acceso al sitio de copias la abre.
-- El registro es `DocumentosCompartidos` (sitio de administración). El enlace no se guarda.
-
-**Puesta en marcha (una vez, un administrador de SharePoint):**
-
-1. Crear el sitio de equipo privado `/sites/DocumentosClientes`. Miembros: jefes de proyecto y administradores, y los
-   ingenieros si sus versiones nuevas deben llegar de inmediato al cliente. Nunca agregar clientes como miembros.
-2. Centro de administración de SharePoint › Sitios activos › ese sitio › Uso compartido: **Invitados nuevos y
-   existentes** (no «Cualquier persona»). En Tovaku y Administración: **Sólo personas de la organización**.
-3. `/usuarios/` › Sitio de administración: **Crear listas vacías** y luego **Proteger listas**.
-
-[SUPUESTO] Probado con SharePoint simulado, no contra el tenant: falta confirmar con un correo externo.
 
 ## Logo y botón Inicio
 

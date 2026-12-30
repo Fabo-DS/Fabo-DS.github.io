@@ -18,7 +18,6 @@ import { openUploadWizard, segmentControl } from "./carga.js";
 import { blankDocx, blankXlsx, initialsOf, stampPhoto, snipName } from "./agregar.js";
 import { recorteDisponible, appSinRecorte, appRecorta, enWindows, capturarPantalla, elegirZona, archivoPegado, imagenPegada } from "./recorte.js";
 import { SharePointPermissions, MockPermissions, desiredMembers, planFolders, previewChanges, groupNames } from "./permisos.js";
-import { Compartidos, MockCompartidos, ESTADO, compartidosConfig, compartidoVigente, motivoBloqueo, textoCorreo } from "./compartir.js";
 import { ActivityLog, MockActivity, ACCIONES } from "./actividad.js";
 import { notaVacia, docVacio, desempaquetar, tituloNota } from "./notas.js";
 import { NotaLienzo, curva as curvaNota } from "./nota-lienzo.js";
@@ -45,8 +44,6 @@ const state = {
   me: null,            // { email, name, role, projects[] }
   users: [],
   requests: [],        // solicitudes de borrado
-  shares: null,        // Compartidos (./compartir.js)
-  shared: [],          // documentos compartidos con clientes
   offIx: null,         // índice de lo guardado en el equipo (/compartido/sin-conexion.js)
   offJob: null,        // { nombre, hechos, total, cancelar } mientras se guarda una carpeta
   cola: [],            // carpetas y fotos agregadas sin señal, por subir (./cola-subidas.js)
@@ -1108,7 +1105,6 @@ function applyPermissions() {
   $("btnProjects").hidden = !all.addProjects;
   $("btnUsers").hidden = !all.manageUsers;
   $("btnRequests").hidden = !all.approveDeletes;
-  $("btnShared").hidden = !all.seeShared;
   $("dropZone").classList.toggle("no-drop", !perm.upload);
   const rb = $("userRole");
   rb.hidden = !state.me;
@@ -1188,113 +1184,6 @@ async function requestsClick(e) {
     await loadRequests();
     if (a) { toast(`"${req.nombre}" borrado.`); load(); } else { toast("Solicitud rechazada."); renderRows(); }
   } catch (err) { (a || r).disabled = false; alert("No se pudo resolver la solicitud: " + err.message); }
-}
-
-// ---------- compartir con clientes (jefe del proyecto y administrador) ----------
-const dayFmt = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const venceTxt = (iso) => dayFmt.format(new Date(iso));
-const sharedMine = () => state.shared.filter((r) => permissions(state.me, null).manageUsers || state.me.projects.some((c) => sameCode(c, r.proyecto)));
-
-function openShare(it) {
-  if (!can().shareClient) return;
-  const mal = !navigator.onLine ? "Hace falta conexión para compartir." : motivoBloqueo(it, state.query ? it.parentPath : relFolder(), iso);
-  if (mal) return alert(`No se puede compartir "${it.name}".\n${mal}`);
-  const cfg = compartidosConfig();
-  state.shareItem = it;
-  $("shareForm").hidden = false; $("shareDone").hidden = true; $("shareMsg").hidden = true;
-  $("shareFile").textContent = it.name;
-  $("shareMails").value = "";
-  $("shareDays").innerHTML = cfg.dias.map((d) => `<option value="${d}"${d === cfg.diasPorDefecto ? " selected" : ""}>${d % 7 ? `${d} días` : d === 7 ? "1 semana" : `${d / 7} semanas`}${d === 21 ? " (máximo)" : ""}</option>`).join("");
-  const sinAprobar = [CONFIG.workflow.draft, CONFIG.workflow.review].includes(it.status);
-  $("shareWarn").hidden = !sinAprobar;
-  $("shareWarn").textContent = sinAprobar ? `Este documento está "${it.status}", todavía no aprobado.` : "";
-  $("shareDlg").showModal();
-  $("shareMails").focus();
-}
-
-async function submitShare(e) {
-  e.preventDefault();
-  const it = state.shareItem, go = $("shareGo"), msg = $("shareMsg");
-  if (go.disabled || !it) return;
-  msg.hidden = true; go.disabled = true; go.textContent = "Compartiendo…";
-  try {
-    const { fila, enlace } = await state.shares.compartir({ driveId: driveId(), itemId: it.id, nombre: it.name, proyecto: state.project.codigo },
-      $("shareMails").value, Number($("shareDays").value), state.me);
-    state.shared = [fila, ...state.shared];
-    showShareLink(fila, enlace);
-  } catch (err) { msg.textContent = err.message; msg.hidden = false; }
-  finally { go.disabled = false; go.textContent = "Compartir"; }
-}
-
-function showShareLink(fila, enlace) {
-  $("shareForm").hidden = true; $("shareDone").hidden = false;
-  $("shareDoneText").innerHTML = `<b>${esc(fila.nombre)}</b> queda disponible hasta el ${esc(venceTxt(fila.vence))} para ${esc(fila.correos.join(", "))}. Envía este enlace: a otra persona no le abre.`;
-  $("shareUrl").value = enlace;
-  const m = textoCorreo({ ...fila, enlace }, venceTxt);
-  $("shareMail").href = `mailto:${fila.correos.map((c) => encodeURIComponent(c).replace("%40", "@")).join(",")}?subject=${encodeURIComponent(m.asunto)}&body=${encodeURIComponent(m.cuerpo)}`;
-  if (!$("shareDlg").open) $("shareDlg").showModal();
-}
-
-async function loadShared() {
-  state.shared = await state.shares.filas();
-  if (permissions(state.me, null).seeShared && await state.shares.limpiarVencidos(sharedMine(), state.me)) state.shared = await state.shares.filas();
-  if ($("sharedDlg").open) renderShared();
-}
-
-// Copias al día: si el original cambió (aquí, en Word o en SharePoint), la copia del cliente recibe la última versión.
-// Quien no tiene acceso al sitio de las copias no las toca: las actualiza el próximo que sí lo tenga.
-async function syncShared(itemId = null) {
-  if (!state.shares || !navigator.onLine) return;
-  try {
-    if (!itemId || !state.shared.length) await loadShared();
-    for (const r of sharedMine().filter((x) => compartidoVigente(x) && (!itemId || x.itemId === itemId))) {
-      try { if (await state.shares.actualizar(r)) toast(`Copia del cliente actualizada: ${r.nombre}`); }
-      catch (e) { r.atrasado = e.message; console.warn("No se pudo actualizar la copia compartida", e); }
-    }
-    if ($("sharedDlg").open) renderShared();
-  } catch (e) { console.warn("No se pudieron revisar los documentos compartidos", e); }
-}
-
-async function openShared() {
-  $("sharedDlg").showModal();
-  $("sharedNote").hidden = true;
-  renderShared();
-  try { await loadShared(); }
-  catch (e) { $("sharedNote").textContent = "No se pudo leer el registro: " + e.message; $("sharedNote").hidden = false; return; }
-  if (state.shares.lista.status === "missing") {
-    $("sharedNote").textContent = `Falta la lista "${state.shares.lista.name}". Un administrador puede crearla en Gestión de usuarios.`;
-    $("sharedNote").hidden = false;
-  } else syncShared();
-}
-
-function renderShared() {
-  const row = (r, vivo) => `<li><div class="pinfo"><b>${esc(r.nombre)}</b> <span class="code">${esc(r.proyecto)}</span>
-      <div>${esc(r.correos.join(", "))}</div>
-      <div class="muted">${vivo ? `Hasta el ${esc(venceTxt(r.vence))}` : `${esc(r.estado)}${r.termino ? ` el ${esc(venceTxt(r.termino))}` : ""}${r.terminadoPor ? ` por ${esc(r.terminadoPor)}` : ""}`} · Compartido por ${esc(r.porNombre)}</div>
-      ${vivo && r.atrasado ? `<div class="muted">No se pudo comprobar la última versión: ${esc(r.atrasado)}</div>` : ""}</div>
-      ${vivo ? `<div class="pact">${r.estado === ESTADO.ACTIVO ? `<button class="btn ghost" data-link="${esc(r.id)}" type="button">Ver enlace</button>` : ""}
-        <button class="btn ghost danger" data-unshare="${esc(r.id)}" type="button">Dejar de compartir</button></div>` : ""}</li>`;
-  // «Preparando» = quedó a medias (se cerró la página): también se puede retirar.
-  const abierto = (r) => compartidoVigente(r) || (r.estado === ESTADO.PREPARANDO && Date.parse(r.vence) > Date.now());
-  const mine = sharedMine(), act = mine.filter(abierto), fin = mine.filter((r) => !abierto(r)).slice(0, 50);
-  $("sharedActive").innerHTML = act.length ? act.map((r) => row(r, true)).join("") : '<li class="muted">Ningún documento compartido. Para compartir uno, abre su menú ⋮ y elige «Compartir con cliente».</li>';
-  $("sharedDone").innerHTML = fin.length ? fin.map((r) => row(r, false)).join("") : '<li class="muted">Nada todavía.</li>';
-}
-
-async function sharedClick(e) {
-  const b = e.target.closest("[data-link], [data-unshare]");
-  if (!b) return;
-  const r = state.shared.find((x) => x.id === (b.dataset.link || b.dataset.unshare));
-  if (!r) return;
-  if (b.dataset.unshare && !confirm(`¿Dejar de compartir "${r.nombre}"?\n${r.correos.join(", ")} ya no podrá abrirlo. El documento del proyecto no cambia.`)) return;
-  b.disabled = true;
-  try {
-    if (b.dataset.link) { showShareLink(r, await state.shares.enlace(r)); return; }
-    await state.shares.retirar(r, state.me);
-    await loadShared();
-    toast("Ya no está compartido.");
-  } catch (err) { alert((b.dataset.link ? "No se pudo obtener el enlace: " : "No se pudo dejar de compartir: ") + err.message); }
-  finally { b.disabled = false; }
 }
 
 // Borra un archivo por sus ids de Graph (puede ser de otro proyecto o biblioteca).
@@ -1864,7 +1753,6 @@ async function uploadVersionNow(it, file, approved) {
   try {
     const r = await state.lib.uploadVersion(it.id, file, (p) => { bar.style.width = `${Math.round(p * 100)}%`; });
     track(ACCIONES.MODIFICAR, it);
-    syncShared(it.id);
     if (approved) {
       await state.lib.updateFields(it, { [CONFIG.columns.status]: CONFIG.workflow.draft });
       // Para que el historial del control documental quede completo (acción "Nueva revisión iniciada").
@@ -2522,7 +2410,6 @@ function openSheet(id, anchor = null) {
     mv,
     ["props", "info", "Detalles y propiedades"],
     ["versions", "history", "Historial de versiones"],
-    perm.shareClient && ["shareClient", "users", "Compartir con cliente"],
     web && ["sharepoint", "external", "Abrir en SharePoint"],
     del,
   ]).filter((a) => a && !inTiles.has(a[0]));
@@ -2572,7 +2459,6 @@ async function sheetAction(act, id) {
   if (!it) return;
   if (act === "open") return openFolder(id);
   if (act === "share") return shareItem(it);
-  if (act === "shareClient") return openShare(it);
   if (act === "offline") return toggleOffline(id);
   if (act === "view") return preview(id);
   if (act === "desc") return openDescription(it);
@@ -3358,18 +3244,12 @@ async function main() {
     state.registry = new MockProjectRegistry(state.lib, DEMO_PROJECTS);
     state.roles = new MockRoleRegistry(DEMO_USERS);
     state.activity = new MockActivity(DEMO_USERS);
-    state.shares = new MockCompartidos();
   } else {
     state.regLib = new GraphLibrary(state.auth); // sólo para llamadas de las listas
     const api = (u, o) => state.regLib.api(u, o);
     state.registry = new ProjectRegistry(api);
     state.roles = new RoleRegistry(api);
     state.activity = new ActivityLog(api);
-    const cc = compartidosConfig(), spCopias = new SharePointPermissions(state.auth, `https://${cc.hostname}${cc.sitio}`);
-    state.shares = new Compartidos(state.regLib, { cfg: cc, purgar: async (drive, id) => {
-      const s = await state.regLib.fresco(`/drives/${drive}/items/${id}?$select=sharepointIds`);
-      await spCopias.borrarVersiones(s.sharepointIds.listItemUniqueId);
-    } });
   }
   $("siteName").textContent = "Cargando proyectos…";
   // En demo, ?como=<correo> elige el usuario simulado (por defecto el administrador).
@@ -3400,17 +3280,6 @@ async function main() {
   $("btnRequests").addEventListener("click", openRequests);
   $("reqClose").addEventListener("click", () => $("requestsDlg").close());
   $("requestsDlg").addEventListener("click", requestsClick);
-  $("btnShared").addEventListener("click", openShared);
-  $("sharedClose").addEventListener("click", () => $("sharedDlg").close());
-  $("sharedDlg").addEventListener("click", sharedClick);
-  $("shareForm").addEventListener("submit", submitShare);
-  $("shareForm").addEventListener("input", () => { $("shareMsg").hidden = true; });
-  $("shareCancel").addEventListener("click", () => $("shareDlg").close());
-  $("shareClose").addEventListener("click", () => $("shareDlg").close());
-  $("shareCopy").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText($("shareUrl").value); toast("Enlace copiado."); }
-    catch { $("shareUrl").select(); }
-  });
   $("projectSelect").addEventListener("change", (e) => switchProject(e.target.value));
   $("btnProjects").addEventListener("click", openProjects);
   $("projClose").addEventListener("click", () => $("projectsDlg").close());
@@ -3443,7 +3312,6 @@ async function main() {
   load();
   if (navigator.onLine) setTimeout(syncQueue, 1500); // lo que quedó por subir de una sesión sin señal
   asignarCreadores();
-  setTimeout(() => syncShared(), 3000);
   // Enlaces antiguos (?usuarios=1) llevan a la página de Gestión de usuarios.
   if (new URLSearchParams(location.search).has("usuarios") && permissions(state.me, null).manageUsers) {
     location.replace("/usuarios/" + (DEMO ? "?demo=1" : ""));
