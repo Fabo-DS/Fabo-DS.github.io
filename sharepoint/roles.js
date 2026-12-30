@@ -181,6 +181,9 @@ export function permissions(user, project) {
     submitReview: writer,
     // "direct" = borra ya; "request" = crea una solicitud para el jefe de proyecto; false = no puede.
     delete: lead ? "direct" : writer ? "request" : false,
+    // Compartir con clientes (./compartir.js): sólo el jefe del proyecto y los administradores.
+    shareClient: lead && !!code,
+    seeShared: role === ROLES.JEFE || isAdmin(user),
     approveDeletes: role === ROLES.JEFE || isAdmin(user),
     manageProjects: isAdmin(user),
     // Agregar proyectos nuevos (⚙ Proyectos): también el jefe de proyecto (pedido de Fabian, 2026-12-11). Quien lo crea
